@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	pancake "github.com/waffo-com/waffo-pancake-sdk-go"
@@ -17,11 +19,12 @@ type WaffoPancakePriceSnapshot struct {
 }
 
 // WaffoPancakeCreateSessionParams is the input to CreateWaffoPancakeCheckoutSession.
-// BuyerIdentity must be stable per user (see WaffoPancakeBuyerIdentityFromUserID).
+// BuyerIdentity is captured with the local order for later webhook validation.
 // OrderMerchantExternalID = our trade_no; Pancake echoes it back in webhooks.
 type WaffoPancakeCreateSessionParams struct {
 	ProductID               string
 	BuyerIdentity           string
+	Currency                string
 	PriceSnapshot           *WaffoPancakePriceSnapshot
 	BuyerEmail              string
 	ExpiresInSeconds        *int
@@ -93,9 +96,8 @@ func newWaffoPancakeClientFromCreds(merchantID, privateKey string) (*pancake.Cli
 	})
 }
 
-// CreateWaffoPancakeCheckoutSession creates an Authenticated-mode checkout
-// session: the order is bound to BuyerIdentity (stable per user) so it stays
-// attributable even if the buyer edits the email on Waffo's checkout form.
+// CreateWaffoPancakeCheckoutSession binds the order to the merchant-provided
+// BuyerIdentity even if the buyer edits the email on Waffo's checkout form.
 func CreateWaffoPancakeCheckoutSession(ctx context.Context, params *WaffoPancakeCreateSessionParams) (*WaffoPancakeCheckoutSession, error) {
 	if params == nil {
 		return nil, fmt.Errorf("missing checkout params")
@@ -114,7 +116,7 @@ func CreateWaffoPancakeCheckoutSession(ctx context.Context, params *WaffoPancake
 	sdkParams := pancake.AuthenticatedCheckoutParams{
 		CreateCheckoutSessionParams: pancake.CreateCheckoutSessionParams{
 			ProductID:               params.ProductID,
-			Currency:                "USD",
+			Currency:                params.Currency,
 			BuyerEmail:              optionalString(params.BuyerEmail),
 			ExpiresInSeconds:        params.ExpiresInSeconds,
 			OrderMerchantExternalID: optionalString(params.OrderMerchantExternalID),
@@ -152,11 +154,24 @@ func optionalString(s string) *string {
 	return &v
 }
 
-// WaffoPancakeBuyerIdentityFromUserID renders the canonical buyer identity
-// for checkout. Webhook handlers compare against the value rendered here to
-// reject identity mismatches, so both call sites must use this function.
-func WaffoPancakeBuyerIdentityFromUserID(userID int) string {
-	return fmt.Sprintf("new-api-user-%d", userID)
+// WaffoPancakeBuyerIdentity returns the merchant customer number for checkout.
+func WaffoPancakeBuyerIdentity(user *model.User) string {
+	return fmt.Sprintf("%s-%s-%d", strings.TrimSpace(user.Email), user.Username, user.Id)
+}
+
+// WaffoPancakeBuyerIdentityHash lets an order verify the exact identity supplied
+// at checkout even if the user has since changed their username or email.
+func WaffoPancakeBuyerIdentityHash(identity string) string {
+	return hex.EncodeToString(common.Sha256Raw([]byte(identity)))
+}
+
+func matchesWaffoPancakeBuyerIdentity(identity, orderIdentityHash string, userID int) bool {
+	identity = strings.TrimSpace(identity)
+	if orderIdentityHash == "" {
+		// Orders created before the format change used only the user ID.
+		return identity == fmt.Sprintf("new-api-user-%d", userID)
+	}
+	return WaffoPancakeBuyerIdentityHash(identity) == orderIdentityHash
 }
 
 // VerifyConfiguredWaffoPancakeWebhook verifies the signature header. The SDK
@@ -208,15 +223,8 @@ func ResolveWaffoPancakeTradeNo(event *WaffoPancakeWebhookEvent) (string, error)
 	if topUp == nil || topUp.PaymentProvider != model.PaymentProviderWaffoPancake {
 		return "", fmt.Errorf("waffo pancake order not found for tradeNo=%s", tradeNo)
 	}
-	expectedIdentity := WaffoPancakeBuyerIdentityFromUserID(topUp.UserId)
-	actualIdentity := strings.TrimSpace(event.Data.MerchantProvidedBuyerIdentity)
-	if actualIdentity != expectedIdentity {
-		return "", fmt.Errorf(
-			"waffo pancake buyer identity mismatch for tradeNo=%s: expected=%q actual=%q",
-			tradeNo,
-			expectedIdentity,
-			actualIdentity,
-		)
+	if !matchesWaffoPancakeBuyerIdentity(event.Data.MerchantProvidedBuyerIdentity, topUp.BuyerIdentityHash, topUp.UserId) {
+		return "", fmt.Errorf("waffo pancake buyer identity mismatch for tradeNo=%s", tradeNo)
 	}
 	return tradeNo, nil
 }
@@ -235,15 +243,8 @@ func ResolveWaffoPancakeSubscriptionTradeNo(event *WaffoPancakeWebhookEvent) (st
 	if order == nil || order.PaymentProvider != model.PaymentProviderWaffoPancake {
 		return "", fmt.Errorf("waffo pancake subscription order not found for tradeNo=%s", tradeNo)
 	}
-	expectedIdentity := WaffoPancakeBuyerIdentityFromUserID(order.UserId)
-	actualIdentity := strings.TrimSpace(event.Data.MerchantProvidedBuyerIdentity)
-	if actualIdentity != expectedIdentity {
-		return "", fmt.Errorf(
-			"waffo pancake buyer identity mismatch for subscription tradeNo=%s: expected=%q actual=%q",
-			tradeNo,
-			expectedIdentity,
-			actualIdentity,
-		)
+	if !matchesWaffoPancakeBuyerIdentity(event.Data.MerchantProvidedBuyerIdentity, order.BuyerIdentityHash, order.UserId) {
+		return "", fmt.Errorf("waffo pancake buyer identity mismatch for subscription tradeNo=%s", tradeNo)
 	}
 	return tradeNo, nil
 }

@@ -25,6 +25,8 @@ type TopUp struct {
 	CreateTime       int64   `json:"create_time"`
 	CompleteTime     int64   `json:"complete_time"`
 	Status           string  `json:"status"`
+
+	BuyerIdentityHash string `json:"-" gorm:"size:64"`
 }
 
 const (

@@ -42,7 +42,7 @@ import type {
   CreemPaymentResponse,
   WaffoPaymentRequest,
   WaffoPaymentResponse,
-  WaffoPancakePaymentRequest,
+  WaffoPancakeAmountResponse,
   WaffoPancakePaymentResponse,
 } from './types'
 
@@ -155,7 +155,7 @@ export async function requestWaffoPayment(
  */
 export async function calculateWaffoPancakeAmount(
   request: AmountRequest
-): Promise<AmountResponse> {
+): Promise<WaffoPancakeAmountResponse> {
   const res = await api.post('/api/user/waffo-pancake/amount', request, {
     skipBusinessError: true,
   } as Record<string, unknown>)
@@ -166,7 +166,7 @@ export async function calculateWaffoPancakeAmount(
  * Request Waffo Pancake payment
  */
 export async function requestWaffoPancakePayment(
-  request: WaffoPancakePaymentRequest
+  request: AmountRequest
 ): Promise<WaffoPancakePaymentResponse> {
   const res = await api.post('/api/user/waffo-pancake/pay', request, {
     skipBusinessError: true,

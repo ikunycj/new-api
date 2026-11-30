@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 
 import {
@@ -33,25 +33,34 @@ import {
   isWaffoPancakePayment,
   submitPaymentForm,
 } from '../lib'
+import type { WaffoPancakeAmountResponse, WaffoPancakeCurrency } from '../types'
+
+type PaymentQuote = {
+  amount: number
+  currency?: WaffoPancakeCurrency
+}
 
 // ============================================================================
 // Payment Hook
 // ============================================================================
 
 export function usePayment() {
-  const [amount, setAmount] = useState<number>(0)
+  const [paymentQuote, setPaymentQuote] = useState<PaymentQuote>({ amount: 0 })
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
+  const latestQuote = useRef(0)
 
   // Calculate payment amount
   const calculatePaymentAmount = useCallback(
     async (topupAmount: number, paymentType: string) => {
+      const quote = ++latestQuote.current
+      let calculatedQuote: PaymentQuote = { amount: 0 }
       try {
         setCalculating(true)
 
         const isStripe = isStripePayment(paymentType)
         const isPancake = isWaffoPancakePayment(paymentType)
-        let response
+        let response: WaffoPancakeAmountResponse
         if (isStripe) {
           response = await calculateStripeAmount({ amount: topupAmount })
         } else if (isPancake) {
@@ -61,19 +70,20 @@ export function usePayment() {
         }
 
         if (isApiSuccess(response) && response.data) {
-          const calculatedAmount = Number.parseFloat(response.data)
-          setAmount(calculatedAmount)
-          return calculatedAmount
+          calculatedQuote = {
+            amount: Number.parseFloat(response.data),
+            currency: isPancake ? response.currency : undefined,
+          }
         }
 
-        // Don't show error for calculation, just set to 0
-        setAmount(0)
-        return 0
+        return calculatedQuote.amount
       } catch {
-        setAmount(0)
         return 0
       } finally {
-        setCalculating(false)
+        if (quote === latestQuote.current) {
+          setPaymentQuote(calculatedQuote)
+          setCalculating(false)
+        }
       }
     },
     []
@@ -132,11 +142,10 @@ export function usePayment() {
   )
 
   return {
-    amount,
+    ...paymentQuote,
     calculating,
     processing,
     calculatePaymentAmount,
     processPayment,
-    setAmount,
   }
 }

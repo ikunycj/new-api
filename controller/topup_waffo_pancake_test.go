@@ -6,8 +6,33 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWaffoPancakeTopUpCurrency(t *testing.T) {
+	generalSetting := operation_setting.GetGeneralSetting()
+	originalQuotaDisplayType := generalSetting.QuotaDisplayType
+	t.Cleanup(func() {
+		generalSetting.QuotaDisplayType = originalQuotaDisplayType
+	})
+
+	cases := []struct {
+		displayType string
+		currency    string
+	}{
+		{displayType: operation_setting.QuotaDisplayTypeCNY, currency: "CNY"},
+		{displayType: operation_setting.QuotaDisplayTypeUSD, currency: "USD"},
+		{displayType: operation_setting.QuotaDisplayTypeCustom, currency: "USD"},
+		{displayType: operation_setting.QuotaDisplayTypeTokens, currency: "USD"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.displayType, func(t *testing.T) {
+			generalSetting.QuotaDisplayType = tc.displayType
+			assert.Equal(t, tc.currency, getWaffoPancakeTopUpCurrency())
+		})
+	}
+}
 
 func TestFormatWaffoPancakeAmount_UsesDisplayPriceString(t *testing.T) {
 	testCases := []struct {
