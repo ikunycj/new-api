@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -11,28 +12,20 @@ import (
 	"github.com/samber/lo"
 )
 
-func normalizeChatImageURLToString(v any) any {
-	switch vv := v.(type) {
+func chatImageURL(v any) (string, string) {
+	switch image := v.(type) {
 	case string:
-		return vv
+		return image, ""
 	case map[string]any:
-		if url := kitutil.Interface2String(vv["url"]); url != "" {
-			return url
-		}
-		return v
+		return kitutil.Interface2String(image["url"]), kitutil.Interface2String(image["detail"])
 	case dto.MessageImageUrl:
-		if vv.Url != "" {
-			return vv.Url
-		}
-		return v
+		return image.Url, image.RequestedDetail()
 	case *dto.MessageImageUrl:
-		if vv != nil && vv.Url != "" {
-			return vv.Url
+		if image != nil {
+			return image.Url, image.RequestedDetail()
 		}
-		return v
-	default:
-		return v
 	}
+	return "", ""
 }
 
 func convertChatResponseFormatToResponsesText(reqFormat *dto.ResponseFormat) json.RawMessage {
@@ -84,6 +77,18 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 		return nil, fmt.Errorf("n>1 is not supported in responses compatibility mode")
 	}
 
+	// Keep the exact message order when a request marks a cacheable prefix.
+	// GPT-6.2 also excludes top-level instructions from its implicit cache.
+	keepInstructionsInInput := req.Model == "gpt-6.2" || strings.HasPrefix(req.Model, "gpt-6.2-")
+	if !keepInstructionsInInput {
+		for i := range req.Messages {
+			if slices.ContainsFunc(req.Messages[i].ParseContent(), hasPromptCacheBreakpoint) {
+				keepInstructionsInInput = true
+				break
+			}
+		}
+	}
+
 	var instructionsParts []string
 	inputItems := make([]map[string]any, 0, len(req.Messages))
 
@@ -97,7 +102,17 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 			callID := strings.TrimSpace(msg.ToolCallId)
 
 			var output any
-			if msg.Content == nil {
+			parts := msg.ParseContent()
+			if slices.ContainsFunc(parts, hasPromptCacheBreakpoint) {
+				if callID == "" {
+					return nil, errors.New("cannot preserve prompt_cache_breakpoint in a tool result without tool_call_id")
+				}
+				var err error
+				output, err = chatContentPartsToResponses(parts, role)
+				if err != nil {
+					return nil, err
+				}
+			} else if msg.Content == nil {
 				output = ""
 			} else if msg.IsStringContent() {
 				output = msg.StringContent()
@@ -126,7 +141,7 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 		}
 
 		// Prefer mapping system/developer messages into `instructions`.
-		if role == "system" || role == "developer" {
+		if !keepInstructionsInInput && (role == "system" || role == "developer") {
 			if msg.Content == nil {
 				continue
 			}
@@ -210,44 +225,9 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 			continue
 		}
 
-		parts := msg.ParseContent()
-		contentParts := make([]map[string]any, 0, len(parts))
-		for _, part := range parts {
-			switch part.Type {
-			case dto.ContentTypeText:
-				textType := "input_text"
-				if role == "assistant" {
-					textType = "output_text"
-				}
-				contentParts = append(contentParts, map[string]any{
-					"type": textType,
-					"text": part.Text,
-				})
-			case dto.ContentTypeImageURL:
-				contentParts = append(contentParts, map[string]any{
-					"type":      "input_image",
-					"image_url": normalizeChatImageURLToString(part.ImageUrl),
-				})
-			case dto.ContentTypeInputAudio:
-				contentParts = append(contentParts, map[string]any{
-					"type":        "input_audio",
-					"input_audio": part.InputAudio,
-				})
-			case dto.ContentTypeFile:
-				contentParts = append(contentParts, map[string]any{
-					"type": "input_file",
-					"file": part.File,
-				})
-			case dto.ContentTypeVideoUrl:
-				contentParts = append(contentParts, map[string]any{
-					"type":      "input_video",
-					"video_url": part.VideoUrl,
-				})
-			default:
-				contentParts = append(contentParts, map[string]any{
-					"type": part.Type,
-				})
-			}
+		contentParts, err := chatContentPartsToResponses(msg.ParseContent(), role)
+		if err != nil {
+			return nil, err
 		}
 		item["content"] = contentParts
 		inputItems = append(inputItems, item)
@@ -373,21 +353,25 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 	}
 
 	out := &dto.OpenAIResponsesRequest{
-		Model:             req.Model,
-		Input:             inputRaw,
-		Instructions:      instructionsRaw,
-		Stream:            req.Stream,
-		Temperature:       req.Temperature,
-		Text:              textRaw,
-		ToolChoice:        toolChoiceRaw,
-		Tools:             toolsRaw,
-		TopP:              topP,
-		User:              req.User,
-		ParallelToolCalls: parallelToolCallsRaw,
-		Store:             req.Store,
-		Metadata:          req.Metadata,
+		Model:                req.Model,
+		Input:                inputRaw,
+		Instructions:         instructionsRaw,
+		Stream:               req.Stream,
+		Temperature:          req.Temperature,
+		Text:                 textRaw,
+		ToolChoice:           toolChoiceRaw,
+		Tools:                toolsRaw,
+		TopP:                 topP,
+		User:                 req.User,
+		ParallelToolCalls:    parallelToolCallsRaw,
+		Store:                req.Store,
+		Metadata:             req.Metadata,
+		PromptCacheOptions:   req.PromptCacheOptions,
+		PromptCacheRetention: req.PromptCacheRetention,
 	}
-	out.PromptCacheOptions = req.PromptCacheOptions
+	if req.PromptCacheKey != "" {
+		out.PromptCacheKey, _ = kitutil.Marshal(req.PromptCacheKey)
+	}
 	if req.MaxTokens != nil || req.MaxCompletionTokens != nil {
 		out.MaxOutputTokens = lo.ToPtr(maxOutputTokens)
 	}
@@ -400,4 +384,64 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 	}
 
 	return out, nil
+}
+
+func hasPromptCacheBreakpoint(part dto.MediaContent) bool {
+	return len(part.PromptCacheBreakpoint) > 0
+}
+
+func chatContentPartsToResponses(parts []dto.MediaContent, role string) ([]map[string]any, error) {
+	content := make([]map[string]any, 0, len(parts))
+	textType := "input_text"
+	if role == "assistant" && !slices.ContainsFunc(parts, hasPromptCacheBreakpoint) {
+		textType = "output_text"
+	}
+	for _, part := range parts {
+		if (role == "tool" || role == "function") && part.Type != dto.ContentTypeText {
+			return nil, fmt.Errorf("cannot preserve prompt_cache_breakpoint with tool content type %q", part.Type)
+		}
+		converted := make(map[string]any, 3)
+		switch part.Type {
+		case dto.ContentTypeText:
+			converted["type"] = textType
+			converted["text"] = part.Text
+		case dto.ContentTypeImageURL:
+			url, detail := chatImageURL(part.ImageUrl)
+			if detail == "" {
+				detail = "auto"
+			}
+			converted["type"] = "input_image"
+			converted["image_url"] = url
+			converted["detail"] = detail
+		case dto.ContentTypeInputAudio:
+			converted["type"] = "input_audio"
+			converted["input_audio"] = part.InputAudio
+		case dto.ContentTypeFile:
+			converted["type"] = "input_file"
+			file, err := kitutil.Any2Type[map[string]any](part.File)
+			if err != nil {
+				return nil, err
+			}
+			for _, key := range []string{"file_id", "file_data", "filename"} {
+				if value, ok := file[key]; ok {
+					converted[key] = value
+				}
+			}
+		case dto.ContentTypeVideoUrl:
+			converted["type"] = "input_video"
+			converted["video_url"] = part.VideoUrl
+		default:
+			converted["type"] = part.Type
+		}
+		if hasPromptCacheBreakpoint(part) {
+			switch part.Type {
+			case dto.ContentTypeText, dto.ContentTypeImageURL, dto.ContentTypeFile:
+				converted["prompt_cache_breakpoint"] = part.PromptCacheBreakpoint
+			default:
+				return nil, fmt.Errorf("cannot preserve prompt_cache_breakpoint on Chat content type %q", part.Type)
+			}
+		}
+		content = append(content, converted)
+	}
+	return content, nil
 }

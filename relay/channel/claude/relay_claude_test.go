@@ -49,7 +49,7 @@ func TestClaudeResponsesStreamHandlerEmitsResponsesEvents(t *testing.T) {
 	c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
 	info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIResponses, IsStream: true, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-sonnet-test"}}
 	events := []string{
-		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-test\",\"usage\":{\"input_tokens\":3}}}\n\n",
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-test\",\"usage\":{\"input_tokens\":3,\"cache_read_input_tokens\":30,\"cache_creation_input_tokens\":50}}}\n\n",
 		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
 		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\n",
 		"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
@@ -60,10 +60,58 @@ func TestClaudeResponsesStreamHandlerEmitsResponsesEvents(t *testing.T) {
 	usage, apiErr := ClaudeResponsesStreamHandler(c, resp, info)
 	assert.Nil(t, apiErr)
 	require.NotNil(t, usage)
+	require.NotNil(t, usage.BillingUsage)
+	require.NotNil(t, usage.BillingUsage.ClaudeUsage)
+	assert.Equal(t, 3, usage.BillingUsage.ClaudeUsage.InputTokens)
+	assert.Equal(t, 30, usage.BillingUsage.ClaudeUsage.CacheReadInputTokens)
+	assert.Equal(t, 50, usage.BillingUsage.ClaudeUsage.CacheCreationInputTokens)
 	body := recorder.Body.String()
 	assert.Contains(t, body, "event: response.created")
 	assert.Contains(t, body, "event: response.output_text.delta")
 	assert.Contains(t, body, "event: response.completed")
+	assert.Contains(t, body, `"input_tokens":83`)
+	assert.Contains(t, body, `"cached_tokens":30`)
+}
+
+func TestClaudeResponsesStreamHandlerDoesNotBillProvisionalInputOnFullCacheHit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previousStreamingTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 1
+	t.Cleanup(func() { constant.StreamingTimeout = previousStreamingTimeout })
+	cases := []struct {
+		name         string
+		outputTokens string
+	}{
+		{name: "complete usage", outputTokens: `,"output_tokens":2`},
+		{name: "estimated output"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIResponses, IsStream: true, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-sonnet-test"}}
+			info.SetEstimatePromptTokens(100)
+			stream := `data: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet-test","usage":{"input_tokens":100,"output_tokens":0}}}
+
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":0,"cache_read_input_tokens":100` + tc.outputTokens + `}}
+
+data: {"type":"message_stop"}
+
+`
+			resp := &http.Response{Body: io.NopCloser(strings.NewReader(stream))}
+			usage, apiErr := ClaudeResponsesStreamHandler(c, resp, info)
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			require.NotNil(t, usage.BillingUsage)
+			require.NotNil(t, usage.BillingUsage.ClaudeUsage)
+			assert.Zero(t, usage.BillingUsage.ClaudeUsage.InputTokens)
+			assert.Equal(t, 100, usage.BillingUsage.ClaudeUsage.CacheReadInputTokens)
+			assert.Contains(t, recorder.Body.String(), `"input_tokens":100`)
+			assert.Contains(t, recorder.Body.String(), `"cached_tokens":100`)
+			assert.NotContains(t, recorder.Body.String(), `"input_tokens":200`)
+		})
+	}
 }
 
 func commonPointer[T any](value T) *T {

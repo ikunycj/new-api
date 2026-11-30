@@ -109,6 +109,11 @@ func (a *Adaptor) ConvertGeminiRequest(c *gin.Context, info *relaycommon.RelayIn
 		if !ok {
 			return nil, fmt.Errorf("expected OpenAI chat completions request, got %T", result.Value)
 		}
+		if info.IsStream && info.SupportStreamOptions {
+			if upstreamURL, err := a.routeURL(info); err == nil && openai.SupportsChatCompletionsStreamUsage(upstreamURL) {
+				chatRequest.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
+			}
+		}
 		return a.convertOpenAICompatibleRequest(c, info, chatRequest)
 	default:
 		return nil, fmt.Errorf("converter %q does not support Gemini generateContent requests", converter)
@@ -245,6 +250,9 @@ func (a *Adaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, request
 	}
 	if info.RelayMode == relayconstant.RelayModeRealtime {
 		return channel.DoWssRequest(a, c, info, requestBody)
+	}
+	if shouldApplyClaudeHeaders(a.converter, info) {
+		return channel.DoClaudeAPIRequest(a, c, info, requestBody)
 	}
 	return channel.DoApiRequest(a, c, info, requestBody)
 }

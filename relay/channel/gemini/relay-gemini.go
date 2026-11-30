@@ -55,10 +55,18 @@ func patchGeminiZeroCompletionUsage(c *gin.Context, info *relaycommon.RelayInfo,
 		usage.CompletionTokens = imageCount * 1400
 	}
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
-	// Overwrite the metadata-derived billing usage: effectiveBillingUsage prefers
-	// BillingUsage during settlement, so keeping the prompt-only metadata there
-	// would still bill zero completion tokens.
-	usage.BillingUsage = dto.NewEstimatedGeminiChatBillingUsage(usage)
+	// Only completion usage was estimated. Keep the upstream input and cache counts.
+	if usage.BillingUsage != nil && usage.BillingUsage.GeminiUsageMetadata != nil {
+		metadata := usage.BillingUsage.GeminiUsageMetadata
+		if metadata.PromptTokenCount+metadata.ToolUsePromptTokenCount <= 0 {
+			metadata.PromptTokenCount = usage.PromptTokens
+		}
+		metadata.CandidatesTokenCount = usage.CompletionTokens
+		metadata.TotalTokenCount = usage.TotalTokens
+		usage.BillingUsage.Estimated = true
+	} else {
+		usage.BillingUsage = dto.NewEstimatedGeminiChatBillingUsage(usage)
+	}
 }
 
 func geminiResponseUsageText(response *dto.GeminiChatResponse) string {
@@ -135,7 +143,7 @@ func handleFinalStream(c *gin.Context, info *relaycommon.RelayInfo, resp *dto.Ch
 func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response, callback func(data string, geminiResponse *dto.GeminiChatResponse) bool) (*dto.Usage, *types.NewAPIError) {
 	var usage = &dto.Usage{}
 	var imageCount int
-	var hasBillableUsageMetadata bool
+	var streamUsageMetadata dto.GeminiUsageMetadata
 	responseText := strings.Builder{}
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
@@ -163,9 +171,7 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 
 		// 更新使用量统计
 		if metadata := geminiResponse.GetUsageMetadata(); dto.HasGeminiUsageMetadataTokens(metadata) {
-			mappedUsage := buildUsageFromGeminiMetadata(metadata, info.GetEstimatePromptTokens())
-			*usage = mappedUsage
-			hasBillableUsageMetadata = true
+			mergeGeminiStreamUsage(&streamUsageMetadata, metadata)
 		}
 
 		if !callback(data, &geminiResponse) {
@@ -173,7 +179,7 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 	})
 
-	if !hasBillableUsageMetadata {
+	if !dto.HasGeminiUsageMetadataTokens(&streamUsageMetadata) {
 		if info.ReceivedResponseCount > 0 {
 			usage = service.ResponseText2Usage(c, responseText.String(), info.UpstreamModelName, info.GetEstimatePromptTokens())
 		} else {
@@ -186,10 +192,49 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 		attachEstimatedGeminiBillingUsage(usage)
 	} else {
+		*usage = buildUsageFromGeminiMetadata(&streamUsageMetadata, info.GetEstimatePromptTokens())
 		patchGeminiZeroCompletionUsage(c, info, usage, responseText.String(), imageCount)
 	}
 
 	return usage, nil
+}
+
+// Gemini stream chunks can carry partial usage snapshots. Keep the latest
+// value for each reported field, without summing cumulative counts.
+func mergeGeminiStreamUsage(current, incoming *dto.GeminiUsageMetadata) {
+	if incoming.PromptTokenCount > 0 {
+		current.PromptTokenCount = incoming.PromptTokenCount
+	}
+	if incoming.ToolUsePromptTokenCount > 0 {
+		current.ToolUsePromptTokenCount = incoming.ToolUsePromptTokenCount
+	}
+	if incoming.CandidatesTokenCount > 0 {
+		current.CandidatesTokenCount = incoming.CandidatesTokenCount
+	}
+	if incoming.ThoughtsTokenCount > 0 {
+		current.ThoughtsTokenCount = incoming.ThoughtsTokenCount
+	}
+	if incoming.CachedContentTokenCount > 0 {
+		current.CachedContentTokenCount = incoming.CachedContentTokenCount
+	}
+	if incoming.TotalTokenCount > 0 {
+		current.TotalTokenCount = incoming.TotalTokenCount
+	} else {
+		current.TotalTokenCount = max(current.TotalTokenCount, current.PromptTokenCount+current.ToolUsePromptTokenCount+
+			current.CandidatesTokenCount+current.ThoughtsTokenCount)
+	}
+	if len(incoming.PromptTokensDetails) > 0 {
+		current.PromptTokensDetails = incoming.PromptTokensDetails
+	}
+	if len(incoming.ToolUsePromptTokensDetails) > 0 {
+		current.ToolUsePromptTokensDetails = incoming.ToolUsePromptTokensDetails
+	}
+	if len(incoming.CandidatesTokensDetails) > 0 {
+		current.CandidatesTokensDetails = incoming.CandidatesTokensDetails
+	}
+	if incoming.BillingUsage != nil {
+		current.BillingUsage = incoming.BillingUsage
+	}
 }
 
 func GeminiChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {

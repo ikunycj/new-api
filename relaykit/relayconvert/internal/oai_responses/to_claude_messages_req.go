@@ -27,10 +27,8 @@ func OpenAIResponsesRequestToClaudeMessages(c context.Context, info convmeta.Met
 	if req.Model == "" {
 		return nil, fmt.Errorf("model is required")
 	}
-	// Build a Messages request from supported fields rather than rejecting
-	// Responses-only hints. Output/cache/client metadata is intentionally omitted,
-	// as are server-side state references (previous_response_id, conversation,
-	// prompt): this converter can only use history explicitly supplied in input.
+	// Responses output metadata and server-side state references have no direct
+	// mapping to Messages.
 	claudeRequest := &dto.ClaudeRequest{
 		Model:       req.Model,
 		Temperature: req.Temperature,
@@ -138,6 +136,7 @@ func OpenAIResponsesRequestToClaudeMessages(c context.Context, info convmeta.Met
 	if claudeRequest.MaxTokens == nil {
 		return nil, sharedclaude.ErrMissingMaxTokens
 	}
+	claudeRequest.EnsurePromptCaching()
 	return claudeRequest, nil
 }
 

@@ -11,6 +11,15 @@ import (
 	"github.com/tidwall/gjson"
 )
 
+func TestConvertGeminiRequestPreservesCachedContent(t *testing.T) {
+	request := &dto.GeminiChatRequest{CachedContent: "cachedContents/context-123"}
+	converted, err := (&Adaptor{}).ConvertGeminiRequest(nil, nil, request)
+	require.NoError(t, err)
+	body, err := common.Marshal(converted)
+	require.NoError(t, err)
+	assert.Equal(t, request.CachedContent, gjson.GetBytes(body, "cachedContent").String())
+}
+
 func TestConvertOpenAIResponsesRequestToGeminiInstructionsAndInput(t *testing.T) {
 	got := mustConvertResponsesToGemini(t, dto.OpenAIResponsesRequest{
 		Model:        "gemini-test",

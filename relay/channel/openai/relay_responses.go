@@ -79,7 +79,6 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 
-		// 检查当前数据是否包含 completed 状态和 usage 信息
 		var streamResponse dto.ResponsesStreamResponse
 		if err := common.UnmarshalJsonStr(data, &streamResponse); err != nil {
 			logger.LogError(c, "failed to unmarshal stream response: "+err.Error())
@@ -88,30 +87,24 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 		sendResponsesStreamData(c, streamResponse, data)
 		switch streamResponse.Type {
-		case "response.completed", "response.done":
-			if streamResponse.Response != nil {
-				if streamResponse.Response.Usage != nil {
-					usage = dto.MergeUsageNonZero(usage, relayconvert.UsageFromResponsesUsage(streamResponse.Response.Usage))
-				}
-				if !imageCommitted {
-					if relaycommon.IsNonBillableResponsesStatus(streamResponse.Response.Status) {
-						imageCounter.Reset()
-						imageCounter.Commit(info)
-						imageCommitted = true
-					} else {
-						for i := range streamResponse.Response.Output {
-							idx := i
-							imageCounter.Observe(&streamResponse.Response.Output[i], &idx)
-						}
-						imageCounter.Commit(info)
-						imageCommitted = true
+		case "response.completed", "response.done", "response.incomplete":
+			response := streamResponse.Response
+			if response != nil && response.Usage != nil {
+				usage = dto.MergeUsageNonZero(usage, relayconvert.UsageFromResponsesUsage(response.Usage))
+			}
+			if !imageCommitted {
+				if streamResponse.Type == "response.incomplete" || (response != nil && relaycommon.IsNonBillableResponsesStatus(response.Status)) {
+					imageCounter.Reset()
+				} else if response != nil {
+					for i := range response.Output {
+						idx := i
+						imageCounter.Observe(&response.Output[i], &idx)
 					}
 				}
-			} else if !imageCommitted {
 				imageCounter.Commit(info)
 				imageCommitted = true
 			}
-		case "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
+		case "response.failed", "response.cancelled", "response.canceled":
 			if !imageCommitted {
 				imageCounter.Reset()
 				imageCounter.Commit(info)
@@ -138,18 +131,15 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		}
 	})
 
-	if usage.CompletionTokens == 0 {
-		// 计算输出文本的 token 数量
-		tempStr := responseTextBuilder.String()
-		if len(tempStr) > 0 {
-			// 非正常结束，使用输出文本的 token 数量
-			completionTokens := service.CountTextToken(tempStr, info.UpstreamModelName)
-			usage.CompletionTokens = completionTokens
-		}
+	var estimate dto.Usage
+	if usage.CompletionTokens == 0 && responseTextBuilder.Len() > 0 {
+		estimate.CompletionTokens = service.CountTextToken(responseTextBuilder.String(), info.UpstreamModelName)
 	}
-
-	if usage.PromptTokens == 0 && usage.CompletionTokens != 0 {
-		usage.PromptTokens = info.GetEstimatePromptTokens()
+	if usage.PromptTokens == 0 && (usage.CompletionTokens != 0 || estimate.CompletionTokens != 0) {
+		estimate.PromptTokens = info.GetEstimatePromptTokens()
+	}
+	if estimate.PromptTokens != 0 || estimate.CompletionTokens != 0 {
+		usage = mergeEstimatedOpenAIUsage(usage, &estimate)
 	}
 
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens

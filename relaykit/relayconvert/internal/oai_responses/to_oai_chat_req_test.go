@@ -23,6 +23,51 @@ func TestResponsesToChatPreservesTwelveHourCacheOptions(t *testing.T) {
 	assert.Equal(t, "12h", gjson.GetBytes(encoded, "prompt_cache_options.ttl").String())
 }
 
+func TestResponsesToChatPreservesPromptCacheBreakpoints(t *testing.T) {
+	request := &dto.OpenAIResponsesRequest{
+		Model: "gpt-5.6-terra",
+		Input: []byte(`[
+			{"role":"developer","content":[{"type":"input_text","text":"stable prefix","prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}}]},
+			{"role":"user","content":[
+				{"type":"input_image","image_url":"https://example.test/prefix.png","detail":"low"},
+				{"type":"input_file","file_id":"file_prefix"},
+				{"type":"input_text","text":"end of prefix","prompt_cache_breakpoint":{}}
+			]},
+			{"type":"function_call","call_id":"call_1","name":"lookup","arguments":"{}"},
+			{"type":"function_call_output","call_id":"call_1","output":[{"type":"input_text","text":"stable output","prompt_cache_breakpoint":{"mode":"explicit"}},{"type":"input_text","text":"variable output"}]}
+		]`),
+		PromptCacheOptions: []byte(`{"mode":"explicit"}`),
+	}
+	chat, err := ResponsesRequestToChatCompletionsRequest(request)
+	require.NoError(t, err)
+	body, err := kitutil.Marshal(chat)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"mode":"explicit"}`, gjson.GetBytes(body, "prompt_cache_options").Raw)
+	assert.JSONEq(t, `[
+		{"role":"system","content":[{"type":"text","text":"stable prefix","prompt_cache_breakpoint":{"mode":"explicit","ttl":"30m"}}]},
+		{"role":"user","content":[
+			{"type":"image_url","image_url":{"url":"https://example.test/prefix.png","detail":"low"}},
+			{"type":"file","file":{"file_id":"file_prefix"}},
+			{"type":"text","text":"end of prefix","prompt_cache_breakpoint":{}}
+		]},
+		{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]},
+		{"role":"tool","tool_call_id":"call_1","content":[{"type":"text","text":"stable output","prompt_cache_breakpoint":{"mode":"explicit"}},{"type":"text","text":"variable output"}]}
+	]`, gjson.GetBytes(body, "messages").Raw)
+}
+
+func TestResponsesToChatRejectsUnrepresentablePromptCacheBreakpoints(t *testing.T) {
+	for name, input := range map[string]string{
+		"file URL":      `[{"role":"user","content":[{"type":"input_file","file_url":"https://example.test/input.pdf","prompt_cache_breakpoint":{"mode":"explicit"}}]}]`,
+		"image file ID": `[{"role":"user","content":[{"type":"input_image","file_id":"img_1","detail":"auto","prompt_cache_breakpoint":{"mode":"explicit"}}]}]`,
+		"tool image":    `[{"type":"function_call_output","call_id":"call_1","output":[{"type":"input_image","image_url":"https://example.test/input.png","prompt_cache_breakpoint":{"mode":"explicit"}}]}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ResponsesRequestToChatCompletionsRequest(&dto.OpenAIResponsesRequest{Model: "gpt-5.6-terra", Input: []byte(input)})
+			require.ErrorContains(t, err, "cannot preserve prompt_cache_breakpoint")
+		})
+	}
+}
+
 func TestResponsesRequestToChatCompletionsRequestInstructionsAndScalarInput(t *testing.T) {
 	stream := true
 	temperature := 0.0
@@ -93,6 +138,7 @@ func TestResponsesRequestToChatCompletionsRequestMultimodalInput(t *testing.T) {
 	assert.Equal(t, "look", parts[0].Text)
 	assert.Equal(t, dto.ContentTypeImageURL, parts[1].Type)
 	assert.Equal(t, "https://example.test/a.png", parts[1].GetImageMedia().Url)
+	assert.Equal(t, "low", parts[1].GetImageMedia().Detail)
 	assert.Equal(t, dto.ContentTypeFile, parts[2].Type)
 	assert.Equal(t, "file_1", parts[2].GetFile().FileId)
 	assert.Equal(t, dto.ContentTypeInputAudio, parts[3].Type)

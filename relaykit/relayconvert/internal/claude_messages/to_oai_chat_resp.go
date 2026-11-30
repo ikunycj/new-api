@@ -13,12 +13,13 @@ import (
 )
 
 type ClaudeResponseInfo struct {
-	ResponseId   string
-	Created      int64
-	Model        string
-	ResponseText strings.Builder
-	Usage        *dto.Usage
-	Done         bool
+	ResponseId     string
+	Created        int64
+	Model          string
+	ResponseText   strings.Builder
+	Usage          *dto.Usage
+	HasInputTokens bool
+	Done           bool
 }
 
 func StopReasonClaudeToOpenAI(reason string) string {
@@ -238,7 +239,7 @@ func BuildMessageDeltaPatchUsage(claudeResponse *dto.ClaudeResponse, claudeInfo 
 		return usage
 	}
 
-	if usage.InputTokens == 0 && claudeInfo.Usage.PromptTokens > 0 {
+	if !usage.HasInputTokens() && claudeInfo.Usage.PromptTokens > 0 {
 		usage.InputTokens = claudeInfo.Usage.PromptTokens
 	}
 	if usage.CacheReadInputTokens == 0 && claudeInfo.Usage.PromptTokensDetails.CachedTokens > 0 {
@@ -300,7 +301,11 @@ func PatchClaudeMessageDeltaUsageData(data string, usage *dto.ClaudeUsage) strin
 		return data
 	}
 
-	data = setMessageDeltaUsageInt(data, "usage.input_tokens", usage.InputTokens)
+	// A fully cached prompt can report zero uncached input tokens.
+	inputTokens := gjson.Get(data, "usage.input_tokens")
+	if inputTokens.Type != gjson.Number || inputTokens.Num != 0 {
+		data = setMessageDeltaUsageInt(data, "usage.input_tokens", usage.InputTokens)
+	}
 	data = setMessageDeltaUsageInt(data, "usage.cache_read_input_tokens", usage.CacheReadInputTokens)
 	data = setMessageDeltaUsageInt(data, "usage.cache_creation_input_tokens", usage.CacheCreationInputTokens)
 
@@ -344,6 +349,7 @@ func FormatClaudeResponseInfo(claudeResponse *dto.ClaudeResponse, oaiResponse *d
 
 		if claudeResponse.Message != nil && claudeResponse.Message.Usage != nil {
 			claudeInfo.Usage.PromptTokens = claudeResponse.Message.Usage.InputTokens
+			claudeInfo.HasInputTokens = claudeResponse.Message.Usage.HasInputTokens()
 			claudeInfo.Usage.UsageSemantic = "anthropic"
 			claudeInfo.Usage.PromptTokensDetails.CachedTokens = claudeResponse.Message.Usage.CacheReadInputTokens
 			claudeInfo.Usage.PromptTokensDetails.CachedCreationTokens = claudeResponse.Message.Usage.CacheCreationInputTokens
@@ -364,8 +370,9 @@ func FormatClaudeResponseInfo(claudeResponse *dto.ClaudeResponse, oaiResponse *d
 	} else if claudeResponse.Type == "message_delta" {
 		if claudeResponse.Usage != nil {
 			claudeInfo.Usage.UsageSemantic = "anthropic"
-			if claudeResponse.Usage.InputTokens > 0 {
+			if claudeResponse.Usage.HasInputTokens() {
 				claudeInfo.Usage.PromptTokens = claudeResponse.Usage.InputTokens
+				claudeInfo.HasInputTokens = true
 			}
 			if claudeResponse.Usage.CacheReadInputTokens > 0 {
 				claudeInfo.Usage.PromptTokensDetails.CachedTokens = claudeResponse.Usage.CacheReadInputTokens

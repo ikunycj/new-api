@@ -47,6 +47,7 @@ func TestResponsesRequestToClaudeMessagesCodexFields(t *testing.T) {
 	// Assert the wire body, including the absence of Responses-only hints.
 	assert.JSONEq(t, `{
 		"model": "claude-test",
+		"cache_control": {"type":"ephemeral"},
 		"system": [{"type": "text", "text": "Use the available tools."}, {"type": "text", "text": "Be concise."}],
 		"messages": [
 			{"role": "user", "content": [{"type": "text", "text": "Read the file."}]},
@@ -87,6 +88,8 @@ func TestResponsesRequestToClaudeMessagesIgnoresUnsupportedHints(t *testing.T) {
 		{name: "context management", fields: `{"context_management":[{"type":"compaction","compact_threshold":1000}]}`},
 		{name: "moderation", fields: `{"moderation":{}}`},
 		{name: "cache options", fields: `{"prompt_cache_options":{"retention":"24h"}}`},
+		{name: "explicit OpenAI cache options", fields: `{"prompt_cache_options":{"mode":"explicit"}}`},
+		{name: "cache retention", fields: `{"prompt_cache_retention":"24h"}`},
 		{name: "truncation", fields: `{"truncation":"auto"}`},
 		{name: "preset", fields: `{"preset":"test"}`},
 		{name: "max tool calls", fields: `{"max_tool_calls":1}`},
@@ -113,7 +116,7 @@ func TestResponsesRequestToClaudeMessagesIgnoresUnsupportedHints(t *testing.T) {
 			require.NoError(t, err)
 			body, err := kitutil.Marshal(got)
 			require.NoError(t, err)
-			assert.JSONEq(t, `{"model":"claude-test","messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],"max_tokens":8192}`, string(body))
+			assert.JSONEq(t, `{"model":"claude-test","messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],"cache_control":{"type":"ephemeral"},"max_tokens":8192}`, string(body))
 		})
 	}
 }
@@ -209,7 +212,7 @@ func TestResponsesRequestToClaudeMessagesPreservesExplicitZeroValues(t *testing.
 	require.NoError(t, err)
 	body, err := kitutil.Marshal(got)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"model":"claude-test","messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],"max_tokens":0,"temperature":0,"top_p":0,"stream":false}`, string(body))
+	assert.JSONEq(t, `{"model":"claude-test","messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],"cache_control":{"type":"ephemeral"},"max_tokens":0,"temperature":0,"top_p":0,"stream":false}`, string(body))
 }
 
 func TestResponsesRequestToClaudeMessagesRejectsMalformedPayload(t *testing.T) {

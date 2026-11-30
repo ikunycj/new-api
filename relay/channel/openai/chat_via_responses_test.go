@@ -10,8 +10,10 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -114,6 +116,70 @@ func TestOaiResponsesToChatBufferedStreamHandlerReturnsJSONFromSSE(t *testing.T)
 	require.Contains(t, got, `"name":"lookup"`)
 	require.Contains(t, got, `"arguments":"{\"q\":\"x\"}"`)
 	require.Contains(t, got, `"finish_reason":"tool_calls"`)
+}
+
+func TestOaiResponsesToClaudeStreamFinishesWithUsage(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	const upstreamUsage = `"usage":{"input_tokens":100,"output_tokens":5,"total_tokens":105,"input_tokens_details":{"cached_tokens":80}}`
+	tests := []struct {
+		name         string
+		terminal     string
+		stopReason   string
+		cacheReads   int
+		outputTokens int
+	}{
+		{name: "completed", terminal: `data: {"type":"response.completed","response":{"status":"completed",` + upstreamUsage + `}}`, stopReason: "end_turn", cacheReads: 80, outputTokens: 5},
+		{name: "incomplete", terminal: `data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},` + upstreamUsage + `}}`, stopReason: "max_tokens", cacheReads: 80, outputTokens: 5},
+		{name: "fallback estimate", terminal: `data: {"type":"response.completed","response":{"status":"completed"}}`, stopReason: "end_turn", outputTokens: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := strings.Join([]string{
+				`data: {"type":"response.created","response":{"id":"resp_1","model":"gpt-test"}}`,
+				`data: {"type":"response.output_text.delta","delta":"hello"}`,
+				tt.terminal,
+				`data: [DONE]`,
+				``,
+			}, "\n")
+			c, recorder, resp, info := newResponsesChatTestContext(t, body, true)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			info.RelayFormat = types.RelayFormatClaude
+			info.ShouldIncludeUsage = false
+			info.SetEstimatePromptTokens(100)
+
+			usage, apiErr := OaiResponsesToChatStreamHandler(c, info, resp)
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			assert.Equal(t, 100, usage.PromptTokens)
+			assert.Equal(t, tt.outputTokens, usage.CompletionTokens)
+			assert.Equal(t, tt.cacheReads, usage.PromptTokensDetails.CachedTokens)
+			if tt.cacheReads != 0 {
+				require.NotNil(t, usage.BillingUsage)
+				assert.Equal(t, dto.BillingUsageSourceOAIResponses, usage.BillingUsage.Source)
+			}
+			got := recorder.Body.String()
+			requireOrderedSubstrings(t, got, "event: message_start", "event: content_block_start",
+				`"text":"hello"`, "event: content_block_stop", "event: message_delta", "event: message_stop")
+			assert.Equal(t, 1, strings.Count(got, "event: message_stop"))
+			var delta dto.ClaudeResponse
+			for _, line := range strings.Split(got, "\n") {
+				if data, ok := strings.CutPrefix(line, "data: "); ok && strings.Contains(data, `"type":"message_delta"`) {
+					require.NoError(t, common.UnmarshalJsonStr(data, &delta))
+					break
+				}
+			}
+			require.NotNil(t, delta.Delta)
+			require.NotNil(t, delta.Delta.StopReason)
+			assert.Equal(t, tt.stopReason, *delta.Delta.StopReason)
+			require.NotNil(t, delta.Usage)
+			assert.Equal(t, 100-tt.cacheReads, delta.Usage.InputTokens)
+			assert.Equal(t, tt.cacheReads, delta.Usage.CacheReadInputTokens)
+			assert.Equal(t, tt.outputTokens, delta.Usage.OutputTokens)
+		})
+	}
 }
 
 func TestOaiChatToResponsesStreamHandlerConvertsSSEOrderAndUsage(t *testing.T) {

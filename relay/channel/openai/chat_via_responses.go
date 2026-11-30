@@ -317,9 +317,6 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		state.SetUsage(usage)
 	}
 
-	if info.RelayFormat == types.RelayFormatClaude && info.ClaudeConvertInfo != nil {
-		info.ClaudeConvertInfo.Usage = usage
-	}
 	finalResults, err := relayconvert.FinalizeStreamResponse(c, info, state)
 	if err != nil {
 		return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
@@ -329,13 +326,21 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return nil, streamErr
 		}
 	}
-	if info.RelayFormat == types.RelayFormatOpenAI && info.ShouldIncludeUsage && usage != nil {
-		if err := helper.ObjectData(c, helper.GenerateFinalUsageResponse(responseId, createAt, info.UpstreamModelName, *usage)); err != nil {
-			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
+	switch info.RelayFormat {
+	case types.RelayFormatClaude:
+		// The Claude converter waits for the usage-only chunk to close the message.
+		finalChunk := helper.GenerateFinalUsageResponse(responseId, createAt, info.UpstreamModelName, *usage)
+		for _, event := range relayconvert.StreamResponseOpenAI2Claude(finalChunk, info) {
+			if err := helper.ClaudeData(c, *event); err != nil {
+				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
+			}
 		}
-	}
-
-	if info.RelayFormat == types.RelayFormatOpenAI {
+	case types.RelayFormatOpenAI:
+		if info.ShouldIncludeUsage && usage != nil {
+			if err := helper.ObjectData(c, helper.GenerateFinalUsageResponse(responseId, createAt, info.UpstreamModelName, *usage)); err != nil {
+				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
+			}
+		}
 		helper.Done(c)
 	}
 	return usage, nil

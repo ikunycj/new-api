@@ -1,15 +1,95 @@
 package channel
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	common2 "github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+type jsonTestAdaptor struct {
+	Adaptor
+	url string
+}
+
+func (a jsonTestAdaptor) GetRequestURL(*relaycommon.RelayInfo) (string, error) {
+	return a.url, nil
+}
+
+func (a jsonTestAdaptor) SetupRequestHeader(*gin.Context, *http.Header, *relaycommon.RelayInfo) error {
+	return nil
+}
+
+func TestDoApiRequestEnforcesClaudeCachingOnOutboundJSON(t *testing.T) {
+	service.InitHttpClient()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || int64(len(body)) != r.ContentLength {
+			http.Error(w, fmt.Sprintf("invalid outbound body length %d: %v", r.ContentLength, err), http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write(body)
+	}))
+	defer upstream.Close()
+
+	const raw = `{"model":"example","messages":[{"role":"user","content":"hello"}],"provider_extension":{"keep":true},"cache_control":null}`
+	const caching = `{"model":"example","messages":[{"role":"user","content":"hello"}],"provider_extension":{"keep":true},"cache_control":{"type":"ephemeral"}}`
+	tests := []struct {
+		name, path, want string
+		channelType      int
+		format           types.RelayFormat
+		converted        bool
+		claudeUpstream   bool
+	}{
+		{"Claude passthrough retains extension fields", "/anthropic/v1/messages?beta=true", caching, constant.ChannelTypeAnthropic, types.RelayFormatClaude, false, false},
+		{"Claude to OpenAI upstream", "/v1/chat/completions", raw, constant.ChannelTypeOpenAI, types.RelayFormatClaude, false, false},
+		{"Vertex Claude upstream", "/v1/projects/test/publishers/anthropic/models/claude:rawPredict", caching, constant.ChannelTypeVertexAi, types.RelayFormatClaude, false, true},
+		{"Advanced Custom after Responses conversion and override", "/custom-claude-path", caching, constant.ChannelTypeAdvancedCustom, types.RelayFormatOpenAIResponses, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+			info := &relaycommon.RelayInfo{
+				RelayFormat:             tt.format,
+				UpstreamRequestBodySize: int64(len(raw)),
+				ChannelMeta:             &relaycommon.ChannelMeta{ChannelType: tt.channelType},
+			}
+			data := raw
+			if tt.converted {
+				info.InitRequestConversionChain()
+				info.AppendRequestConversion(types.RelayFormatClaude)
+				info.ParamOverride = map[string]any{"operations": []any{map[string]any{"mode": "delete", "path": "cache_control"}}}
+				overridden, err := relaycommon.ApplyParamOverrideWithRelayInfo([]byte(caching), info)
+				require.NoError(t, err)
+				require.NotContains(t, string(overridden), "cache_control")
+				data = string(overridden)
+				info.UpstreamRequestBodySize = int64(len(data))
+			}
+			send := DoApiRequest
+			if tt.claudeUpstream {
+				send = DoClaudeAPIRequest
+			}
+			response, err := send(jsonTestAdaptor{url: upstream.URL + tt.path}, ctx, info, common2.ReaderOnly(strings.NewReader(data)))
+			require.NoError(t, err)
+			defer response.Body.Close()
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+			require.JSONEq(t, tt.want, string(body))
+		})
+	}
+}
 
 func TestProcessHeaderOverride_ChannelTestSkipsPassthroughRules(t *testing.T) {
 	t.Parallel()

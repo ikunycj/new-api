@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -400,8 +401,9 @@ func TestGeminiStreamHandlerPromptOnlyUsageMetadataEstimatesCompletionTokens(t *
 			},
 		},
 		UsageMetadata: dto.GeminiUsageMetadata{
-			PromptTokenCount: 151,
-			TotalTokenCount:  151,
+			PromptTokenCount:        151,
+			TotalTokenCount:         151,
+			CachedContentTokenCount: 128,
 		},
 	}
 
@@ -425,6 +427,38 @@ func TestGeminiStreamHandlerPromptOnlyUsageMetadataEstimatesCompletionTokens(t *
 	require.True(t, usage.BillingUsage.Estimated)
 	require.NotNil(t, usage.BillingUsage.GeminiUsageMetadata)
 	require.Equal(t, usage.CompletionTokens, usage.BillingUsage.GeminiUsageMetadata.CandidatesTokenCount)
+	assert.Equal(t, 128, usage.BillingUsage.GeminiUsageMetadata.CachedContentTokenCount)
+}
+
+func TestGeminiStreamHandlerPreservesCacheAcrossUsageMetadataChunks(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/gemini-test:streamGenerateContent", nil)
+
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	info := &relaycommon.RelayInfo{
+		ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "gemini-test"},
+	}
+	body := "data: " + `{"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]}}],"usageMetadata":{"promptTokenCount":4096,"cachedContentTokenCount":3072,"totalTokenCount":4096}}` + "\n\n" +
+		"data: " + `{"usageMetadata":{"candidatesTokenCount":5,"totalTokenCount":4101}}` + "\n\n" +
+		"data: [DONE]\n\n"
+	usage, apiErr := GeminiTextGenerationStreamHandler(c, info, &http.Response{
+		Body: io.NopCloser(bytes.NewBufferString(body)),
+	})
+	require.Nil(t, apiErr)
+	require.NotNil(t, usage)
+	assert.Equal(t, 4096, usage.PromptTokens)
+	assert.Equal(t, 5, usage.CompletionTokens)
+	assert.Equal(t, 4101, usage.TotalTokens)
+	assert.Equal(t, 3072, usage.PromptTokensDetails.CachedTokens)
+	require.NotNil(t, usage.BillingUsage)
+	require.NotNil(t, usage.BillingUsage.GeminiUsageMetadata)
+	assert.False(t, usage.BillingUsage.Estimated)
+	assert.Equal(t, 3072, usage.BillingUsage.GeminiUsageMetadata.CachedContentTokenCount)
 }
 
 func TestGeminiChatHandlerPromptOnlyUsageMetadataEstimatesCompletionTokens(t *testing.T) {

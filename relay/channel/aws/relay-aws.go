@@ -144,16 +144,17 @@ func doAwsClientRequest(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor,
 		if err != nil {
 			return nil, types.NewError(errors.Wrap(err, "format aws request fail"), types.ErrorCodeBadRequestBody)
 		}
+		body, err := buildAwsRequestBody(c, info, awsClaudeReq, awsModelId)
+		if err != nil {
+			return nil, types.NewError(errors.Wrap(err, "marshal aws request fail"), types.ErrorCodeBadRequestBody)
+		}
 
 		if info.IsStream {
 			awsReq := &bedrockruntime.InvokeModelWithResponseStreamInput{
 				ModelId:     aws.String(awsModelId),
 				Accept:      aws.String("application/json"),
 				ContentType: aws.String("application/json"),
-			}
-			awsReq.Body, err = buildAwsRequestBody(c, info, awsClaudeReq)
-			if err != nil {
-				return nil, types.NewError(errors.Wrap(err, "marshal aws request fail"), types.ErrorCodeBadRequestBody)
+				Body:        body,
 			}
 			a.AwsReq = awsReq
 			return nil, nil
@@ -162,10 +163,7 @@ func doAwsClientRequest(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor,
 				ModelId:     aws.String(awsModelId),
 				Accept:      aws.String("application/json"),
 				ContentType: aws.String("application/json"),
-			}
-			awsReq.Body, err = buildAwsRequestBody(c, info, awsClaudeReq)
-			if err != nil {
-				return nil, types.NewError(errors.Wrap(err, "marshal aws request fail"), types.ErrorCodeBadRequestBody)
+				Body:        body,
 			}
 			a.AwsReq = awsReq
 			return nil, nil
@@ -174,7 +172,9 @@ func doAwsClientRequest(c *gin.Context, info *relaycommon.RelayInfo, a *Adaptor,
 }
 
 // buildAwsRequestBody prepares the payload for AWS requests, applying passthrough rules when enabled.
-func buildAwsRequestBody(c *gin.Context, info *relaycommon.RelayInfo, awsClaudeReq any) ([]byte, error) {
+func buildAwsRequestBody(c *gin.Context, info *relaycommon.RelayInfo, awsClaudeReq *AwsClaudeRequest, modelID string) ([]byte, error) {
+	var requestBody any = awsClaudeReq
+	cacheClaudeRequest := true
 	if model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
@@ -184,15 +184,21 @@ func buildAwsRequestBody(c *gin.Context, info *relaycommon.RelayInfo, awsClaudeR
 		if err != nil {
 			return nil, errors.Wrap(err, "get request body bytes fail")
 		}
-		var data map[string]interface{}
+		var data map[string]json.RawMessage
 		if err := common.Unmarshal(body, &data); err != nil {
 			return nil, errors.Wrap(err, "pass-through unmarshal request body fail")
 		}
 		delete(data, "model")
 		delete(data, "stream")
-		return common.Marshal(data)
+		requestBody = data
+		cacheClaudeRequest = info.RelayFormat == types.RelayFormatClaude ||
+			strings.Contains(modelID, "anthropic.claude-") || strings.HasPrefix(modelID, "claude-")
 	}
-	return common.Marshal(awsClaudeReq)
+	body, err := common.Marshal(requestBody)
+	if err != nil || !cacheClaudeRequest {
+		return body, err
+	}
+	return applyClaudePromptCaching(body, modelID)
 }
 
 func getAwsRegionPrefix(awsRegionId string) string {
