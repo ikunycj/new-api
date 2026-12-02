@@ -354,6 +354,7 @@ func TestAdaptorConvertsResponsesRequestToClaudeMessagesUpstream(t *testing.T) {
 	claudeReq, ok := converted.(*dto.ClaudeRequest)
 	require.True(t, ok)
 	assert.Equal(t, "deepseek-flash", claudeReq.Model)
+	assert.JSONEq(t, `{"type":"ephemeral"}`, string(claudeReq.CacheControl))
 	assert.Equal(t, "You are concise.", claudeReq.ParseSystem()[0].GetText())
 	require.Len(t, claudeReq.Messages, 1)
 	assert.Equal(t, "user", claudeReq.Messages[0].Role)
@@ -366,6 +367,26 @@ func TestAdaptorConvertsResponsesRequestToClaudeMessagesUpstream(t *testing.T) {
 	parsedURL, err := url.Parse(requestURL)
 	require.NoError(t, err)
 	assert.Equal(t, "/v1/messages", parsedURL.Path)
+}
+
+func TestAdaptorEnablesAutomaticCachingOnNativeClaudeRoute(t *testing.T) {
+	adaptor := &Adaptor{}
+	info := advancedCustomRelayInfo(&dto.AdvancedCustomConfig{Routes: []dto.AdvancedCustomRoute{{
+		IncomingPath: "/v1/messages",
+		UpstreamPath: "https://upstream.example/v1/messages",
+		Converter:    relayconvert.ConverterNone,
+	}}})
+	info.RelayFormat = types.RelayFormatClaude
+	info.RequestURLPath = "/v1/messages"
+	c := advancedCustomGinContext("/v1/messages")
+
+	converted, err := adaptor.ConvertClaudeRequest(c, info, &dto.ClaudeRequest{
+		Model: "claude-sonnet-test", Messages: []dto.ClaudeMessage{{Role: "user", Content: "hello"}},
+	})
+	require.NoError(t, err)
+	claudeReq, ok := converted.(*dto.ClaudeRequest)
+	require.True(t, ok)
+	assert.JSONEq(t, `{"type":"ephemeral"}`, string(claudeReq.CacheControl))
 }
 
 func TestAdaptorSelectsDuplicateResponsesRoutesByModel(t *testing.T) {
@@ -593,6 +614,7 @@ func TestAdaptorConvertsOpenAIChatRequestToClaudeUpstream(t *testing.T) {
 	claudeReq, ok := converted.(*dto.ClaudeRequest)
 	require.True(t, ok)
 	assert.Equal(t, "claude-test", claudeReq.Model)
+	assert.JSONEq(t, `{"type":"ephemeral"}`, string(claudeReq.CacheControl))
 	require.Len(t, claudeReq.Messages, 1)
 	assert.Equal(t, "user", claudeReq.Messages[0].Role)
 }
@@ -688,6 +710,67 @@ func TestAdaptorConvertsGeminiRequestToOpenAIChatUpstream(t *testing.T) {
 	assert.Equal(t, "gpt-test", chatReq.Model)
 	require.Len(t, chatReq.Messages, 1)
 	assert.Equal(t, "user", chatReq.Messages[0].Role)
+}
+
+func TestAdaptorRequestsGeminiStreamUsageForResolvedOpenAIEndpoint(t *testing.T) {
+	const incomingPath = "/v1beta/models/gpt-test:streamGenerateContent"
+	for _, tt := range []struct {
+		name         string
+		baseURL      string
+		upstreamPath string
+		includeUsage bool
+	}{
+		{
+			name:         "compatible route overrides official base URL",
+			baseURL:      "https://api.openai.com",
+			upstreamPath: "https://compatible.example/v1/chat/completions",
+		},
+		{
+			name:         "official route overrides compatible base URL",
+			baseURL:      "https://compatible.example",
+			upstreamPath: "https://api.openai.com/v1/chat/completions",
+			includeUsage: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			adaptor := &Adaptor{}
+			info := advancedCustomRelayInfo(&dto.AdvancedCustomConfig{
+				Routes: []dto.AdvancedCustomRoute{{
+					IncomingPath: "/v1beta/models/{model}:streamGenerateContent",
+					UpstreamPath: tt.upstreamPath,
+					Converter:    relayconvert.ConverterGeminiContentToOpenAIChat,
+				}},
+			})
+			info.RelayFormat = types.RelayFormatGemini
+			info.RequestURLPath = incomingPath
+			info.IsStream = true
+			info.ChannelBaseUrl = tt.baseURL
+			info.SupportStreamOptions = true
+			converted, err := adaptor.ConvertGeminiRequest(advancedCustomGinContext(incomingPath), info, &dto.GeminiChatRequest{
+				Contents: []dto.GeminiChatContent{{Role: "user", Parts: []dto.GeminiPart{{Text: "hello"}}}},
+			})
+			require.NoError(t, err)
+			request, ok := converted.(*dto.GeneralOpenAIRequest)
+			require.True(t, ok)
+			assert.True(t, request.IsStream(nil))
+			if tt.includeUsage {
+				require.NotNil(t, request.StreamOptions)
+				assert.True(t, request.StreamOptions.IncludeUsage)
+			} else {
+				assert.Nil(t, request.StreamOptions)
+			}
+
+			info.ParamOverride = map[string]any{"stream_options": map[string]any{"include_usage": !tt.includeUsage}}
+			body, err := common.Marshal(request)
+			require.NoError(t, err)
+			body, err = relaycommon.ApplyParamOverrideWithRelayInfo(body, info)
+			require.NoError(t, err)
+			var upstreamRequest dto.GeneralOpenAIRequest
+			require.NoError(t, common.Unmarshal(body, &upstreamRequest))
+			require.NotNil(t, upstreamRequest.StreamOptions)
+			assert.Equal(t, !tt.includeUsage, upstreamRequest.StreamOptions.IncludeUsage)
+		})
+	}
 }
 
 func advancedCustomRelayInfo(config *dto.AdvancedCustomConfig) *relaycommon.RelayInfo {

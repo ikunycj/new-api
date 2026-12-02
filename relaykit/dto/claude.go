@@ -564,6 +564,30 @@ type ClaudeUsage struct {
 	ClaudeCacheCreation1hTokens int                  `json:"claude_cache_creation_1_h_tokens"`
 	ServerToolUse               *ClaudeServerToolUse `json:"server_tool_use,omitempty"`
 	BillingUsage                *BillingUsage        `json:"billing_usage,omitempty"`
+	inputTokensPresent          bool
+}
+
+func (u *ClaudeUsage) UnmarshalJSON(data []byte) error {
+	type usageAlias ClaudeUsage
+	var fields usageAlias
+	wire := struct {
+		*usageAlias
+		InputTokens *int `json:"input_tokens"`
+	}{usageAlias: &fields}
+	if err := kitutil.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*u = ClaudeUsage(fields)
+	if wire.InputTokens != nil {
+		u.InputTokens = *wire.InputTokens
+		u.inputTokensPresent = true
+	}
+	return nil
+}
+
+// HasInputTokens distinguishes an absent stream usage field from an explicit zero.
+func (u *ClaudeUsage) HasInputTokens() bool {
+	return u.InputTokens > 0 || (u.InputTokens == 0 && u.inputTokensPresent)
 }
 
 type ClaudeCacheCreationUsage struct {

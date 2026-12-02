@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/relayconvert/convmeta"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/stretchr/testify/assert"
@@ -51,7 +52,8 @@ func TestPunctureResponsesClaudeThroughMockMessagesSSE(t *testing.T) {
 		}}),
 	}
 
-	convertedRequest, err := ConvertRequest(context.Background(), nil, types.RelayFormatClaude, req)
+	meta := &convmeta.Values{}
+	convertedRequest, err := ConvertRequest(context.Background(), meta, types.RelayFormatClaude, req)
 	require.NoError(t, err)
 	claudeReq, ok := convertedRequest.Value.(*dto.ClaudeRequest)
 	require.True(t, ok)
@@ -66,6 +68,7 @@ func TestPunctureResponsesClaudeThroughMockMessagesSSE(t *testing.T) {
 
 	const expectedRequest = `{
 		"model": "claude-opus-5-5",
+		"cache_control": {"type":"ephemeral"},
 		"system": [{"type":"text","text":"Answer with the available tools."}],
 		"messages": [{"role":"user","content":[{"type":"text","text":"look up the weather"}]}],
 		"tools": [{"name":"lookup_weather","description":"Look up current weather.","input_schema":{
@@ -121,11 +124,9 @@ func TestPunctureResponsesClaudeThroughMockMessagesSSE(t *testing.T) {
 			Delta: &dto.ClaudeMediaMessage{Type: "input_json_delta", PartialJson: stringPointer(`{"city":"Shanghai"}`)},
 		})
 		writePunctureClaudeEvent(t, w, dto.ClaudeResponse{Type: "content_block_stop", Index: intPointer(1)})
-		writePunctureClaudeEvent(t, w, dto.ClaudeResponse{
-			Type:  "message_delta",
-			Delta: &dto.ClaudeMediaMessage{StopReason: stringPointer("tool_use")},
-			Usage: &dto.ClaudeUsage{OutputTokens: 5},
-		})
+		_, err = fmt.Fprint(w, "event: message_delta\ndata: "+
+			`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`+"\n\n")
+		require.NoError(t, err)
 		writePunctureClaudeEvent(t, w, dto.ClaudeResponse{Type: "message_stop"})
 	}))
 	defer server.Close()

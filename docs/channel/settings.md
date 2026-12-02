@@ -29,3 +29,13 @@
 `other_settings` 中包括 `azure_responses_version`、`vertex_key_type`、`aws_key_type`、`allow_service_tier`、`disable_store` 和上游模型同步选项等。按对应渠道类型和管理界面填写，完整字段以 DTO 为准。
 
 可选字段的过滤与透传见 [Relay 请求字段处理](../../relay/common/relay_info.go)。自动探测使用独立的路由策略设置，见 [自动探测](probes.md)。
+
+## 协议转换与提示词缓存
+
+网关为发送到 Claude Messages 的请求默认添加顶层 `cache_control: {"type":"ephemeral"}`，使用 5 分钟有效期。该规则覆盖 Anthropic 官方 API、Vertex AI 和第三方 Claude 兼容端点，适用于原生 Messages 透传以及从 Chat Completions 和 Responses 转换的请求。网关在参数覆盖后检查最终请求，已有的 Claude 顶层设置或显式内容块断点优先。OpenAI 的 `prompt_cache_options.mode="explicit"` 控制 OpenAI 自身的缓存。请求转成 Claude Messages 后仍按 Claude 的缓存规则处理。 [Claude 提示词缓存](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+
+Amazon Bedrock Runtime 的 Claude 模型支持提示词缓存时，网关用内容块断点启用缓存，并保留已有的块级控制。第三方端点是否识别请求的缓存控制取决于其实现。Vertex AI 项目如果关闭了 Claude 提示词缓存，上游会拒绝带缓存控制的请求。网关根据上游返回的缓存读写量结算。 [Amazon Bedrock 提示词缓存](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html) [Vertex Claude 提示词缓存](https://cloud.google.com/vertex-ai/generative-ai/docs/partner-models/claude/prompt-caching)
+
+Chat Completions 与 Responses 互转时传递 `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options` 和两种协议都支持的显式断点。Chat 转 GPT-6.2 的 Responses 请求时，系统和开发者消息保留在有序的 `input` 中，使它们仍可参与前缀缓存。OpenAI 缓存有效期与 Claude 缓存有效期由各自的上游管理。Claude Messages 转 OpenRouter 的 Claude Chat 时，也会传递顶层 `cache_control`。 [OpenAI 提示词缓存](https://developers.openai.com/api/docs/guides/prompt-caching) [OpenRouter 提示词缓存](https://openrouter.ai/docs/guides/best-practices/prompt-caching)
+
+Gemini 上游自行处理隐式缓存。`cachedContent` 是 Gemini 专用的显式缓存资源引用，请使用 Gemini 原生路由发送，或在需要转换协议时直接提供完整上下文。 [Gemini 上下文缓存](https://aistudio.google.com/docs/caching?generate-content=true)

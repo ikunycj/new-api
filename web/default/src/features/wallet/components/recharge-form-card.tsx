@@ -51,8 +51,12 @@ import type {
   TopupInfo,
   CreemProduct,
   WaffoPayMethod,
+  WaffoPancakeCurrency,
 } from '../types'
 import { CreemProductsSection } from './creem-products-section'
+
+const presetGridClassName =
+  'grid grid-cols-2 gap-1.5 @min-[20rem]:grid-cols-3 @min-[30rem]:grid-cols-6'
 
 interface RechargeFormCardProps {
   topupInfo: TopupInfo | null
@@ -62,6 +66,7 @@ interface RechargeFormCardProps {
   topupAmount: number
   onTopupAmountChange: (amount: number) => void
   paymentAmount: number
+  paymentAmountCurrency?: WaffoPancakeCurrency
   calculating: boolean
   onPaymentMethodSelect: (method: PaymentMethod) => void
   paymentLoading: string | null
@@ -92,6 +97,7 @@ export function RechargeFormCard({
   topupAmount,
   onTopupAmountChange,
   paymentAmount,
+  paymentAmountCurrency,
   calculating,
   onPaymentMethodSelect,
   paymentLoading,
@@ -152,12 +158,12 @@ export function RechargeFormCard({
         <CardContent className='space-y-4 p-3 sm:space-y-6 sm:p-5'>
           <div className='space-y-4 sm:space-y-6'>
             {/* Preset Amounts Skeleton */}
-            <div className='space-y-3'>
+            <div className='@container space-y-3'>
               <Skeleton className='h-3 w-16' />
-              <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
-                {Array.from({ length: 8 }, (_, index) => `preset-${index}`).map(
+              <div className={presetGridClassName}>
+                {Array.from({ length: 6 }, (_, index) => `preset-${index}`).map(
                   (key) => (
-                    <Skeleton key={key} className='h-[72px] rounded-lg' />
+                    <Skeleton key={key} className='h-12 rounded-lg' />
                   )
                 )}
               </div>
@@ -166,7 +172,7 @@ export function RechargeFormCard({
             {/* Custom Amount Input Skeleton */}
             <div className='space-y-3'>
               <Skeleton className='h-3 w-28' />
-              <Skeleton className='h-[42px] w-full' />
+              <Skeleton className='h-9 w-28 sm:h-10 sm:w-36' />
             </div>
 
             {/* Payment Methods Skeleton */}
@@ -221,11 +227,11 @@ export function RechargeFormCard({
           {hasConfigurableTopup && (
             <>
               {presetAmounts.length > 0 && (
-                <div className='space-y-2.5 sm:space-y-3'>
+                <div className='@container space-y-2.5 sm:space-y-3'>
                   <Label className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
                     {t('Amount')}
                   </Label>
-                  <div className='grid grid-cols-2 gap-1.5 sm:gap-3 md:grid-cols-4'>
+                  <div className={presetGridClassName}>
                     {presetAmounts.map((preset) => {
                       const discount =
                         preset.discount ||
@@ -247,24 +253,25 @@ export function RechargeFormCard({
                           key={preset.value}
                           variant='outline'
                           className={cn(
-                            'flex min-h-16 flex-col items-start rounded-lg px-3 py-2.5 text-left whitespace-normal sm:min-h-[72px] sm:p-4',
+                            'flex h-auto min-h-12 min-w-0 flex-col items-start gap-0.5 px-2 py-1.5 text-left whitespace-normal',
                             selectedPreset === preset.value
                               ? 'border-foreground bg-foreground/5 dark:border-foreground dark:bg-foreground/10'
                               : 'border-muted'
                           )}
                           onClick={() => onSelectPreset(preset)}
+                          disabled={!!paymentLoading}
                         >
-                          <div className='flex w-full items-center justify-between'>
-                            <div className='text-base font-semibold sm:text-lg'>
+                          <div className='flex w-full flex-wrap items-baseline justify-between gap-x-1'>
+                            <div className='text-sm leading-4 font-semibold wrap-anywhere'>
                               {formatNumber(displayValue)}
                             </div>
                             {hasDiscount && (
-                              <div className='text-xs font-medium text-green-600'>
+                              <div className='text-xs leading-4 font-medium text-green-600'>
                                 {getDiscountLabel(discount)}
                               </div>
                             )}
                           </div>
-                          <div className='text-muted-foreground mt-1.5 w-full text-xs sm:mt-2'>
+                          <div className='text-muted-foreground w-full text-xs leading-4 wrap-anywhere'>
                             Pay {formatCurrency(actualPrice)}
                             {hasDiscount && savedAmount > 0 && (
                               <span className='text-green-600'>
@@ -280,14 +287,14 @@ export function RechargeFormCard({
                 </div>
               )}
 
-              <div className='space-y-2.5 sm:space-y-3'>
-                <Label
-                  htmlFor='topup-amount'
-                  className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
-                >
-                  {t('Custom Amount')}
-                </Label>
-                <div className='grid grid-cols-[minmax(0,1fr)_minmax(110px,0.55fr)] gap-2 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center'>
+              <div className='flex flex-wrap items-end gap-2 sm:gap-3'>
+                <div className='flex w-28 flex-col gap-2.5 sm:w-36 sm:gap-3'>
+                  <Label
+                    htmlFor='topup-amount'
+                    className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
+                  >
+                    {t('Custom Amount')}
+                  </Label>
                   <Input
                     id='topup-amount'
                     type='number'
@@ -295,20 +302,21 @@ export function RechargeFormCard({
                     onChange={(e) => handleAmountChange(e.target.value)}
                     min={minTopup}
                     placeholder={`Minimum ${minTopup}`}
-                    className='h-9 text-base sm:h-10 sm:text-lg'
+                    className='h-9 text-base sm:h-10'
+                    disabled={!!paymentLoading}
                   />
-                  <div className='bg-muted/30 flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 lg:min-w-52'>
-                    <span className='text-muted-foreground truncate text-xs'>
-                      {t('Amount to pay:')}
+                </div>
+                <div className='bg-muted/30 flex min-h-9 items-center gap-2 rounded-md border px-3 sm:min-h-10'>
+                  <span className='text-muted-foreground text-xs'>
+                    {t('Amount to pay:')}
+                  </span>
+                  {calculating ? (
+                    <Skeleton className='h-4 w-10' />
+                  ) : (
+                    <span className='text-sm font-semibold'>
+                      {formatCurrency(paymentAmount, paymentAmountCurrency)}
                     </span>
-                    {calculating ? (
-                      <Skeleton className='h-5 w-16' />
-                    ) : (
-                      <span className='text-sm font-semibold'>
-                        {formatCurrency(paymentAmount)}
-                      </span>
-                    )}
-                  </div>
+                  )}
                 </div>
               </div>
 

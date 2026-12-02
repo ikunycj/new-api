@@ -56,6 +56,9 @@
       "content": "Summarize."
     }
   ],
+  "cache_control": {
+    "type": "ephemeral"
+  },
   "max_tokens": 1024,
   "stream": true,
   "tools": [

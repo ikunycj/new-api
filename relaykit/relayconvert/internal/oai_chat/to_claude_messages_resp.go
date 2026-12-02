@@ -40,22 +40,20 @@ func buildClaudeUsageFromOpenAIUsage(oaiUsage *dto.Usage) *dto.ClaudeUsage {
 		oaiUsage.ClaudeCacheCreation1hTokens,
 	)
 	cacheCreationTokens := oaiUsage.PromptTokensDetails.CacheCreationTokensTotal()
+	cacheReadTokens := oaiUsage.PromptTokensDetails.CachedTokens
 	inputTokens := oaiUsage.PromptTokens
-	if oaiUsage.PromptTokensDetails.CacheWriteTokens > 0 || oaiUsage.PromptTokensDetails.CacheCreationInputTokens > 0 {
-		// OpenAI native and compatible cache-write usage counts cached and cache-write tokens
-		// inside prompt_tokens, while Claude semantics reports input_tokens
-		// excluding both. Both counts are unadjusted prefixes and may overlap,
-		// so clamp a negative remainder at zero.
-		inputTokens = oaiUsage.PromptTokens - oaiUsage.PromptTokensDetails.CachedTokens - cacheCreationTokens
-		if inputTokens < 0 {
-			inputTokens = 0
-		}
+	hasOpenAICacheWrite := oaiUsage.PromptTokensDetails.CacheWriteTokens > 0 || oaiUsage.PromptTokensDetails.CacheCreationInputTokens > 0
+	cacheReadOnly := cacheReadTokens > 0 && cacheCreationTokens == 0 && cacheCreation5m == 0 && cacheCreation1h == 0
+	if hasOpenAICacheWrite || (cacheReadOnly && oaiUsage.UsageSemantic != dto.BillingUsageSemanticAnthropic) {
+		// OpenAI counts cache tokens inside prompt_tokens. Claude reports the
+		// uncached input separately. Read and write prefixes may overlap.
+		inputTokens = max(0, inputTokens-cacheReadTokens-cacheCreationTokens)
 	}
 	usage := &dto.ClaudeUsage{
 		InputTokens:              inputTokens,
 		OutputTokens:             oaiUsage.CompletionTokens,
 		CacheCreationInputTokens: cacheCreationTokens,
-		CacheReadInputTokens:     oaiUsage.PromptTokensDetails.CachedTokens,
+		CacheReadInputTokens:     cacheReadTokens,
 		BillingUsage:             billingUsage,
 	}
 	if cacheCreation5m > 0 || cacheCreation1h > 0 {

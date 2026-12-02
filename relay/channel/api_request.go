@@ -12,10 +12,12 @@ import (
 	"time"
 
 	common2 "github.com/QuantumNous/new-api/common"
+	channelconstant "github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 
@@ -321,6 +323,15 @@ func captureUpstreamRequestID(c *gin.Context, header http.Header) {
 }
 
 func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody io.Reader) (*http.Response, error) {
+	return doAPIRequest(a, c, info, requestBody, false)
+}
+
+// DoClaudeAPIRequest sends a Messages request to an explicitly selected Claude upstream.
+func DoClaudeAPIRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody io.Reader) (*http.Response, error) {
+	return doAPIRequest(a, c, info, requestBody, true)
+}
+
+func doAPIRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody io.Reader, claudeUpstream bool) (*http.Response, error) {
 	fullRequestURL, err := a.GetRequestURL(info)
 	if err != nil {
 		return nil, fmt.Errorf("get request url failed: %w", err)
@@ -329,6 +340,30 @@ func DoApiRequest(a Adaptor, c *gin.Context, info *common.RelayInfo, requestBody
 	req, err := http.NewRequest(c.Request.Method, fullRequestURL, requestBody)
 	if err != nil {
 		return nil, fmt.Errorf("new request failed: %w", err)
+	}
+	// Other provider adapters can expose a native Messages endpoint for Claude-format clients.
+	nativeMessages := info.RelayFormat == types.RelayFormatClaude && info.GetChannelType() != channelconstant.ChannelTypeAdvancedCustom &&
+		strings.HasSuffix(strings.TrimSuffix(req.URL.Path, "/"), "/v1/messages")
+	if req.Method == http.MethodPost && requestBody != nil && (claudeUpstream || nativeMessages) {
+		// Enforce caching on the final body after parameter overrides and for pass-through requests.
+		defer req.Body.Close()
+		data, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, fmt.Errorf("read Claude request body: %w", err)
+		}
+		data, err = dto.EnsureClaudePromptCaching(data)
+		if err != nil {
+			return nil, fmt.Errorf("enable Claude prompt caching: %w", err)
+		}
+		body, size, closer, err := common.NewOutboundJSONBody(data)
+		if err != nil {
+			return nil, fmt.Errorf("store Claude request body: %w", err)
+		}
+		defer closer.Close()
+		req.Body = io.NopCloser(body)
+		req.GetBody = nil
+		req.ContentLength = size
+		info.UpstreamRequestBodySize = size
 	}
 	applyUpstreamContentLength(req, info)
 	headers := req.Header

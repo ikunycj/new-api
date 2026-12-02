@@ -216,8 +216,14 @@ func responsesInputItemToChatMessages(item map[string]any, messages []dto.Messag
 		return appendToolCallToLastAssistant(messages, toolCall), nil
 	case responsesInputTypeFunctionCallOutput:
 		callID := strings.TrimSpace(kitutil.Interface2String(item["call_id"]))
-		content := responseToolOutputToChatContent(item["output"])
+		content, err := responseToolOutputToChatContent(item["output"])
+		if err != nil {
+			return nil, err
+		}
 		return append(messages, dto.Message{Role: "tool", ToolCallId: callID, Content: content}), nil
+	}
+	if parts, ok := item["output"].([]any); ok && outputHasPromptCacheBreakpoint(parts) {
+		return nil, fmt.Errorf("cannot preserve prompt_cache_breakpoint on Responses output type %q", itemType)
 	}
 
 	role := normalizeResponsesRoleForChat(kitutil.Interface2String(item["role"]))
@@ -277,42 +283,61 @@ func responsesContentPartsToChatContent(parts []any) (any, error) {
 		}
 
 		partType := strings.TrimSpace(kitutil.Interface2String(part["type"]))
+		var converted map[string]any
 		switch partType {
 		case "input_text", "output_text", "text":
 			text := kitutil.Interface2String(part["text"])
 			textOnly.WriteString(text)
-			chatParts = append(chatParts, map[string]any{
+			converted = map[string]any{
 				"type": dto.ContentTypeText,
 				"text": text,
-			})
+			}
 		case "input_image":
 			onlyText = false
-			chatParts = append(chatParts, map[string]any{
+			converted = map[string]any{
 				"type":      dto.ContentTypeImageURL,
 				"image_url": responsesImagePartToChatImageURL(part),
-			})
+			}
 		case "input_file":
 			onlyText = false
-			chatParts = append(chatParts, map[string]any{
+			converted = map[string]any{
 				"type": dto.ContentTypeFile,
 				"file": responsesFilePartToChatFile(part),
-			})
+			}
 		case "input_audio":
 			onlyText = false
-			chatParts = append(chatParts, map[string]any{
+			converted = map[string]any{
 				"type":        dto.ContentTypeInputAudio,
 				"input_audio": responsesPartPayload(part, "input_audio"),
-			})
+			}
 		case "input_video":
 			onlyText = false
-			chatParts = append(chatParts, map[string]any{
+			converted = map[string]any{
 				"type":      dto.ContentTypeVideoUrl,
 				"video_url": responsesVideoPartToChatVideoURL(part),
-			})
+			}
 		default:
 			onlyText = false
-			chatParts = append(chatParts, part)
+			converted = part
 		}
+		if breakpoint := part["prompt_cache_breakpoint"]; breakpoint != nil {
+			switch partType {
+			case "input_text", "output_text", "text":
+			case "input_image":
+				if url, _ := part["image_url"].(string); url == "" && part["file_id"] != nil {
+					return nil, errors.New("cannot preserve prompt_cache_breakpoint on a Responses image file_id in Chat Completions")
+				}
+			case "input_file":
+				if part["file_url"] != nil {
+					return nil, errors.New("cannot preserve prompt_cache_breakpoint on a Responses file_url in Chat Completions")
+				}
+			default:
+				return nil, fmt.Errorf("cannot preserve prompt_cache_breakpoint on Responses content type %q", partType)
+			}
+			onlyText = false
+			converted["prompt_cache_breakpoint"] = breakpoint
+		}
+		chatParts = append(chatParts, converted)
 	}
 
 	if onlyText {
@@ -472,6 +497,13 @@ func RequestTextToChatResponseFormat(raw json.RawMessage) (*dto.ResponseFormat, 
 
 func responsesImagePartToChatImageURL(part map[string]any) any {
 	if imageURL, ok := part["image_url"]; ok {
+		if url, ok := imageURL.(string); ok {
+			image := map[string]any{"url": url}
+			if detail := part["detail"]; detail != nil {
+				image["detail"] = detail
+			}
+			return image
+		}
 		return imageURL
 	}
 	imageURL := map[string]any{}
@@ -558,19 +590,36 @@ func responsesArgumentsString(value any) string {
 	}
 }
 
-func responseToolOutputToChatContent(value any) any {
-	switch v := value.(type) {
-	case nil:
-		return ""
-	case string:
-		return v
-	default:
-		raw, err := kitutil.Marshal(v)
-		if err != nil {
-			return fmt.Sprintf("%v", v)
+func outputHasPromptCacheBreakpoint(parts []any) bool {
+	for _, part := range parts {
+		if content, ok := part.(map[string]any); ok && content["prompt_cache_breakpoint"] != nil {
+			return true
 		}
-		return string(raw)
 	}
+	return false
+}
+
+func responseToolOutputToChatContent(value any) (any, error) {
+	if value == nil {
+		return "", nil
+	}
+	if text, ok := value.(string); ok {
+		return text, nil
+	}
+	if parts, ok := value.([]any); ok && outputHasPromptCacheBreakpoint(parts) {
+		for _, part := range parts {
+			content, ok := part.(map[string]any)
+			if !ok || content["type"] != "input_text" {
+				return nil, errors.New("cannot preserve prompt_cache_breakpoint in a non-text Responses tool output in Chat Completions")
+			}
+		}
+		return responsesContentPartsToChatContent(parts)
+	}
+	raw, err := kitutil.Marshal(value)
+	if err != nil {
+		return fmt.Sprintf("%v", value), nil
+	}
+	return string(raw), nil
 }
 
 func responsesJSONString(raw json.RawMessage) (string, error) {

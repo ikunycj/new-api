@@ -3,14 +3,14 @@ package convmeta
 // Options is the per-request snapshot of host configuration that converters
 // consult. The host fills it from its settings system when constructing the
 // Meta (see relaycommon.RelayInfo.ConvOptions); relaykit users fill it
-// directly. Zero value = every adaptation disabled, no defaults applied.
+// directly. The zero value disables host-configurable adaptations.
 type Options struct {
 	Claude ClaudeOptions
 	Gemini GeminiOptions
 
 	// OpenRouterDialect marks the upstream as OpenRouter's OpenAI-compatible
-	// surface, which accepts extra fields (reasoning config, cache_control on
-	// system parts) that converters emit only for that dialect. The host sets
+	// surface, which accepts extra fields such as reasoning and cache_control
+	// that converters emit only for that dialect. The host sets
 	// it from the channel type.
 	OpenRouterDialect bool
 

@@ -31,11 +31,11 @@ bun run dev
 
 后端使用 `http://127.0.0.1:3000`；当前约定的前端端口为 `http://localhost:5173`，保持 `strictPort: true`。启动前检查分支约定和端口归属，健康的本工作区服务可复用。遇到其他进程占用时先报告，不自动终止进程或改端口。只做测试、类型检查、格式检查或构建时不启动前端服务。
 
-### 测试数据服务
+### 本地和测试数据服务
 
-`aliyun` 测试实例与本地后端按当前测试约定都可以作为 master 连接同一套测试 PostgreSQL 和 Redis。两者都可能执行迁移和定时任务，部署后核对共享测试库的 schema 和测试数据；`CHANNEL_UPDATE_FREQUENCY` 默认保持未设置。
+本地开发统一复用 `3000` 上的后端。主库、日志库和 Redis 使用本机服务，与 `aliyun` 的测试数据独立。
 
-这套双 master 拓扑仅用于测试，测试 PostgreSQL 和 Redis 必须与生产服务物理隔离。测试主机的 new-api 和 OpenResty 默认保持运行。
+`aliyun` 测试环境使用自己的 PostgreSQL 和 Redis，数据服务须与生产环境物理隔离。测试主机的 New API 和 OpenResty 默认保持运行。部署后核对测试库的 schema 和测试数据。`CHANNEL_UPDATE_FREQUENCY` 默认保持未设置。
 
 ### 日志聚合表检查
 

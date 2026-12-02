@@ -16,6 +16,7 @@ type AwsClaudeRequest struct {
 	// AnthropicVersion should be "bedrock-2023-05-31"
 	AnthropicVersion  string              `json:"anthropic_version"`
 	AnthropicBeta     json.RawMessage     `json:"anthropic_beta,omitempty"`
+	CacheControl      json.RawMessage     `json:"cache_control,omitempty"`
 	System            any                 `json:"system,omitempty"`
 	Messages          []dto.ClaudeMessage `json:"messages"`
 	MaxTokens         *uint               `json:"max_tokens,omitempty"`

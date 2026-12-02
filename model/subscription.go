@@ -219,6 +219,8 @@ type SubscriptionOrder struct {
 	CompleteTime    int64  `json:"complete_time"`
 
 	ProviderPayload string `json:"provider_payload" gorm:"type:text"`
+
+	BuyerIdentityHash string `json:"-" gorm:"size:64"`
 }
 
 func (o *SubscriptionOrder) Insert() error {

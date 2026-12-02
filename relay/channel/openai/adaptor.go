@@ -50,7 +50,20 @@ func (a *Adaptor) ConvertGeminiRequest(c *gin.Context, info *relaycommon.RelayIn
 	if !ok {
 		return nil, fmt.Errorf("expected OpenAI chat completions request, got %T", result.Value)
 	}
+	if info.IsStream && info.SupportStreamOptions {
+		if upstreamURL, err := a.GetRequestURL(info); err == nil && SupportsChatCompletionsStreamUsage(upstreamURL) {
+			openaiRequest.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
+		}
+	}
 	return a.ConvertOpenAIRequest(c, info, openaiRequest)
+}
+
+// SupportsChatCompletionsStreamUsage reports whether the target is the official
+// OpenAI Chat Completions endpoint, where include_usage is supported.
+func SupportsChatCompletionsStreamUsage(upstreamURL string) bool {
+	endpoint, err := url.Parse(upstreamURL)
+	return err == nil && endpoint.Scheme == "https" && strings.EqualFold(endpoint.Hostname(), "api.openai.com") &&
+		(endpoint.Port() == "" || endpoint.Port() == "443") && endpoint.EscapedPath() == "/v1/chat/completions"
 }
 
 func (a *Adaptor) ConvertClaudeRequest(c *gin.Context, info *relaycommon.RelayInfo, request *dto.ClaudeRequest) (any, error) {

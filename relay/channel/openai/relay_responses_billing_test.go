@@ -282,6 +282,7 @@ func TestOpenAIHandlersPreserveCacheUsageJSONAndMergedSnapshots(t *testing.T) {
 	responsesUsage := `{"input_tokens":30,"output_tokens":2,"total_tokens":32,"input_tokens_details":` + detailsJSON + `}`
 	chatUsage := `{"prompt_tokens":30,"completion_tokens":2,"total_tokens":32,"prompt_tokens_details":` + detailsJSON + `}`
 	responsesBody := `{"id":"resp_cache","model":"gpt-test","status":"completed","output":[],"usage":` + responsesUsage + `}`
+	incompleteResponsesStream := "data: " + `{"type":"response.incomplete","response":{"id":"resp_cache","model":"gpt-test","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":` + responsesUsage + `}}` + "\n\ndata: [DONE]\n\n"
 	chatBody := `{"id":"chatcmpl_cache","model":"gpt-test","choices":[],"usage":` + chatUsage + `}`
 	imageBody := `{"created":1710000000,"data":[{"b64_json":"image"}],"usage":` + responsesUsage + `}`
 	responsesStream := "data: " + `{"type":"response.completed","response":` + responsesBody + `}` + "\n\ndata: " + `{"type":"response.done","response":{"usage":{"input_tokens_details":{"cache_write_tokens_details":{"ttl_30m_tokens":5,"ttl_12h_tokens":0}}}}}` + "\n\ndata: [DONE]\n\n"
@@ -295,6 +296,7 @@ func TestOpenAIHandlersPreserveCacheUsageJSONAndMergedSnapshots(t *testing.T) {
 	}{
 		{name: "responses JSON", body: responsesBody, handler: OaiResponsesHandler},
 		{name: "responses SSE", body: responsesStream, stream: true, handler: OaiResponsesStreamHandler},
+		{name: "incomplete responses SSE", body: incompleteResponsesStream, stream: true, handler: OaiResponsesStreamHandler},
 		{name: "responses compaction", body: responsesBody, handler: func(c *gin.Context, _ *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 			return OaiResponsesCompactionHandler(c, resp)
 		}},
@@ -347,7 +349,12 @@ func TestOpenAIHandlersPreserveCacheUsageJSONAndMergedSnapshots(t *testing.T) {
 			assert.Equal(t, 12, details.CacheCreationTokensTotal())
 			assert.Equal(t, 7, details.CacheWrite12hTokens())
 			assert.Contains(t, w.Body.String(), `"cache_creation_input_tokens":12`)
-			assert.Contains(t, w.Body.String(), `"cache_write_tokens_details":{"ttl_30m_tokens":5,"ttl_12h_tokens":7}`)
+			assert.Contains(t, w.Body.String(), `"ttl_30m_tokens":5`)
+			assert.Contains(t, w.Body.String(), `"ttl_12h_tokens":7`)
+			if tt.name == "incomplete responses SSE" {
+				require.NotNil(t, usage.BillingUsage)
+				assert.Equal(t, dto.BillingUsageSourceOAIResponses, usage.BillingUsage.Source)
+			}
 			if usage.BillingUsage != nil {
 				require.NotNil(t, usage.BillingUsage.OpenAIUsage)
 				assert.Equal(t, dto.BillingUsageSemanticOpenAI, usage.BillingUsage.Semantic)
@@ -409,6 +416,53 @@ func TestOpenAIConversionEstimatesRetainCacheOnlyUsage(t *testing.T) {
 			assert.Contains(t, w.Body.String(), `"cache_write_tokens_details":{"ttl_30m_tokens":5,"ttl_12h_tokens":7}`)
 			require.NotNil(t, usage.BillingUsage)
 			require.NotNil(t, usage.BillingUsage.OpenAIUsage)
+		})
+	}
+}
+
+func TestOaiResponsesStreamHandlerEstimatesOnlyMissingProviderCounters(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	tests := []struct {
+		name          string
+		upstreamUsage string
+		inputTokens   int
+		outputTokens  int
+	}{
+		{name: "only cache details", inputTokens: 100, outputTokens: 1},
+		{name: "keep upstream input", upstreamUsage: `"input_tokens":120,`, inputTokens: 120, outputTokens: 1},
+		{name: "keep upstream output", upstreamUsage: `"output_tokens":5,`, inputTokens: 100, outputTokens: 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := "data: " + `{"type":"response.output_text.delta","delta":"hello"}` + "\n\n" +
+				"data: " + `{"type":"response.incomplete","response":{"status":"incomplete","usage":{` + tt.upstreamUsage +
+				`"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":10}}}}` + "\n\ndata: [DONE]\n\n"
+			c, _, resp, info := newResponsesChatTestContext(t, body, true)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			info.RelayFormat = types.RelayFormatOpenAIResponses
+			info.UpstreamModelName = "gpt-4o"
+			info.SetEstimatePromptTokens(100)
+
+			usage, apiErr := OaiResponsesStreamHandler(c, info, resp)
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			assert.Equal(t, tt.inputTokens, usage.PromptTokens)
+			assert.Equal(t, tt.outputTokens, usage.CompletionTokens)
+			assert.Equal(t, tt.inputTokens+tt.outputTokens, usage.TotalTokens)
+			require.NotNil(t, usage.BillingUsage)
+			assert.Equal(t, dto.BillingUsageSourceOAIResponses, usage.BillingUsage.Source)
+			assert.True(t, usage.BillingUsage.Estimated)
+			snapshot := usage.BillingUsage.OpenAIUsage
+			require.NotNil(t, snapshot)
+			assert.Equal(t, tt.inputTokens, snapshot.InputTokens)
+			assert.Equal(t, tt.outputTokens, snapshot.OutputTokens)
+			assert.Equal(t, tt.inputTokens+tt.outputTokens, snapshot.TotalTokens)
+			require.NotNil(t, snapshot.InputTokensDetails)
+			assert.Equal(t, 80, snapshot.InputTokensDetails.CachedTokens)
+			assert.Equal(t, 10, snapshot.InputTokensDetails.CacheWriteTokens)
 		})
 	}
 }

@@ -35,15 +35,17 @@ func TestResponseOpenAI2GeminiMapsTextToolFinishReasonAndUsage(t *testing.T) {
 			},
 		},
 		Usage: dto.Usage{
-			PromptTokens:     11,
-			CompletionTokens: 5,
-			TotalTokens:      16,
+			PromptTokens:        11,
+			CompletionTokens:    5,
+			TotalTokens:         16,
+			PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 4},
 		},
 	}, nil)
 
 	assert.Equal(t, 11, resp.UsageMetadata.PromptTokenCount)
 	assert.Equal(t, 5, resp.UsageMetadata.CandidatesTokenCount)
 	assert.Equal(t, 16, resp.UsageMetadata.TotalTokenCount)
+	assert.Equal(t, 4, resp.UsageMetadata.CachedContentTokenCount)
 	require.NotNil(t, resp.UsageMetadata.BillingUsage)
 	require.NotNil(t, resp.UsageMetadata.BillingUsage.OpenAIUsage)
 	assert.Equal(t, dto.BillingUsageSourceOAIChat, resp.UsageMetadata.BillingUsage.Source)
@@ -51,6 +53,7 @@ func TestResponseOpenAI2GeminiMapsTextToolFinishReasonAndUsage(t *testing.T) {
 	assert.Equal(t, 11, resp.UsageMetadata.BillingUsage.OpenAIUsage.PromptTokens)
 	assert.Equal(t, 5, resp.UsageMetadata.BillingUsage.OpenAIUsage.CompletionTokens)
 	assert.Equal(t, 16, resp.UsageMetadata.BillingUsage.OpenAIUsage.TotalTokens)
+	assert.Equal(t, 4, resp.UsageMetadata.BillingUsage.OpenAIUsage.PromptTokensDetails.CachedTokens)
 	assert.Nil(t, resp.UsageMetadata.BillingUsage.OpenAIUsage.BillingUsage)
 	require.Len(t, resp.Candidates, 1)
 	assert.Equal(t, int64(2), resp.Candidates[0].Index)

@@ -60,14 +60,16 @@ func TestResponseOpenAI2ClaudeUsageCarriesOpenAIBillingUsage(t *testing.T) {
 			{Message: dto.Message{Role: "assistant", Content: "hello"}, FinishReason: "stop"},
 		},
 		Usage: dto.Usage{
-			PromptTokens:     11,
-			CompletionTokens: 5,
-			TotalTokens:      16,
+			PromptTokens:        11,
+			CompletionTokens:    5,
+			TotalTokens:         16,
+			PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 8},
 		},
 	}, nil)
 
 	require.NotNil(t, resp.Usage)
-	assert.Equal(t, 11, resp.Usage.InputTokens)
+	assert.Equal(t, 3, resp.Usage.InputTokens)
+	assert.Equal(t, 8, resp.Usage.CacheReadInputTokens)
 	assert.Equal(t, 5, resp.Usage.OutputTokens)
 	require.NotNil(t, resp.Usage.BillingUsage)
 	require.NotNil(t, resp.Usage.BillingUsage.OpenAIUsage)
@@ -76,6 +78,7 @@ func TestResponseOpenAI2ClaudeUsageCarriesOpenAIBillingUsage(t *testing.T) {
 	assert.Equal(t, 11, resp.Usage.BillingUsage.OpenAIUsage.PromptTokens)
 	assert.Equal(t, 5, resp.Usage.BillingUsage.OpenAIUsage.CompletionTokens)
 	assert.Equal(t, 16, resp.Usage.BillingUsage.OpenAIUsage.TotalTokens)
+	assert.Equal(t, 8, resp.Usage.BillingUsage.OpenAIUsage.PromptTokensDetails.CachedTokens)
 	assert.Nil(t, resp.Usage.BillingUsage.OpenAIUsage.BillingUsage)
 }
 
@@ -200,9 +203,10 @@ func TestStreamResponseOpenAI2ClaudeClosesTextThinkingAndToolBlocks(t *testing.T
 			{FinishReason: ptr("tool_calls")},
 		},
 		Usage: &dto.Usage{
-			PromptTokens:     7,
-			CompletionTokens: 3,
-			TotalTokens:      10,
+			PromptTokens:        7,
+			CompletionTokens:    3,
+			TotalTokens:         10,
+			PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 7},
 		},
 	}, info)
 	require.Len(t, finishResponses, 3)
@@ -211,6 +215,8 @@ func TestStreamResponseOpenAI2ClaudeClosesTextThinkingAndToolBlocks(t *testing.T
 	assert.Equal(t, "message_delta", finishResponses[1].Type)
 	assert.Equal(t, "tool_use", *finishResponses[1].Delta.StopReason)
 	require.NotNil(t, finishResponses[1].Usage)
+	assert.Zero(t, finishResponses[1].Usage.InputTokens)
+	assert.Equal(t, 7, finishResponses[1].Usage.CacheReadInputTokens)
 	require.NotNil(t, finishResponses[1].Usage.BillingUsage)
 	require.NotNil(t, finishResponses[1].Usage.BillingUsage.OpenAIUsage)
 	assert.Equal(t, 7, finishResponses[1].Usage.BillingUsage.OpenAIUsage.PromptTokens)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -16,6 +17,29 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestConvertOpenAIChatRequestPreservesClaudeCacheBreakpoints(t *testing.T) {
+	var request dto.GeneralOpenAIRequest
+	require.NoError(t, common.UnmarshalJsonStr(`{
+		"model":"claude-sonnet-test", "max_tokens":512,
+		"messages":[
+			{"role":"system","content":[{"type":"text","text":"instructions","cache_control":{"type":"ephemeral","ttl":"1h"}}]},
+			{"role":"user","content":[{"type":"text","text":"reference","cache_control":{"type":"ephemeral"}},{"type":"text","text":"question"}]}
+		]
+	}`, &request))
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
+		ChannelType: constant.ChannelTypeAnthropic, ChannelBaseUrl: "https://api.anthropic.com",
+	}}
+	converted, err := (&Adaptor{}).ConvertOpenAIRequest(nil, info, &request)
+	require.NoError(t, err)
+	body, err := common.Marshal(converted)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"model":"claude-sonnet-test", "max_tokens":512, "tools":[],
+		"system":[{"type":"text","text":"instructions","cache_control":{"type":"ephemeral","ttl":"1h"}}],
+		"messages":[{"role":"user","content":[{"type":"text","text":"reference","cache_control":{"type":"ephemeral"}},{"type":"text","text":"question"}]}]
+	}`, string(body))
+}
 
 func TestConvertOpenAIResponsesRequestToClaudeMessages(t *testing.T) {
 	maxOutputTokens := uint(512)
@@ -43,6 +67,66 @@ func TestConvertOpenAIResponsesRequestToClaudeMessages(t *testing.T) {
 	assert.Equal(t, "hello", parts[0].GetText())
 }
 
+func TestConvertClaudeRequestDefaultsOnlyWhenCacheControlIsAbsent(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		request  string
+		wantBody string
+	}{
+		{
+			name:     "default",
+			request:  `{"model":"claude-test","messages":[{"role":"user","content":"hello"}]}`,
+			wantBody: `{"model":"claude-test","messages":[{"role":"user","content":"hello"}],"cache_control":{"type":"ephemeral"}}`,
+		},
+		{
+			name:    "caller TTL",
+			request: `{"model":"claude-test","messages":[{"role":"user","content":"hello"}],"cache_control":{"type":"ephemeral","ttl":"1h"}}`,
+		},
+		{
+			name:    "caller tool breakpoint",
+			request: `{"model":"claude-test","messages":[{"role":"user","content":"hello"}],"tools":[{"name":"lookup","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral","ttl":"1h"}}]}`,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var request dto.ClaudeRequest
+			require.NoError(t, common.UnmarshalJsonStr(tt.request, &request))
+			converted, err := (&Adaptor{}).ConvertClaudeRequest(nil, &relaycommon.RelayInfo{}, &request)
+			require.NoError(t, err)
+			body, err := common.Marshal(converted)
+			require.NoError(t, err)
+			wantBody := tt.wantBody
+			if wantBody == "" {
+				wantBody = tt.request
+			}
+			assert.JSONEq(t, wantBody, string(body))
+		})
+	}
+}
+
+func TestConvertedClaudeRequestsEnableCachingWithExplicitOpenAICacheMode(t *testing.T) {
+	info := &relaycommon.RelayInfo{}
+	adaptor := &Adaptor{}
+	options := mustClaudeRawMessage(t, map[string]string{"mode": "explicit"})
+	maxTokens := common.GetPointer(uint(512))
+	responses, err := adaptor.ConvertOpenAIResponsesRequest(nil, info, dto.OpenAIResponsesRequest{
+		Model: "claude-sonnet-test", Input: mustClaudeRawMessage(t, "hello"),
+		MaxOutputTokens: maxTokens, PromptCacheOptions: options,
+	})
+	require.NoError(t, err)
+	responsesRequest, ok := responses.(*dto.ClaudeRequest)
+	require.True(t, ok)
+	assert.JSONEq(t, `{"type":"ephemeral"}`, string(responsesRequest.CacheControl))
+
+	chat, err := adaptor.ConvertOpenAIRequest(nil, info, &dto.GeneralOpenAIRequest{
+		Model: "claude-sonnet-test", Messages: []dto.Message{{Role: "user", Content: "hello"}},
+		MaxTokens: maxTokens, PromptCacheOptions: options,
+	})
+	require.NoError(t, err)
+	chatRequest, ok := chat.(*dto.ClaudeRequest)
+	require.True(t, ok)
+	assert.JSONEq(t, `{"type":"ephemeral"}`, string(chatRequest.CacheControl))
+}
+
 func TestConvertCodexResponsesRequestUsesClaudeDefaults(t *testing.T) {
 	settings := model_setting.GetClaudeSettings()
 	previousMaxTokens := settings.DefaultMaxTokens
@@ -62,12 +146,16 @@ func TestConvertCodexResponsesRequestUsesClaudeDefaults(t *testing.T) {
 		"store": false
 	}`, &request))
 
-	converted, err := (&Adaptor{}).ConvertOpenAIResponsesRequest(nil, &relaycommon.RelayInfo{}, request)
+	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
+		ChannelType: constant.ChannelTypeAnthropic, ChannelBaseUrl: "https://api.anthropic.com",
+	}}
+	converted, err := (&Adaptor{}).ConvertOpenAIResponsesRequest(nil, info, request)
 	require.NoError(t, err)
 	body, err := common.Marshal(converted)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
 		"model": "claude-opus-5-5",
+		"cache_control": {"type":"ephemeral"},
 		"messages": [{"role":"user","content":[{"type":"text","text":"hello"}]}],
 		"max_tokens": 8192,
 		"stream": true,
@@ -124,6 +212,7 @@ func TestConvertResponsesUnsupportedHintsWithClaudeDefaults(t *testing.T) {
 			require.NoError(t, err)
 			assert.JSONEq(t, fmt.Sprintf(`{
 				"model": %q,
+				"cache_control": {"type":"ephemeral"},
 				"messages": [{"role":"user","content":[{"type":"text","text":"hello"}]}],
 				"max_tokens": %d,
 				"stream": false
@@ -152,6 +241,7 @@ func TestConvertResponsesUsesMappedClaudeThinkingCapabilities(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
   "model":"claude-opus-5-5",
+  "cache_control":{"type":"ephemeral"},
   "messages":[{"role":"user","content":[{"type":"text","text":"hello"}]}],
   "max_tokens":8192,
   "thinking":{"type":"adaptive"},

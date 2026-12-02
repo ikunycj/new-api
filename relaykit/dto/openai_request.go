@@ -78,6 +78,8 @@ type GeneralOpenAIRequest struct {
 	LogitBias            json.RawMessage `json:"logit_bias,omitempty"`
 	Metadata             json.RawMessage `json:"metadata,omitempty"`
 	Prediction           json.RawMessage `json:"prediction,omitempty"`
+	// OpenRouter's automatic prompt caching extension.
+	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 	// gemini
 	ExtraBody json.RawMessage `json:"extra_body,omitempty"`
 	//xai
@@ -298,12 +300,13 @@ type Message struct {
 }
 
 type MediaContent struct {
-	Type       string `json:"type"`
-	Text       string `json:"text,omitempty"`
-	ImageUrl   any    `json:"image_url,omitempty"`
-	InputAudio any    `json:"input_audio,omitempty"`
-	File       any    `json:"file,omitempty"`
-	VideoUrl   any    `json:"video_url,omitempty"`
+	Type                  string          `json:"type"`
+	Text                  string          `json:"text,omitempty"`
+	ImageUrl              any             `json:"image_url,omitempty"`
+	InputAudio            any             `json:"input_audio,omitempty"`
+	File                  any             `json:"file,omitempty"`
+	VideoUrl              any             `json:"video_url,omitempty"`
+	PromptCacheBreakpoint json.RawMessage `json:"prompt_cache_breakpoint,omitempty"`
 	// OpenRouter Params
 	CacheControl json.RawMessage `json:"cache_control,omitempty"`
 }
@@ -411,10 +414,20 @@ type MessageImageUrl struct {
 	Url      string `json:"url"`
 	Detail   string `json:"detail,omitempty"`
 	MimeType string
+
+	detailDefaulted bool
 }
 
 func (m *MessageImageUrl) IsRemoteImage() bool {
 	return strings.HasPrefix(m.Url, "http")
+}
+
+// RequestedDetail omits the fallback filled in for token estimation.
+func (m *MessageImageUrl) RequestedDetail() string {
+	if m.detailDefaulted {
+		return ""
+	}
+	return m.Detail
 }
 
 type MessageInputAudio struct {
@@ -568,6 +581,7 @@ func (m *Message) ParseContent() []MediaContent {
 			continue
 		}
 
+		previousPartCount := len(contentList)
 		switch contentType {
 		case ContentTypeText:
 			if text, ok := contentItem["text"].(string); ok {
@@ -580,7 +594,8 @@ func (m *Message) ParseContent() []MediaContent {
 		case ContentTypeImageURL:
 			imageUrl := contentItem["image_url"]
 			temp := &MessageImageUrl{
-				Detail: "high",
+				Detail:          "high",
+				detailDefaulted: true,
 			}
 			switch v := imageUrl.(type) {
 			case string:
@@ -590,6 +605,7 @@ func (m *Message) ParseContent() []MediaContent {
 				detail, ok2 := v["detail"].(string)
 				if ok2 {
 					temp.Detail = detail
+					temp.detailDefaulted = false
 				}
 				if ok1 {
 					temp.Url = url
@@ -647,6 +663,15 @@ func (m *Message) ParseContent() []MediaContent {
 						Url: videoUrl,
 					},
 				})
+			}
+		}
+		if len(contentList) > previousPartCount {
+			part := &contentList[previousPartCount]
+			if breakpoint := contentItem["prompt_cache_breakpoint"]; breakpoint != nil {
+				part.PromptCacheBreakpoint, _ = kitutil.Marshal(breakpoint)
+			}
+			if cacheControl := contentItem["cache_control"]; cacheControl != nil {
+				part.CacheControl, _ = kitutil.Marshal(cacheControl)
 			}
 		}
 	}

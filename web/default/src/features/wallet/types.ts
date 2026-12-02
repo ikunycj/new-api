@@ -333,12 +333,10 @@ export interface WaffoPaymentRequest {
   pay_method_index?: number
 }
 
-/**
- * Waffo Pancake payment request parameters
- */
-export interface WaffoPancakePaymentRequest {
-  /** Topup amount */
-  amount: number
+export type WaffoPancakeCurrency = 'CNY' | 'USD'
+
+export type WaffoPancakeAmountResponse = AmountResponse & {
+  currency?: WaffoPancakeCurrency
 }
 
 /**

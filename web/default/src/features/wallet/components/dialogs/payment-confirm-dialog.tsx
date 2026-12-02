@@ -35,7 +35,7 @@ import { formatLocalCurrencyAmount } from '@/lib/currency'
 
 import { DEFAULT_DISCOUNT_RATE } from '../../constants'
 import { formatCurrency, getPaymentIcon } from '../../lib'
-import type { PaymentMethod } from '../../types'
+import type { PaymentMethod, WaffoPancakeCurrency } from '../../types'
 
 interface PaymentConfirmDialogProps {
   open: boolean
@@ -43,6 +43,7 @@ interface PaymentConfirmDialogProps {
   onConfirm: () => void
   topupAmount: number
   paymentAmount: number
+  paymentAmountCurrency?: WaffoPancakeCurrency
   paymentMethod: PaymentMethod | undefined
   calculating: boolean
   processing: boolean
@@ -56,6 +57,7 @@ export function PaymentConfirmDialog({
   onConfirm,
   topupAmount,
   paymentAmount,
+  paymentAmountCurrency,
   paymentMethod,
   calculating,
   processing,
@@ -102,11 +104,11 @@ export function PaymentConfirmDialog({
             ) : (
               <div className='flex items-baseline gap-2'>
                 <span className='text-2xl font-semibold'>
-                  {formatCurrency(paymentAmount)}
+                  {formatCurrency(paymentAmount, paymentAmountCurrency)}
                 </span>
                 {hasDiscount && (
                   <span className='text-muted-foreground text-sm line-through'>
-                    {formatCurrency(originalAmount)}
+                    {formatCurrency(originalAmount, paymentAmountCurrency)}
                   </span>
                 )}
               </div>
@@ -118,7 +120,7 @@ export function PaymentConfirmDialog({
               <div className='flex items-center justify-between text-sm'>
                 <span className='text-muted-foreground'>{t('You save')}</span>
                 <span className='font-semibold text-green-600'>
-                  {formatCurrency(discountAmount)}
+                  {formatCurrency(discountAmount, paymentAmountCurrency)}
                 </span>
               </div>
             </div>
