@@ -55,7 +55,7 @@ export function DocsOpenCode() {
   "provider": {
     "alltokenapi": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "All Token API",
+      "name": "IKUN LOVE API",
       "options": {
         "baseURL": "${baseUrl}/v1",
         "apiKey": "此处替换为 API Key"

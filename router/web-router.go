@@ -250,8 +250,8 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 						"__NEW_API_SERVER_ADDRESS__", html.EscapeString(serverAddress),
 						"__NEW_API_WEBSOCKET_ADDRESS__", html.EscapeString(webSocketAddress),
 					).Replace(pageHTML)
-					pageHTML = strings.Replace(pageHTML, "<title>All Token API</title>", "<title>"+html.EscapeString(common.SystemName)+"</title>", 1)
-					pageHTML = strings.Replace(pageHTML, `<meta name="title" content="All Token API" />`, `<meta name="title" content="`+html.EscapeString(common.SystemName)+`" />`, 1)
+					pageHTML = strings.Replace(pageHTML, "<title>IKUN LOVE API</title>", "<title>"+html.EscapeString(common.SystemName)+"</title>", 1)
+					pageHTML = strings.Replace(pageHTML, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+html.EscapeString(common.SystemName)+`" />`, 1)
 					pageHTML = strings.Replace(pageHTML, webBootstrapMarker, "<script>window.__NEW_API_PUBLIC_BOOTSTRAP__="+string(bootstrapJSON)+"</script>", 1)
 
 					c.Header("Vary", "Cookie, Accept-Language")

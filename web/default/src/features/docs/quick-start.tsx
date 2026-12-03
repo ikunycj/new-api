@@ -55,7 +55,7 @@ export function DocsQuickStart() {
     <DocsShell
       pageId='quick-start'
       title='快速开始'
-      description='准备 API Key 和模型 ID，然后选择一种接入方式开始使用 AllTokenAPI。'
+      description='准备 API Key 和模型 ID，然后选择一种接入方式开始使用 IKUN LOVE API。'
       toc={QUICK_START_TOC}
     >
       <section id='prepare' className='scroll-mt-28'>

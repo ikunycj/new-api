@@ -135,11 +135,11 @@ export function DocsIntegrationGuide() {
     <DocsShell
       pageId='integration-guide'
       title='集成指南'
-      description='将 AllTokenAPI 接入 Claude Code、Codex、Cursor、Cline、Kilo Code 等常用 Agent 工具。'
+      description='将 IKUN LOVE API 接入 Claude Code、Codex、Cursor、Cline、Kilo Code 等常用 Agent 工具。'
       toc={INTEGRATION_TOC}
     >
       <p className='text-muted-foreground leading-7'>
-        AllTokenAPI 同时提供 OpenAI 兼容、Anthropic Claude Messages 兼容和
+        IKUN LOVE API 同时提供 OpenAI 兼容、Anthropic Claude Messages 兼容和
         Gemini 兼容接口。大多数 Agent、IDE 插件和桌面客户端只要能自定义 Base
         URL、API Key 和 Model ID，就可以接入。
       </p>
@@ -154,7 +154,7 @@ export function DocsIntegrationGuide() {
             <span className='text-muted-foreground w-6 shrink-0 font-mono text-xs'>
               01
             </span>
-            <span>在 AllTokenAPI 工作台创建 API Key。</span>
+            <span>在 IKUN LOVE API 工作台创建 API Key。</span>
           </li>
           <li className='flex gap-4 py-3 leading-7'>
             <span className='text-muted-foreground w-6 shrink-0 font-mono text-xs'>
