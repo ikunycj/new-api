@@ -1,6 +1,11 @@
 package controller
 
 import (
+	"maps"
+	"slices"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -26,7 +31,33 @@ func filterVendorsByPricing(vendors []model.PricingVendor, pricing []model.Prici
 }
 
 func GetPricing(c *gin.Context) {
-	pricing := model.GetPricing()
+	cachedPricing := model.GetPricing()
+	groupNames := make(map[string]struct{})
+	for _, item := range cachedPricing {
+		for _, group := range item.EnableGroup {
+			groupNames[group] = struct{}{}
+		}
+	}
+	groups := slices.Sorted(maps.Keys(groupNames))
+	modelsByGroup, err := model.GetPricingGroupModels(groups)
+	if err != nil {
+		common.SysError("failed to load model square groups: " + err.Error())
+		common.ApiErrorI18n(c, i18n.MsgDatabaseError)
+		return
+	}
+	groupsByModel := make(map[string][]string, len(cachedPricing))
+	for _, group := range groups {
+		for _, name := range modelsByGroup[group] {
+			groupsByModel[name] = append(groupsByModel[name], group)
+		}
+	}
+	pricing := make([]model.Pricing, 0, len(cachedPricing))
+	for _, item := range cachedPricing {
+		if groups := groupsByModel[item.ModelName]; len(groups) > 0 {
+			item.EnableGroup = groups
+			pricing = append(pricing, item)
+		}
+	}
 
 	// The model square is a public catalog, so its group list is based on the
 	// default account group's configured visibility rather than the viewer's

@@ -186,6 +186,10 @@ func getTokenVisibleModels(c *gin.Context) ([]string, map[string][]string, error
 	if err != nil {
 		return nil, nil, err
 	}
+	modelsByGroup, err := model.GetPricingGroupModels(groups)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	modelLimitEnable := common.GetContextKeyBool(c, constant.ContextKeyTokenModelLimitEnabled)
 	var tokenModelLimit map[string]bool
@@ -197,11 +201,7 @@ func getTokenVisibleModels(c *gin.Context) ([]string, map[string][]string, error
 	modelNames := make([]string, 0)
 	modelGroups := make(map[string][]string)
 	for _, group := range groups {
-		models, err := model.GetGroupEnabledModels(group)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, modelName := range models {
+		for _, modelName := range modelsByGroup[group] {
 			if modelLimitEnable && !tokenModelLimit[modelName] {
 				continue
 			}

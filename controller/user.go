@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -694,50 +696,40 @@ func GetUserModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	groups := service.GetUserGroupPricingGroups(userGroup)
+	availableGroups := service.GetUserGroupPricingGroups(userGroup)
 	group := c.Query("group")
+	var groups []string
 	if group != "" {
-		if _, ok := groups[group]; !ok {
-			c.JSON(http.StatusOK, gin.H{
-				"success": true,
-				"message": "",
-				"data":    []string{},
-			})
+		if _, ok := availableGroups[group]; !ok {
+			common.ApiSuccess(c, []string{})
 			return
 		}
-
-		models, err := model.GetGroupEnabledModels(group)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
-			"message": "",
-			"data":    models,
-		})
+		groups = []string{group}
+	} else {
+		groups = slices.Collect(maps.Keys(availableGroups))
+	}
+	modelsByGroup, err := model.GetPricingGroupModels(groups)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if group != "" {
+		common.ApiSuccess(c, modelsByGroup[group])
 		return
 	}
 
 	var models []string
-	for group := range groups {
-		groupModels, err := model.GetGroupEnabledModels(group)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		for _, g := range groupModels {
-			if !common.StringsContains(models, g) {
-				models = append(models, g)
+	seen := make(map[string]struct{})
+	for _, group := range groups {
+		for _, name := range modelsByGroup[group] {
+			if _, exists := seen[name]; exists {
+				continue
 			}
+			seen[name] = struct{}{}
+			models = append(models, name)
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    models,
-	})
-	return
+	common.ApiSuccess(c, models)
 }
 
 func UpdateUser(c *gin.Context) {

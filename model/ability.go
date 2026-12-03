@@ -41,40 +41,78 @@ func GetAllEnableAbilityWithChannels() ([]AbilityWithChannel, error) {
 	return abilities, err
 }
 
-func GetGroupEnabledModels(group string) ([]string, error) {
-	models, err := GetPricingGroupModelAllowlistCandidates(group)
+// GetPricingGroupModels lists the models available in each requested pricing group.
+func GetPricingGroupModels(groups []string) (map[string][]string, error) {
+	modelsByGroup, err := getPricingGroupModelCandidates(groups)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(models, func(modelName string) bool {
-		return !ratio_setting.PricingGroupAllowsModel(group, modelName)
-	}), nil
+	for group, models := range modelsByGroup {
+		modelsByGroup[group] = slices.DeleteFunc(models, func(modelName string) bool {
+			return !ratio_setting.PricingGroupAllowsModel(group, modelName)
+		})
+	}
+	return modelsByGroup, nil
 }
 
 // GetPricingGroupModelAllowlistCandidates lists the group's configured model
 // capabilities before applying its current allowlist.
 func GetPricingGroupModelAllowlistCandidates(group string) ([]string, error) {
-	models := make([]string, 0)
-	query := DB.Table("abilities").
-		Joins("JOIN channels ON channels.id = abilities.channel_id").
-		Where("abilities."+commonGroupCol+" = ? AND abilities.enabled = ? AND channels.status = ?", group, true, common.ChannelStatusEnabled)
-	if _, entries, configured := ResolveBillingGroupRoute(group); configured {
-		if len(entries) == 0 {
-			return models, nil
+	modelsByGroup, err := getPricingGroupModelCandidates([]string{group})
+	return modelsByGroup[group], err
+}
+
+func getPricingGroupModelCandidates(groups []string) (map[string][]string, error) {
+	modelsByGroup := make(map[string][]string, len(groups))
+	groupColumn := "abilities." + commonGroupCol
+	var groupConditions *gorm.DB
+	for _, group := range groups {
+		if _, seen := modelsByGroup[group]; seen {
+			continue
 		}
-		var channelIDs, forcePriorityIDs []int
-		for _, entry := range entries {
-			if entry.Weight == 0 {
-				forcePriorityIDs = append(forcePriorityIDs, entry.ChannelId)
-			} else {
-				channelIDs = append(channelIDs, entry.ChannelId)
+		modelsByGroup[group] = []string{}
+		condition := DB.Where(groupColumn+" = ?", group)
+		if _, entries, configured := ResolveBillingGroupRoute(group); configured {
+			if len(entries) == 0 {
+				continue
 			}
+			var channelIDs, forcePriorityIDs []int
+			for _, entry := range entries {
+				if entry.Weight == 0 {
+					forcePriorityIDs = append(forcePriorityIDs, entry.ChannelId)
+				} else {
+					channelIDs = append(channelIDs, entry.ChannelId)
+				}
+			}
+			condition = condition.Where(DB.Where("abilities.channel_id IN ?", channelIDs).
+				Or("abilities.channel_id IN ? AND channels.force_priority = ?", forcePriorityIDs, true))
 		}
-		query = query.Where(DB.Where("abilities.channel_id IN ?", channelIDs).
-			Or("abilities.channel_id IN ? AND channels.force_priority = ?", forcePriorityIDs, true))
+		if groupConditions == nil {
+			groupConditions = DB.Where(condition)
+		} else {
+			groupConditions = groupConditions.Or(condition)
+		}
 	}
-	err := query.Distinct("abilities.model").Order("abilities.model").Pluck("abilities.model", &models).Error
-	return models, err
+	if groupConditions == nil {
+		return modelsByGroup, nil
+	}
+
+	var candidates []struct {
+		Group string
+		Model string
+	}
+	err := DB.Table("abilities").
+		Joins("JOIN channels ON channels.id = abilities.channel_id").
+		Where("abilities.enabled = ? AND channels.status = ?", true, common.ChannelStatusEnabled).
+		Where(groupConditions).
+		Distinct(groupColumn, "abilities.model").Order("abilities.model").Find(&candidates).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, candidate := range candidates {
+		modelsByGroup[candidate.Group] = append(modelsByGroup[candidate.Group], candidate.Model)
+	}
+	return modelsByGroup, nil
 }
 
 func GetEnabledModels() []string {
