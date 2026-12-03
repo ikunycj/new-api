@@ -53,7 +53,7 @@ func TestResolveBillingGroupRouteReturnsStrategyForUnconfiguredGroup(t *testing.
 	assert.Equal(t, ratio_setting.DefaultPricingGroupRoutingStrategy(), policy.RoutingStrategy)
 }
 
-func TestPricingGroupModelAllowlistCandidatesFollowEnabledRouteMembershipPostgres(t *testing.T) {
+func TestPricingGroupModelsAndAllowlistCandidatesFollowEnabledRouteMembershipPostgres(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{}, &BillingGroupRoute{}, &BillingGroupChannel{})
 	preservePricingGroupConfiguration(t)
 	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(
@@ -84,56 +84,66 @@ func TestPricingGroupModelAllowlistCandidatesFollowEnabledRouteMembershipPostgre
 		{Group: "default", Model: "forced", ChannelId: 4, Enabled: true},
 		{Group: "default", Model: "disabled-channel", ChannelId: 5, Enabled: true},
 		{Group: "default", Model: "disabled-ability", ChannelId: 1, Enabled: false},
-		{Group: "another", Model: "another-group", ChannelId: 1, Enabled: true},
+		{Group: "another", Model: "unbound", ChannelId: 2, Enabled: true},
+		{Group: "another", Model: "selected", ChannelId: 1, Enabled: true},
+		{Group: "empty", Model: "missing-route-member", ChannelId: 1, Enabled: true},
 	}).Error)
 	InitChannelRoutingCache()
 	models, err := GetPricingGroupModelAllowlistCandidates("default")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"also-available", "forced", "selected", "unbound", "zero-weight"}, models)
-	visibleModels, err := GetGroupEnabledModels("default")
+	visibleModels, err := GetPricingGroupModels([]string{"default", "another"})
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"selected", "unbound", "zero-weight"}, visibleModels)
+	assert.Equal(t, []string{"selected", "unbound", "zero-weight"}, visibleModels["default"])
+	assert.Equal(t, []string{"selected", "unbound"}, visibleModels["another"])
 
 	route := BillingGroupRoute{BillingGroup: "default", Enabled: true}
 	require.NoError(t, DB.Create(&route).Error)
+	anotherRoute := BillingGroupRoute{BillingGroup: "another", Enabled: true}
+	require.NoError(t, DB.Create(&anotherRoute).Error)
+	require.NoError(t, DB.Create(&BillingGroupRoute{BillingGroup: "empty", Enabled: true}).Error)
 	require.NoError(t, DB.Create(&[]BillingGroupChannel{
 		{BillingGroupRouteId: route.Id, ChannelId: 1, Weight: 10, Enabled: true},
 		{BillingGroupRouteId: route.Id, ChannelId: 2, Weight: 10, Enabled: false},
 		{BillingGroupRouteId: route.Id, ChannelId: 3, Weight: 0, Enabled: true},
 		{BillingGroupRouteId: route.Id, ChannelId: 4, Weight: 0, Enabled: true},
 		{BillingGroupRouteId: route.Id, ChannelId: 5, Weight: 10, Enabled: true},
+		{BillingGroupRouteId: anotherRoute.Id, ChannelId: 2, Weight: 10, Enabled: true},
 	}).Error)
 	InitChannelRoutingCache()
 	models, err = GetPricingGroupModelAllowlistCandidates("default")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"also-available", "forced", "selected"}, models)
-	visibleModels, err = GetGroupEnabledModels("default")
+	visibleModels, err = GetPricingGroupModels([]string{"default", "another", "empty"})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"selected"}, visibleModels)
+	assert.Equal(t, []string{"selected"}, visibleModels["default"])
+	assert.Equal(t, []string{"unbound"}, visibleModels["another"])
+	assert.Empty(t, visibleModels["empty"])
 
 	routeMember := DB.Model(&BillingGroupChannel{}).Where("billing_group_route_id = ? AND channel_id = ?", route.Id, 1)
 	require.NoError(t, routeMember.Update("enabled", false).Error)
 	InitChannelRoutingCache()
-	visibleModels, err = GetGroupEnabledModels("default")
+	visibleModels, err = GetPricingGroupModels([]string{"default", "another"})
 	require.NoError(t, err)
-	assert.Empty(t, visibleModels)
+	assert.Empty(t, visibleModels["default"])
+	assert.Equal(t, []string{"unbound"}, visibleModels["another"])
 
 	require.NoError(t, routeMember.Update("enabled", true).Error)
 	InitChannelRoutingCache()
-	visibleModels, err = GetGroupEnabledModels("default")
+	visibleModels, err = GetPricingGroupModels([]string{"default"})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"selected"}, visibleModels)
+	assert.Equal(t, []string{"selected"}, visibleModels["default"])
 
 	channel := DB.Model(&Channel{}).Where("id = ?", 1)
 	require.NoError(t, channel.Update("status", common.ChannelStatusManuallyDisabled).Error)
-	visibleModels, err = GetGroupEnabledModels("default")
+	visibleModels, err = GetPricingGroupModels([]string{"default"})
 	require.NoError(t, err)
-	assert.Empty(t, visibleModels)
+	assert.Empty(t, visibleModels["default"])
 
 	require.NoError(t, channel.Update("status", common.ChannelStatusEnabled).Error)
-	visibleModels, err = GetGroupEnabledModels("default")
+	visibleModels, err = GetPricingGroupModels([]string{"default"})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"selected"}, visibleModels)
+	assert.Equal(t, []string{"selected"}, visibleModels["default"])
 
 	models, err = GetPricingGroupModelAllowlistCandidates("empty")
 	require.NoError(t, err)

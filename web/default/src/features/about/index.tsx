@@ -61,7 +61,7 @@ export function About() {
 
   if (isLoading) {
     return (
-      <PublicLayout showSiteFooter>
+      <PublicLayout showCustomerServiceInfo={false}>
         <div className='mx-auto flex max-w-4xl flex-col gap-4 py-12'>
           <Skeleton className='h-8 w-[45%]' />
           <Skeleton className='h-4 w-full' />
@@ -74,7 +74,7 @@ export function About() {
 
   if (!hasContent) {
     return (
-      <PublicLayout showSiteFooter>
+      <PublicLayout showCustomerServiceInfo={false}>
         <EmptyContactState />
       </PublicLayout>
     )
@@ -82,7 +82,7 @@ export function About() {
 
   if (isUrl) {
     return (
-      <PublicLayout showMainContainer={false} showSiteFooter>
+      <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
         <iframe
           src={rawContent}
           className='h-[calc(100vh-3.5rem)] w-full border-0'
@@ -95,7 +95,7 @@ export function About() {
 
   if (contentIsHtml) {
     return (
-      <PublicLayout showMainContainer={false} showSiteFooter>
+      <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
         <RichContent
           mode='html'
           htmlVariant='isolated'
@@ -107,7 +107,7 @@ export function About() {
   }
 
   return (
-    <PublicLayout showSiteFooter>
+    <PublicLayout showCustomerServiceInfo={false}>
       <div className='mx-auto max-w-6xl px-4 py-8'>
         <RichContent
           mode='markdown'

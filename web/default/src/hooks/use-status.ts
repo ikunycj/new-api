@@ -48,10 +48,11 @@ function getInitialStatus(): SystemStatus | undefined {
   return undefined
 }
 
-export function useStatus() {
+export function useStatus(options?: { refreshAfterHydration?: boolean }) {
   const hydrated = useHydrated()
   const hasBootstrapStatus = !!getPublicBootstrap()?.status
   const [networkEnabled, setNetworkEnabled] = useState(!hasBootstrapStatus)
+  const refreshAfterHydration = options?.refreshAfterHydration === true
   const setLoading = useSystemConfigStore((state) => state.setLoading)
   const { data, isLoading, error } = useQuery({
     queryKey: ['status'],
@@ -81,11 +82,11 @@ export function useStatus() {
       }
       return status as SystemStatus | null
     },
-    // SSR/bootstrap data is authoritative for first paint. Refresh it only
-    // after the page is interactive so public APIs never compete with LCP.
+    // Prerendered pages defer the refresh by default. Callers that depend on
+    // status fields absent from the bootstrap can refresh once hydrated.
     initialData: getInitialStatus(),
     initialDataUpdatedAt: 0,
-    enabled: networkEnabled,
+    enabled: networkEnabled || (hydrated && refreshAfterHydration),
     // Data becomes stale after 5 minutes
     staleTime: 5 * 60 * 1000,
     // Cache expires after 30 minutes
@@ -93,7 +94,7 @@ export function useStatus() {
   })
 
   useEffect(() => {
-    if (!hasBootstrapStatus || networkEnabled) return
+    if (!hasBootstrapStatus || networkEnabled || refreshAfterHydration) return
 
     const enableNetwork = () => setNetworkEnabled(true)
     const timeoutId = window.setTimeout(enableNetwork, 5000)
@@ -108,7 +109,7 @@ export function useStatus() {
       window.removeEventListener('pointerdown', enableNetwork)
       window.removeEventListener('keydown', enableNetwork)
     }
-  }, [hasBootstrapStatus, networkEnabled])
+  }, [hasBootstrapStatus, networkEnabled, refreshAfterHydration])
 
   useEffect(() => {
     setLoading(isLoading)
