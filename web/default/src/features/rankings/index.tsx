@@ -98,7 +98,7 @@ export function Rankings() {
   }
 
   return (
-    <PublicLayout showMainContainer={false}>
+    <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
       <div className='relative'>
         <div
           aria-hidden

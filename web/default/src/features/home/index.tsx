@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { lazy, Suspense, useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Footer } from '@/components/layout/components/footer'
 import { PublicLayout } from '@/components/layout/components/public-layout'
 import { useTheme } from '@/context/theme-provider'
 import { useHydrated } from '@/hooks/use-hydrated'
@@ -66,7 +67,7 @@ export function Home() {
 
   if (!isLoaded) {
     return (
-      <PublicLayout showMainContainer={false} showSiteFooter>
+      <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
         <main className='flex min-h-screen items-center justify-center'>
           <div className='text-muted-foreground'>{t('Loading...')}</div>
         </main>
@@ -77,7 +78,7 @@ export function Home() {
   if (content) {
     if (isUrl) {
       return (
-        <PublicLayout showMainContainer={false} showSiteFooter>
+        <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
           {/*
             allow-top-navigation-by-user-activation: the custom home page URL is
             admin-configured (trusted); this lets its target="_top" nav/menu links
@@ -102,7 +103,7 @@ export function Home() {
 
     if (contentIsHtml) {
       return (
-        <PublicLayout showMainContainer={false} showSiteFooter>
+        <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
           <Suspense fallback={null}>
             <RichContent
               mode='html'
@@ -116,7 +117,7 @@ export function Home() {
     }
 
     return (
-      <PublicLayout showSiteFooter>
+      <PublicLayout showCustomerServiceInfo={false}>
         <div className='mx-auto max-w-6xl px-4 py-8'>
           <Suspense fallback={null}>
             <RichContent
@@ -131,8 +132,9 @@ export function Home() {
   }
 
   return (
-    <PublicLayout showMainContainer={false} showSiteFooter>
+    <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
       <DefaultHome isAuthenticated={isAuthenticated} />
+      <Footer />
     </PublicLayout>
   )
 }
