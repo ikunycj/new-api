@@ -37,7 +37,7 @@ describe('admin console cache trend chart values', () => {
     )
   })
 
-  test('uses reported rates and fills missing dimension buckets with zero', () => {
+  test('calculates rates and fills missing dimension buckets with zero', () => {
     const timestamp = 1_756_793_600
     const reportedTime = formatChartTime(timestamp, 'hour')
     const missingTime = formatChartTime(timestamp + 3_600, 'hour')
@@ -90,6 +90,51 @@ describe('admin console cache trend chart values', () => {
         },
       ]
     )
+  })
+
+  test('weights the hit rate when pricing groups share a display label', () => {
+    const timestamp = 1_756_793_600
+    const time = formatChartTime(timestamp, 'hour')
+    const values = buildCacheTrendChartValues(
+      [{ created_at: timestamp, model_name: 'Paid' }],
+      [{ Time: time, Model: 'Paid' }],
+      [
+        {
+          timestamp,
+          name: 'Paid',
+          cache_input_tokens: 100,
+          cache_read_tokens: 40,
+          cache_write_tokens: 0,
+          cache_hit_requests: 1,
+          cache_eligible_requests: 1,
+          cache_hit_rate: 40,
+        },
+        {
+          timestamp,
+          name: 'Paid',
+          cache_input_tokens: 300,
+          cache_read_tokens: 20,
+          cache_write_tokens: 10,
+          cache_hit_requests: 1,
+          cache_eligible_requests: 2,
+          cache_hit_rate: 20 / 3,
+        },
+      ],
+      'hour'
+    )
+
+    assert.deepEqual(values, [
+      {
+        Time: time,
+        Model: 'Paid',
+        CacheRate: 15,
+        CacheInputTokens: 400,
+        CacheReadTokens: 60,
+        CacheWriteTokens: 10,
+        CacheHitRequests: 2,
+        CacheEligibleRequests: 3,
+      },
+    ])
   })
 
   test('keeps same-named channels separate by their display ID', () => {

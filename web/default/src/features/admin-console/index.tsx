@@ -93,7 +93,7 @@ function formatDuration(seconds: number): string {
 interface ConsoleStatItem {
   title: string
   value: ReactNode
-  detail: ReactNode
+  detail?: ReactNode
   icon: Parameters<typeof AdminConsoleStatCard>[0]['icon']
   tone: AdminConsoleStatTone
   loading?: boolean
@@ -159,21 +159,18 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
     {
       title: '请求',
       value: formatCompactNumber(stats?.requests.today ?? 0),
-      detail: `累计 ${formatCompactNumber(stats?.requests.total ?? 0)}`,
       icon: ChartUpIcon,
       tone: 'chart-3',
     },
     {
       title: '钱包收入',
       value: formatLocalCurrencyAmount(stats?.revenue.today ?? 0),
-      detail: `累计 ${formatLocalCurrencyAmount(stats?.revenue.total ?? 0, { compact: true })}`,
       icon: MoneyReceive01Icon,
       tone: 'chart-3',
     },
     {
       title: '用户扣费',
       value: formatQuota(stats?.quota.today ?? 0),
-      detail: `累计 ${formatQuota(stats?.quota.total ?? 0)}`,
       icon: Coins01Icon,
       tone: 'chart-2',
     },
@@ -181,13 +178,9 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
       title: 'Token 数',
       value: formatTokenAmount(stats?.tokens.today ?? 0),
       detail: (
-        <>
-          累计 {formatTokenAmount(stats?.tokens.total ?? 0)}
-          <strong className='text-foreground/85 font-semibold'>
-            {' / 缓存命中 '}
-            {(stats?.tokens.cache_hit_rate ?? 0).toFixed(1)}%
-          </strong>
-        </>
+        <strong className='text-foreground/85 font-semibold'>
+          缓存命中 {(stats?.tokens.cache_hit_rate ?? 0).toFixed(1)}%
+        </strong>
       ),
       icon: Layers01Icon,
       tone: 'chart-4',
