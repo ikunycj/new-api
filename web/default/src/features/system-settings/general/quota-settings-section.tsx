@@ -53,8 +53,16 @@ import { SettingsSection } from '../components/settings-section'
 import { useSettingsForm } from '../hooks/use-settings-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 
+const maxIPWindowMinutes = 2_147_483_647
+const invalidIPWindowMessage = `请输入 0 到 ${maxIPWindowMinutes} 之间的整数分钟数`
+
 const quotaSchema = z.object({
   QuotaForNewUser: z.coerce.number().min(0),
+  NewUserQuotaIPWindowMinutes: z
+    .number({ error: invalidIPWindowMessage })
+    .int(invalidIPWindowMessage)
+    .min(0, invalidIPWindowMessage)
+    .max(maxIPWindowMinutes, invalidIPWindowMessage),
   DefaultAPITokenGroup: z.string(),
   PreConsumedQuota: z.coerce.number().min(0),
   quota_setting: z.object({
@@ -169,6 +177,31 @@ export function QuotaSettingsSection({
                         formattedQuota: formatQuotaInputValue(field.value),
                       }
                     )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='NewUserQuotaIPWindowMinutes'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>同 IP 赠送配额时间（分钟）</FormLabel>
+                  <FormControl>
+                    <Input
+                      {...field}
+                      className='max-w-40'
+                      type='number'
+                      min={0}
+                      max={maxIPWindowMinutes}
+                      onChange={handleNumberChange(field.onChange)}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    同一 IP 在指定时间内已有账号注册时，本次注册的赠送配额为
+                    0。填 0 关闭限制。
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

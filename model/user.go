@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -70,8 +71,8 @@ type User struct {
 	Setting           string                     `json:"setting" gorm:"type:text;column:setting"`
 	Remark            string                     `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
 	StripeCustomer    string                     `json:"stripe_customer" gorm:"type:varchar(64);column:stripe_customer;index"`
-	CreatedAt         int64                      `json:"created_at" gorm:"autoCreateTime;column:created_at"`
-	CreatedIP         string                     `json:"created_ip,omitempty" gorm:"column:created_ip;type:varchar(45)"`
+	CreatedAt         int64                      `json:"created_at" gorm:"autoCreateTime;column:created_at;index:idx_users_created_ip_at,priority:2"`
+	CreatedIP         string                     `json:"created_ip,omitempty" gorm:"column:created_ip;type:varchar(45);index:idx_users_created_ip_at,priority:1"`
 	LastLoginAt       int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`
 	LastLoginIP       string                     `json:"last_login_ip,omitempty" gorm:"column:last_login_ip;type:varchar(45)"`
 	LastUsedAt        int64                      `json:"last_used_at" gorm:"default:0;column:last_used_at"`
@@ -554,34 +555,16 @@ func ensureEmailAvailableWithTx(tx *gorm.DB, email string, excludeUserID int) er
 
 func (user *User) Insert(inviterId int) error {
 	if err := DB.Transaction(func(tx *gorm.DB) error {
-		return withNormalizedEmailLock(tx, user.Email, func(tx *gorm.DB) error {
-			if err := user.prepareForInsert(tx); err != nil {
-				return err
-			}
-			user.Quota = common.QuotaForNewUser
-			user.AffCode = strings.ToUpper(common.GetRandomString(16))
-
-			// 初始化用户设置，包括默认的边栏配置
-			if user.Setting == "" {
-				defaultSetting := dto.UserSetting{}
-				// 这里暂时不设置SidebarModules，因为需要在用户创建后根据角色设置
-				user.SetSetting(defaultSetting)
-			}
-
-			if err := tx.Create(user).Error; err != nil {
-				return err
-			}
-			return initializeAffiliateUserWithTx(tx, user, inviterId, true)
-		})
+		return user.InsertWithTx(tx, inviterId)
 	}); err != nil {
 		return err
 	}
 
-	user.finishInsert(inviterId)
+	user.FinishInsert(inviterId)
 	return nil
 }
 
-func (user *User) finishInsert(inviterId int) {
+func (user *User) FinishInsert(_ int) {
 	// 用户创建成功后，根据角色初始化边栏配置
 	// 需要重新获取用户以确保有正确的ID和Role
 	var createdUser User
@@ -597,13 +580,9 @@ func (user *User) finishInsert(inviterId int) {
 		}
 	}
 
-	if common.QuotaForNewUser > 0 {
-		RecordLog(user.Id, LogTypeSystem, fmt.Sprintf("新用户注册赠送 %s", logger.LogQuota(common.QuotaForNewUser)))
+	if user.Quota > 0 {
+		RecordLog(user.Id, LogTypeSystem, fmt.Sprintf("新用户注册赠送 %s", logger.LogQuota(user.Quota)))
 	}
-}
-
-func (user *User) FinishInsert(inviterId int) {
-	user.finishInsert(inviterId)
 }
 
 // InsertWithTx inserts a new user within an existing transaction.
@@ -614,7 +593,9 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 		if err := user.prepareForInsert(tx); err != nil {
 			return err
 		}
-		user.Quota = common.QuotaForNewUser
+		if err := user.setInitialQuotaWithTx(tx); err != nil {
+			return err
+		}
 		user.AffCode = strings.ToUpper(common.GetRandomString(16))
 
 		// 初始化用户设置
@@ -630,25 +611,51 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 	})
 }
 
-// FinalizeOAuthUserCreation performs post-transaction tasks for OAuth user creation.
-// This should be called after the transaction commits successfully.
-func (user *User) FinalizeOAuthUserCreation(_ int) {
-	// 用户创建成功后，根据角色初始化边栏配置
-	var createdUser User
-	if err := DB.Where("id = ?", user.Id).First(&createdUser).Error; err == nil {
-		defaultSidebarConfig := generateDefaultSidebarConfigForRole(createdUser.Role)
-		if defaultSidebarConfig != "" {
-			currentSetting := createdUser.GetSetting()
-			currentSetting.SidebarModules = defaultSidebarConfig
-			createdUser.SetSetting(currentSetting)
-			createdUser.Update(false)
-			common.SysLog(fmt.Sprintf("为新用户 %s (角色: %d) 初始化边栏配置", createdUser.Username, createdUser.Role))
-		}
+func (user *User) setInitialQuotaWithTx(tx *gorm.DB) error {
+	common.OptionMapRWMutex.RLock()
+	user.Quota = common.QuotaForNewUser
+	minutes := newUserQuotaIPWindowMinutes
+	common.OptionMapRWMutex.RUnlock()
+
+	// Only self-registered accounts are enrolled in onboarding.
+	if user.OnboardingVersion == nil {
+		return nil
+	}
+	ip, err := netip.ParseAddr(user.CreatedIP)
+	if err == nil {
+		user.CreatedIP = ip.WithZone("").Unmap().String()
+	}
+	if minutes == 0 || user.Quota <= 0 {
+		return nil
+	}
+	if err != nil {
+		user.Quota = 0
+		return nil
 	}
 
-	if common.QuotaForNewUser > 0 {
-		RecordLog(user.Id, LogTypeSystem, fmt.Sprintf("新用户注册赠送 %s", logger.LogQuota(common.QuotaForNewUser)))
+	// The two-key advisory lock uses a separate namespace from email locks.
+	const registrationIPLockNamespace = 0x4e555150
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(?, hashtext(?))",
+		registrationIPLockNamespace, user.CreatedIP).Error; err != nil {
+		return err
 	}
+	cutoff := common.GetTimestamp() - minutes*60
+	var recentUser User
+	result := tx.Unscoped().Select("id").
+		Where("created_ip = ? AND created_at > ? AND onboarding_version IS NOT NULL", user.CreatedIP, cutoff).
+		Limit(1).Find(&recentUser)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected > 0 {
+		user.Quota = 0
+	}
+	return nil
+}
+
+// FinalizeOAuthUserCreation performs post-transaction tasks for OAuth user creation.
+func (user *User) FinalizeOAuthUserCreation(inviterId int) {
+	user.FinishInsert(inviterId)
 }
 
 func (user *User) Update(updatePassword bool) error {

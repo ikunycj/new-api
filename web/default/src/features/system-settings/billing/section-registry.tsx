@@ -36,6 +36,7 @@ const BILLING_SECTIONS = [
       <QuotaSettingsSection
         defaultValues={{
           QuotaForNewUser: settings.QuotaForNewUser,
+          NewUserQuotaIPWindowMinutes: settings.NewUserQuotaIPWindowMinutes,
           DefaultAPITokenGroup: settings.DefaultAPITokenGroup,
           PreConsumedQuota: settings.PreConsumedQuota,
           quota_setting: {

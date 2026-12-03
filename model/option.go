@@ -30,9 +30,15 @@ var errPricingGroupOptionRequiresAtomicUpdate = errors.New("pricing group option
 var pricingGroupConfigurationUpdateMutex sync.Mutex
 var siteThemeCustomization = system_setting.DefaultSiteThemeCustomization()
 
+const newUserQuotaIPWindowOptionKey = "NewUserQuotaIPWindowMinutes"
+
+// Guarded by common.OptionMapRWMutex.
+var newUserQuotaIPWindowMinutes int64
+
 type preparedOptionUpdate struct {
-	fingerprintAliases fingerprintModelAliasGroups
-	siteTheme          system_setting.SiteThemeCustomization
+	fingerprintAliases          fingerprintModelAliasGroups
+	siteTheme                   system_setting.SiteThemeCustomization
+	newUserQuotaIPWindowMinutes int64
 }
 
 func GetSiteThemeCustomization() system_setting.SiteThemeCustomization {
@@ -278,6 +284,7 @@ func InitOptionMap() {
 	common.OptionMap["TurnstileSiteKey"] = ""
 	common.OptionMap["TurnstileSecretKey"] = ""
 	common.OptionMap["QuotaForNewUser"] = strconv.Itoa(common.QuotaForNewUser)
+	common.OptionMap[newUserQuotaIPWindowOptionKey] = strconv.FormatInt(newUserQuotaIPWindowMinutes, 10)
 	common.OptionMap[common.DefaultAPITokenGroupOptionKey] = ""
 	common.OptionMap["QuotaRemindThreshold"] = strconv.Itoa(common.QuotaRemindThreshold)
 	common.OptionMap["PreConsumedQuota"] = strconv.Itoa(common.PreConsumedQuota)
@@ -610,6 +617,12 @@ func prepareOptionUpdate(key, value string) (preparedOptionUpdate, error) {
 		return prepared, errors.New("请使用模型排序榜单设置接口")
 	}
 	switch key {
+	case newUserQuotaIPWindowOptionKey:
+		minutes, err := strconv.ParseInt(value, 10, 32)
+		if err != nil || minutes < 0 {
+			return prepared, errors.New("同 IP 赠送配额时间必须为 0 至 2147483647 分钟的整数")
+		}
+		prepared.newUserQuotaIPWindowMinutes = minutes
 	case fingerprintModelAliasesOptionKey:
 		aliases, err := parseFingerprintModelAliases(value)
 		prepared.fingerprintAliases = aliases
@@ -630,6 +643,9 @@ func applyOptionMap(key, value string, prepared preparedOptionUpdate) (err error
 	}
 	common.OptionMap[key] = value
 	switch key {
+	case newUserQuotaIPWindowOptionKey:
+		newUserQuotaIPWindowMinutes = prepared.newUserQuotaIPWindowMinutes
+		return nil
 	case fingerprintModelAliasesOptionKey:
 		fingerprintModelAliases = prepared.fingerprintAliases
 		return nil

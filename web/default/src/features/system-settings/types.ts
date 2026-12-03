@@ -254,6 +254,7 @@ export type ModelSettings = {
 
 export type BillingSettings = {
   QuotaForNewUser: number
+  NewUserQuotaIPWindowMinutes: number
   DefaultAPITokenGroup: string
   PreConsumedQuota: number
   'quota_setting.enable_free_model_pre_consume': boolean
