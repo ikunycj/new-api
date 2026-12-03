@@ -333,7 +333,7 @@ model = "gpt-5.6-sol"
 model_provider = "OpenAI"
 
 [model_providers.OpenAI]
-name = "All Token API"
+name = "IKUN LOVE API"
 base_url = "${baseUrl}/v1"
 requires_openai_auth = true
 wire_api = "responses"`

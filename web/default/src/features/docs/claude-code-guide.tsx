@@ -76,7 +76,7 @@ export function DocsClaudeCode() {
         <HugeiconsIcon icon={InformationCircleIcon} aria-hidden='true' />
         <AlertTitle>配置核验</AlertTitle>
         <AlertDescription>
-          本文根据 Claude Code 官方的 LLM Gateway 与模型配置文档核验。All Token
+          本文根据 Claude Code 官方的 LLM Gateway 与模型配置文档核验。IKUN LOVE
           API 使用 Bearer Token，因此手动配置使用
           <code className='bg-muted mx-1 rounded px-1.5 py-0.5 text-sm'>
             ANTHROPIC_AUTH_TOKEN
@@ -261,7 +261,7 @@ export function DocsClaudeCode() {
                 <TableCell>
                   <code>Authorization: Bearer ...</code>
                 </TableCell>
-                <TableCell>All Token API、Bearer Token 网关</TableCell>
+                <TableCell>IKUN LOVE API、Bearer Token 网关</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell>
@@ -365,7 +365,7 @@ export function DocsClaudeCode() {
         <ul className='mt-3 flex list-disc flex-col gap-2 ps-6 leading-7'>
           <li>确认密钥没有多余空格或引号。</li>
           <li>
-            All Token API 应使用 <code>ANTHROPIC_AUTH_TOKEN</code>
+            IKUN LOVE API 应使用 <code>ANTHROPIC_AUTH_TOKEN</code>
             ，不要误用只发送 <code>x-api-key</code> 的
             <code className='ms-1'>ANTHROPIC_API_KEY</code>。
           </li>

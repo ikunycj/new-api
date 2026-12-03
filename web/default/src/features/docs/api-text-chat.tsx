@@ -180,7 +180,7 @@ export function DocsApiTextChat() {
         <p className='text-muted-foreground mt-4 leading-7'>
           将该片段合并到用户级 <code>~/.claude/settings.json</code>
           （Windows 对应用户配置目录）。Claude Code 使用服务根地址，不要把{' '}
-          <code>/v1</code> 拼到 <code>ANTHROPIC_BASE_URL</code> 后面；All Token
+          <code>/v1</code> 拼到 <code>ANTHROPIC_BASE_URL</code> 后面；IKUN LOVE
           API 的 Claude Code 配置使用 <code>ANTHROPIC_AUTH_TOKEN</code>，对应
           Bearer Token。
         </p>

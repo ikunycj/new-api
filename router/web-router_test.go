@@ -102,7 +102,7 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 	system_setting.ServerAddress = "https://api.example.com/"
 
 	page := func(locale, body string) []byte {
-		return []byte(`<!doctype html><html lang="` + locale + `"><head><title>All Token API</title><meta name="title" content="All Token API" /><!--new-api-bootstrap--></head><body>` + body + ` __NEW_API_SYSTEM_NAME__ __NEW_API_LOGO__ __NEW_API_SERVER_ADDRESS__</body></html>`)
+		return []byte(`<!doctype html><html lang="` + locale + `"><head><title>IKUN LOVE API</title><meta name="title" content="IKUN LOVE API" /><!--new-api-bootstrap--></head><body>` + body + ` __NEW_API_SYSTEM_NAME__ __NEW_API_LOGO__ __NEW_API_SERVER_ADDRESS__</body></html>`)
 	}
 	buildFS := fstest.MapFS{
 		"web/default/dist/prerender/en/home.html": {
@@ -137,7 +137,8 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 		require.Equal(t, http.StatusOK, recorder.Code)
 		body := recorder.Body.String()
 		assert.Contains(t, body, "chinese-home")
-		assert.Contains(t, body, `Test &lt;/script&gt;&lt;b&gt; Gateway`)
+		assert.Contains(t, body, `<title>Test &lt;/script&gt;&lt;b&gt; Gateway</title>`)
+		assert.Contains(t, body, `<meta name="title" content="Test &lt;/script&gt;&lt;b&gt; Gateway" />`)
 		assert.Contains(t, body, `"home_page_content_loaded":true`)
 		assert.Contains(t, body, `"locale":"zhCN"`)
 		assert.Contains(t, body, `<html dir="ltr" data-theme-mode="system" lang="zhCN">`)

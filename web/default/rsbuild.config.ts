@@ -67,7 +67,7 @@ export default defineConfig(({ envMode }) => {
     },
     html: {
       template: './index.html',
-      favicon: './public/logo-28.webp',
+      favicon: './public/favicon.png',
     },
     server: {
       host: '0.0.0.0',

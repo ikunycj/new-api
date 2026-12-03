@@ -154,7 +154,14 @@ try {
       const markup = (
         await renderer.renderRoute(route.path, language, docsPayload)
       ).replaceAll('__NEW_API_RIBBON_POSTER__', posterUrl)
-      const html = indexTemplate
+      const pageTemplate =
+        route.path === '/'
+          ? indexTemplate.replace(
+              '</head>',
+              '<link rel="canonical" href="https://ikun.love/">\n</head>'
+            )
+          : indexTemplate
+      const html = pageTemplate
         .replace('<html lang="en">', `<html lang="${language}">`)
         .replace(
           '<div id="root" translate="no" class="notranslate"></div>',
