@@ -161,6 +161,33 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 		assert.Contains(t, recorder.Body.String(), "english-home")
 	})
 
+	t.Run("declares the primary domain only on IKUN homepages", func(t *testing.T) {
+		const canonicalTag = `<link rel="canonical" href="https://ikun.love/">`
+		for _, test := range []struct {
+			url           string
+			wantCanonical bool
+		}{
+			{"https://ikun.love/", true},
+			{"https://api.ikun.love/?ref=search", true},
+			{"https://www.ikun.love/", true},
+			{"https://ikun.love/docs/tools/codex", false},
+			{"https://example.com/", false},
+		} {
+			t.Run(test.url, func(t *testing.T) {
+				request := httptest.NewRequest(http.MethodGet, test.url, nil)
+				recorder := httptest.NewRecorder()
+				engine.ServeHTTP(recorder, request)
+
+				require.Equal(t, http.StatusOK, recorder.Code)
+				if test.wantCanonical {
+					assert.Contains(t, recorder.Body.String(), canonicalTag+"\n</head>")
+				} else {
+					assert.NotContains(t, recorder.Body.String(), `rel="canonical"`)
+				}
+			})
+		}
+	})
+
 	t.Run("serves a prerendered docs route", func(t *testing.T) {
 		request := httptest.NewRequest(http.MethodGet, "/docs/tools/codex", nil)
 		request.AddCookie(&http.Cookie{Name: "i18next", Value: "en"})
@@ -234,12 +261,13 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 			common.OptionMapRWMutex.Unlock()
 		})
 
-		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request := httptest.NewRequest(http.MethodGet, "https://api.ikun.love/", nil)
 		recorder := httptest.NewRecorder()
 		engine.ServeHTTP(recorder, request)
 
 		require.Equal(t, http.StatusOK, recorder.Code)
 		assert.Contains(t, recorder.Body.String(), `<div id="root"></div>`)
+		assert.Contains(t, recorder.Body.String(), `<link rel="canonical" href="https://ikun.love/">`+"\n</head>")
 		assert.NotContains(t, recorder.Body.String(), `window.__NEW_API_PUBLIC_BOOTSTRAP__=`)
 		assert.Contains(t, recorder.Body.String(), `window.__NEW_API_SITE_THEME__=`)
 	})

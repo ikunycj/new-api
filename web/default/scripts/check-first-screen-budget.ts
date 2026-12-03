@@ -190,7 +190,7 @@ if (posterFiles.length !== 1) {
   throw new Error('Expected exactly one emitted Hero ribbon poster')
 }
 const lcpImageBytes = (await stat(posterFiles[0])).size
-const logoBytes = (await stat(path.join(distRoot, 'logo-56.webp'))).size
+const logoBytes = (await stat(path.join(distRoot, 'logo.webp'))).size
 const publicBootTransfer =
   homeHtmlGzip + hydrationJsGzip + criticalCssGzip + lcpImageBytes + logoBytes
 

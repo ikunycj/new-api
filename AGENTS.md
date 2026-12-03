@@ -8,10 +8,8 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 
 ## Deployment Environments
 
-- `ssh aliyun` (`47.251.84.204`) is the test environment. Its `new-api` and OpenResty services are expected to remain running unless the user explicitly asks to stop them.
 - Run one local development backend for this workspace on port `3000`. Reuse it when healthy, and restart that instance when required. Use local PostgreSQL for both the main and log databases, and local Redis when enabled. Keep local development data separate from the Aliyun test environment.
 - Keep the Aliyun test PostgreSQL and Redis physically isolated from production. Verify the test schema and data after a deployment. Keep `CHANNEL_UPDATE_FREQUENCY` unset unless the test explicitly needs that updater.
-- `ssh alltokenapi` (`154.37.213.1`) is the production environment. Before a release, verify the existing application's Compose project, service, and configuration files and identify the PostgreSQL and Redis services it uses. Reuse the verified production deployment configuration and data services.
 - Always verify live DNS before deployment or cutover work, and never infer the active environment from historical DNS state. Do not change `alltokenapi.com` DNS without explicit user authorization.
 - The test host is memory-constrained. Never run `docker system df` there because it has previously caused dockerd OOM restarts.
 - Treat the local development `.env` and every deployed `.env` as separate protected configuration. Never copy, synchronize, upload, or overwrite one with another.

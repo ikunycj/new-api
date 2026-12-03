@@ -93,6 +93,16 @@ func serveWebIndex(c *gin.Context, indexPage []byte, theme system_setting.SiteTh
 	}
 	pageHTML := applySiteThemeToHTML(string(indexPage), theme)
 	pageHTML = strings.Replace(pageHTML, webBootstrapMarker, "<script>window.__NEW_API_SITE_THEME__="+string(themeJSON)+"</script>", 1)
+	serveWebHTML(c, pageHTML)
+}
+
+func serveWebHTML(c *gin.Context, pageHTML string) {
+	if c.Request.URL.Path == "/" {
+		host, _, _ := strings.Cut(strings.ToLower(c.Request.Host), ":")
+		if host == "ikun.love" || strings.HasSuffix(host, ".ikun.love") {
+			pageHTML = strings.Replace(pageHTML, "</head>", `<link rel="canonical" href="https://ikun.love/">`+"\n</head>", 1)
+		}
+	}
 	c.Header("Cache-Control", "no-cache, must-revalidate")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(pageHTML))
 }
@@ -194,7 +204,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 			if template, ok := prerenderPages[locale+":"+canonicalPath]; ok {
 				logo := strings.TrimSpace(common.Logo)
 				if logo == "" || logo == "/logo.png" {
-					logo = "/logo-56.webp"
+					logo = "/logo.webp"
 				}
 				serverAddress := strings.TrimRight(strings.TrimSpace(system_setting.ServerAddress), "/")
 				if serverAddress == "" {
@@ -244,9 +254,8 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 					pageHTML = strings.Replace(pageHTML, `<meta name="title" content="All Token API" />`, `<meta name="title" content="`+html.EscapeString(common.SystemName)+`" />`, 1)
 					pageHTML = strings.Replace(pageHTML, webBootstrapMarker, "<script>window.__NEW_API_PUBLIC_BOOTSTRAP__="+string(bootstrapJSON)+"</script>", 1)
 
-					c.Header("Cache-Control", "no-cache, must-revalidate")
 					c.Header("Vary", "Cookie, Accept-Language")
-					c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(pageHTML))
+					serveWebHTML(c, pageHTML)
 					return
 				}
 			}
