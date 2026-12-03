@@ -75,11 +75,9 @@ function FooterLinkItem(props: { link: FooterLink }) {
   )
 }
 
-// Renders User Agreement / Privacy Policy links inline with the parent's
-// copyright row when either is configured in System Settings → Site. Emits
-// fragmented siblings so the parent flex container's gap controls spacing.
-function LegalLinks(props: {
+function FooterDetails(props: {
   status: SystemStatus | null
+  customerService?: string
   leadingSeparator?: boolean
 }) {
   const { t } = useTranslation()
@@ -98,9 +96,6 @@ function LegalLinks(props: {
       href: '/privacy-policy',
     })
   }
-  if (items.length === 0) {
-    return null
-  }
   return (
     <>
       {items.map((item, index) => (
@@ -118,6 +113,18 @@ function LegalLinks(props: {
           </Link>
         </Fragment>
       ))}
+      {props.customerService && (
+        <>
+          {(props.leadingSeparator || items.length > 0) && (
+            <span aria-hidden='true' className='text-muted-foreground/30'>
+              ·
+            </span>
+          )}
+          <span className='text-muted-foreground wrap-anywhere whitespace-pre-line'>
+            {t('Customer Service')} {props.customerService}
+          </span>
+        </>
+      )}
     </>
   )
 }
@@ -129,6 +136,7 @@ export function Footer(props: FooterProps) {
   const hydrated = useHydrated()
   const footerStatus = hydrated ? status : null
   const footerHtml = footerStatus?.footer_html?.trim()
+  const customerService = footerStatus?.customer_service?.trim()
 
   const displayLogo = systemLogo || props.logo || DEFAULT_LOGO
   const displayName = systemName || props.name || 'New API'
@@ -215,9 +223,13 @@ export function Footer(props: FooterProps) {
               </p>
             )}
             {(footerStatus?.user_agreement_enabled ||
-              footerStatus?.privacy_policy_enabled) && (
+              footerStatus?.privacy_policy_enabled ||
+              customerService) && (
               <div className='border-border/60 text-muted-foreground/45 flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t pt-4 text-xs sm:w-auto sm:justify-end sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5'>
-                <LegalLinks status={footerStatus} />
+                <FooterDetails
+                  status={footerStatus}
+                  customerService={customerService}
+                />
               </div>
             )}
           </div>
@@ -275,7 +287,11 @@ export function Footer(props: FooterProps) {
             &copy; {currentYear} {displayName}.{' '}
             {props.copyright ?? t('footer.defaultCopyright')}
           </span>
-          <LegalLinks status={footerStatus} leadingSeparator />
+          <FooterDetails
+            status={footerStatus}
+            customerService={customerService}
+            leadingSeparator
+          />
         </div>
       </div>
     </footer>
