@@ -20,6 +20,8 @@ func SetRouter(router *gin.Engine, assets WebAssets) {
 	SetVideoRouter(router)
 	router.GET("/logo/:name", middleware.RouteTag("web"), controller.ServeLogoImage)
 	router.HEAD("/logo/:name", middleware.RouteTag("web"), controller.ServeLogoImage)
+	router.GET("/document-images/:id", middleware.RouteTag("web"), controller.ServePublicSiteDocumentImage)
+	router.HEAD("/document-images/:id", middleware.RouteTag("web"), controller.ServePublicSiteDocumentImage)
 	frontendBaseUrl := os.Getenv("FRONTEND_BASE_URL")
 	if common.IsMasterNode && frontendBaseUrl != "" {
 		frontendBaseUrl = ""

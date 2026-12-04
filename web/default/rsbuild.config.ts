@@ -17,10 +17,16 @@ export default defineConfig(({ envMode }) => {
 
   const isProd = envMode === 'production'
   const devProxy = Object.fromEntries(
-    (['/api', '/mj', '/pg', '/logo/'] as const).map((key) => [
-      key,
-      { target: serverUrl, changeOrigin: true },
-    ])
+    [
+      '/api',
+      '/mj',
+      '/pg',
+      '/logo/',
+      '/document-images/',
+      '/robots.txt',
+      '/sitemap.xml',
+      '/llms-full.txt',
+    ].map((key) => [key, { target: serverUrl, changeOrigin: true }])
   ) as Record<string, { target: string; changeOrigin: boolean }>
 
   return {
@@ -58,6 +64,11 @@ export default defineConfig(({ envMode }) => {
     source: {
       entry: {
         index: './src/main.tsx',
+      },
+      define: {
+        'import.meta.env.PUBLIC_SITE_FILES_DEV_ORIGIN': JSON.stringify(
+          isProd ? '' : serverUrl
+        ),
       },
     },
     resolve: {

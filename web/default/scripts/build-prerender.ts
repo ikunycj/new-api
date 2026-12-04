@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createHash } from 'node:crypto'
 import {
   mkdtemp,
   mkdir,
@@ -29,27 +28,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { DOCS_LOCALE, DOCS_ROUTES } from '../src/features/docs/docs-config'
-
 const LANGUAGES = ['en', 'zhCN', 'zhTW', 'fr', 'ja', 'ru', 'vi'] as const
-const ROUTES = [
-  { file: 'home.html', path: '/' },
-  ...DOCS_ROUTES.map((route) => ({
-    docId: route.id,
-    file: route.file,
-    path: route.path,
-  })),
-] as const
-
-interface DocsPayload {
-  html: string
-}
-
-interface PrerenderDocsPayload extends DocsPayload {
-  fileName: string
-  locale: string
-  route: string
-}
 
 const projectRoot = path.resolve(import.meta.dir, '..')
 const distRoot = path.join(projectRoot, 'dist')
@@ -91,12 +70,7 @@ try {
   const renderer = (await import(
     `${pathToFileURL(entry.path).href}?v=${Date.now()}`
   )) as {
-    prepareDocsRoute: (pathname: string, locale: string) => Promise<DocsPayload>
-    renderRoute: (
-      pathname: string,
-      locale: string,
-      docsPayload?: PrerenderDocsPayload
-    ) => Promise<string>
+    renderHome: (locale: string) => Promise<string>
   }
   const indexTemplate = await readFile(
     path.join(distRoot, 'index.html'),
@@ -110,66 +84,21 @@ try {
   const posterUrl = `/static/image/${posterFile}`
 
   await rm(path.join(distRoot, 'prerender'), { recursive: true, force: true })
-  await rm(path.join(distRoot, 'static/docs'), {
-    recursive: true,
-    force: true,
-  })
-  const manifest: {
-    locales: Record<string, Record<string, string>>
-    version: number
-  } = { locales: { [DOCS_LOCALE]: {} }, version: 1 }
-
   for (const language of LANGUAGES) {
-    for (const route of ROUTES) {
-      const isDocsRoute = 'docId' in route
-      if (isDocsRoute && language !== DOCS_LOCALE) continue
-
-      let docsPayload: PrerenderDocsPayload | undefined
-      if (isDocsRoute) {
-        const payload = await renderer.prepareDocsRoute(route.path, language)
-        const serializedPayload = JSON.stringify(payload)
-        const hash = createHash('sha256')
-          .update(serializedPayload)
-          .digest('hex')
-          .slice(0, 16)
-        const fileName = `${route.docId}.${hash}.json`
-        docsPayload = {
-          ...payload,
-          fileName,
-          locale: language,
-          route: route.path,
-        }
-        manifest.locales[DOCS_LOCALE][route.path] = fileName
-
-        const payloadPath = path.join(
-          distRoot,
-          'static/docs',
-          language,
-          fileName
-        )
-        await mkdir(path.dirname(payloadPath), { recursive: true })
-        await writeFile(payloadPath, serializedPayload)
-      }
-
-      const markup = (
-        await renderer.renderRoute(route.path, language, docsPayload)
-      ).replaceAll('__NEW_API_RIBBON_POSTER__', posterUrl)
-      const html = indexTemplate
-        .replace('<html lang="en">', `<html lang="${language}">`)
-        .replace(
-          '<div id="root" translate="no" class="notranslate"></div>',
-          `<div id="root" translate="no" class="notranslate" data-prerendered="true">${markup}</div>`
-        )
-      const outputPath = path.join(distRoot, 'prerender', language, route.file)
-      await mkdir(path.dirname(outputPath), { recursive: true })
-      await writeFile(outputPath, html)
-    }
+    const markup = (await renderer.renderHome(language)).replaceAll(
+      '__NEW_API_RIBBON_POSTER__',
+      posterUrl
+    )
+    const html = indexTemplate
+      .replace('<html lang="en">', `<html lang="${language}">`)
+      .replace(
+        '<div id="root" translate="no" class="notranslate"></div>',
+        `<div id="root" translate="no" class="notranslate" data-prerendered="true">${markup}</div>`
+      )
+    const outputPath = path.join(distRoot, 'prerender', language, 'home.html')
+    await mkdir(path.dirname(outputPath), { recursive: true })
+    await writeFile(outputPath, html)
   }
-
-  await writeFile(
-    path.join(distRoot, 'static/docs/manifest.json'),
-    JSON.stringify(manifest)
-  )
 } finally {
   await rm(tempRoot, { recursive: true, force: true })
 }

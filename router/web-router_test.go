@@ -111,15 +111,6 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 		"web/default/dist/prerender/zhCN/home.html": {
 			Data: page("zhCN", "chinese-home"),
 		},
-		"web/default/dist/prerender/zhCN/docs/tools/codex.html": {
-			Data: page("zhCN", "chinese-codex __NEW_API_SERVER_ADDRESS__/v1 __NEW_API_WEBSOCKET_ADDRESS__/v1/realtime"),
-		},
-		"web/default/dist/prerender/zhCN/docs/integrations.html": {
-			Data: page("zhCN", "chinese-integrations"),
-		},
-		"web/default/dist/static/docs/manifest.json": {
-			Data: []byte(`{"version":1,"locales":{"zhCN":{"/docs":"introduction.0123abcdef.json","/docs/integrations":"integrations.0123abcdef.json","/docs/tools/codex":"codex.0123abcdef.json"}}}`),
-		},
 	}
 	indexPage := []byte(`<!doctype html><head><!--new-api-bootstrap--></head><body><div id="root"></div></body>`)
 	engine := gin.New()
@@ -171,7 +162,7 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 			{"https://ikun.love/", true},
 			{"https://api.ikun.love/?ref=search", true},
 			{"https://www.ikun.love/", true},
-			{"https://ikun.love/docs/tools/codex", false},
+			{"https://ikun.love/dashboard/example", false},
 			{"https://example.com/", false},
 		} {
 			t.Run(test.url, func(t *testing.T) {
@@ -187,69 +178,6 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 				}
 			})
 		}
-	})
-
-	t.Run("serves a prerendered docs route", func(t *testing.T) {
-		request := httptest.NewRequest(http.MethodGet, "/docs/tools/codex", nil)
-		request.AddCookie(&http.Cookie{Name: "i18next", Value: "en"})
-		request.Header.Set("Accept-Language", "fr-FR,fr;q=0.9")
-		recorder := httptest.NewRecorder()
-		engine.ServeHTTP(recorder, request)
-
-		require.Equal(t, http.StatusOK, recorder.Code)
-		body := recorder.Body.String()
-		assert.Contains(t, body, "chinese-codex")
-		assert.Contains(t, body, "https://api.example.com/v1")
-		assert.Contains(t, body, "wss://api.example.com/v1/realtime")
-		assert.Contains(t, body, `"home_page_content_loaded":false`)
-		assert.Contains(t, body, `"file_name":"codex.0123abcdef.json"`)
-		assert.Contains(t, body, `"locale":"zhCN"`)
-	})
-
-	t.Run("uses the request address in docs when the server address is blank", func(t *testing.T) {
-		serverAddress := system_setting.ServerAddress
-		system_setting.ServerAddress = ""
-		t.Cleanup(func() { system_setting.ServerAddress = serverAddress })
-
-		request := httptest.NewRequest(http.MethodGet, "http://gateway.example.com:8080/docs/tools/codex", nil)
-		recorder := httptest.NewRecorder()
-		engine.ServeHTTP(recorder, request)
-
-		require.Equal(t, http.StatusOK, recorder.Code)
-		body := recorder.Body.String()
-		assert.Contains(t, body, "http://gateway.example.com:8080/v1")
-		assert.Contains(t, body, "ws://gateway.example.com:8080/v1/realtime")
-		assert.Contains(t, body, `"server_address":"http://gateway.example.com:8080"`)
-	})
-
-	t.Run("serves the integrations guide without redirecting", func(t *testing.T) {
-		request := httptest.NewRequest(http.MethodGet, "/docs/integrations", nil)
-		recorder := httptest.NewRecorder()
-		engine.ServeHTTP(recorder, request)
-
-		require.Equal(t, http.StatusOK, recorder.Code)
-		assert.Empty(t, recorder.Header().Get("Location"))
-		assert.Contains(t, recorder.Body.String(), "chinese-integrations")
-		assert.Contains(t, recorder.Body.String(), `"file_name":"integrations.0123abcdef.json"`)
-	})
-
-	t.Run("serves the docs manifest with conditional caching", func(t *testing.T) {
-		request := httptest.NewRequest(http.MethodGet, "/static/docs/manifest.json", nil)
-		first := httptest.NewRecorder()
-		engine.ServeHTTP(first, request)
-
-		require.Equal(t, http.StatusOK, first.Code)
-		etag := first.Header().Get("ETag")
-		require.NotEmpty(t, etag)
-		assert.Equal(t, "no-cache, must-revalidate", first.Header().Get("Cache-Control"))
-
-		request = httptest.NewRequest(http.MethodGet, "/static/docs/manifest.json", nil)
-		request.Header.Set("If-None-Match", etag)
-		second := httptest.NewRecorder()
-		engine.ServeHTTP(second, request)
-
-		assert.Equal(t, http.StatusNotModified, second.Code)
-		assert.Equal(t, etag, second.Header().Get("ETag"))
 	})
 
 	t.Run("keeps custom homepage on the SPA path", func(t *testing.T) {

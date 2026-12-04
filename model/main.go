@@ -294,6 +294,8 @@ func migrateDB() error {
 		&User{},
 		&PasskeyCredential{},
 		&Option{},
+		&PublicSiteFile{},
+		&PublicSiteDocumentImage{},
 		&Redemption{},
 		&Ability{},
 		&Log{},
@@ -363,7 +365,7 @@ func migrateDB() error {
 	if err := removeRetiredOptions(); err != nil {
 		return err
 	}
-	return nil
+	return migratePublicSiteDocuments()
 }
 
 func migrateDBFast() error {
@@ -466,6 +468,9 @@ func migrateDBFast() error {
 			return err
 		}
 	}
+	if err := DB.AutoMigrate(&PublicSiteFile{}, &PublicSiteDocumentImage{}); err != nil {
+		return err
+	}
 	if err := migrateAffiliateCashRewardTopUpIndex(); err != nil {
 		return err
 	}
@@ -479,6 +484,9 @@ func migrateDBFast() error {
 		return err
 	}
 	if err := removeRetiredOptions(); err != nil {
+		return err
+	}
+	if err := migratePublicSiteDocuments(); err != nil {
 		return err
 	}
 	common.SysLog("database migrated")

@@ -41,10 +41,6 @@ export interface PublicStatus {
 }
 
 export interface PublicBootstrap {
-  docs?: {
-    file_name: string
-    route: string
-  }
   home_page_content?: string
   home_page_content_loaded?: boolean
   locale: string

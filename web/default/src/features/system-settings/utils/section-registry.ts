@@ -25,6 +25,7 @@ import type { ReactNode } from 'react'
 export type SectionDefinition<TSettings, TExtraArgs extends unknown[] = []> = {
   id: string
   titleKey: string
+  navTitleKey?: string
   /** Whether this section should be included in the contextual sidebar. */
   showInNav?: boolean
   build: (settings: TSettings, ...extraArgs: TExtraArgs) => ReactNode
@@ -69,7 +70,7 @@ export function createSectionRegistry<
     return sections
       .filter((section) => section.showInNav !== false)
       .map((section) => ({
-        title: t(section.titleKey),
+        title: t(section.navTitleKey ?? section.titleKey),
         url:
           urlStyle === 'path'
             ? `${basePath}/${section.id}`
