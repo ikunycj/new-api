@@ -38,6 +38,7 @@ import type { WaffoPancakeAmountResponse, WaffoPancakeCurrency } from '../types'
 type PaymentQuote = {
   amount: number
   currency?: WaffoPancakeCurrency
+  pancakeQuote?: { amount: string; quota: number }
 }
 
 // ============================================================================
@@ -52,7 +53,11 @@ export function usePayment() {
 
   // Calculate payment amount
   const calculatePaymentAmount = useCallback(
-    async (topupAmount: number, paymentType: string) => {
+    async (
+      topupAmount: number,
+      paymentType: string,
+      currency: WaffoPancakeCurrency
+    ) => {
       const quote = ++latestQuote.current
       let calculatedQuote: PaymentQuote = { amount: 0 }
       try {
@@ -64,7 +69,10 @@ export function usePayment() {
         if (isStripe) {
           response = await calculateStripeAmount({ amount: topupAmount })
         } else if (isPancake) {
-          response = await calculateWaffoPancakeAmount({ amount: topupAmount })
+          response = await calculateWaffoPancakeAmount({
+            amount: topupAmount,
+            currency,
+          })
         } else {
           response = await calculateAmount({ amount: topupAmount })
         }
@@ -73,6 +81,10 @@ export function usePayment() {
           calculatedQuote = {
             amount: Number.parseFloat(response.data),
             currency: isPancake ? response.currency : undefined,
+            pancakeQuote:
+              isPancake && response.quota
+                ? { amount: response.data, quota: response.quota }
+                : undefined,
           }
         }
 

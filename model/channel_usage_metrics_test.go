@@ -4,16 +4,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestChannelUsageReconstructsReportedCostAndIncludesProbes(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &Log{})
-	previousUnit := common.QuotaPerUnit
-	t.Cleanup(func() { common.QuotaPerUnit = previousUnit })
-	common.QuotaPerUnit = 500000
 	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
 	require.NoError(t, LOG_DB.Create(&[]Log{
 		{ChannelId: 60, Type: LogTypeConsume, CreatedAt: now.Unix(), PromptTokens: 8164502, CompletionTokens: 50604, Quota: 5586840, Other: `{"group_ratio":0.06,"billing_usd_to_cny_rate":7}`},
@@ -45,9 +41,6 @@ func TestChannelUsageReconstructsReportedCostAndIncludesProbes(t *testing.T) {
 
 func TestChannelUsageUsesCalendarDayAndFrozenPricing(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &Log{})
-	previousUnit := common.QuotaPerUnit
-	t.Cleanup(func() { common.QuotaPerUnit = previousUnit })
-	common.QuotaPerUnit = 500000
 	now := time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
 	start := time.Date(2026, 9, 18, 0, 0, 0, 0, time.Local)
 	require.NoError(t, LOG_DB.Create(&[]Log{

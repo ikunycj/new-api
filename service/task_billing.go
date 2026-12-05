@@ -44,7 +44,7 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo) {
 		other["model_ratio"] = info.PriceData.ModelRatio
 	}
 	other["group_ratio"] = info.PriceData.GroupRatioInfo.GroupRatio
-	other["billing_usd_to_cny_rate"] = info.PriceData.EffectiveBillingUSDToCNYRate()
+	other["quota_currency"] = "USD"
 	if info.PriceData.GroupRatioInfo.HasSpecialRatio {
 		other["user_group_ratio"] = info.PriceData.GroupRatioInfo.GroupSpecialRatio
 	}
@@ -121,14 +121,13 @@ func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) {
 
 // taskBillingOther 从 task 的 BillingContext 构建日志 Other 字段。
 func taskBillingOther(task *model.Task) map[string]interface{} {
-	other := make(map[string]interface{})
+	other := map[string]interface{}{"quota_currency": "USD"}
 	if bc := task.PrivateData.BillingContext; bc != nil {
 		other["model_price"] = bc.ModelPrice
 		if bc.ModelRatio > 0 {
 			other["model_ratio"] = bc.ModelRatio
 		}
 		other["group_ratio"] = bc.GroupRatio
-		other["billing_usd_to_cny_rate"] = taskBillingUSDToCNYRate(bc)
 		if priceData := taskBillingContextPriceData(bc); priceData != nil {
 			for k, v := range priceData.OtherRatios() {
 				other[k] = v
@@ -141,14 +140,6 @@ func taskBillingOther(task *model.Task) map[string]interface{} {
 		other["upstream_model_name"] = props.UpstreamModelName
 	}
 	return other
-}
-
-func taskBillingUSDToCNYRate(bc *model.TaskBillingContext) float64 {
-	if bc == nil {
-		return 1
-	}
-	priceData := types.PriceData{BillingUSDToCNYRate: bc.BillingUSDToCNYRate}
-	return priceData.EffectiveBillingUSDToCNYRate()
 }
 
 func taskBillingContextPriceData(bc *model.TaskBillingContext) *types.PriceData {
@@ -320,11 +311,10 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 	if priceData := taskBillingContextPriceData(task.PrivateData.BillingContext); priceData != nil {
 		otherMultiplier = priceData.OtherRatioMultiplier()
 	}
-	billingUSDToCNYRate := taskBillingUSDToCNYRate(task.PrivateData.BillingContext)
 
 	// 计算实际应扣费额度: totalTokens * modelRatio * billing rate * groupRatio * otherMultiplier（饱和转换，防止溢出成负数）
-	actualQuota, clamp := common.QuotaFromFloatChecked(float64(totalTokens) * modelRatio * billingUSDToCNYRate * finalGroupRatio * otherMultiplier)
+	actualQuota, clamp := common.QuotaFromFloatChecked(float64(totalTokens) * modelRatio * finalGroupRatio * otherMultiplier)
 
-	reason := fmt.Sprintf("token重算：tokens=%d, modelRatio=%.2f, billingUSDToCNYRate=%.4f, groupRatio=%.2f, otherMultiplier=%.4f", totalTokens, modelRatio, billingUSDToCNYRate, finalGroupRatio, otherMultiplier)
+	reason := fmt.Sprintf("token重算：tokens=%d, modelRatio=%.2f, groupRatio=%.2f, otherMultiplier=%.4f", totalTokens, modelRatio, finalGroupRatio, otherMultiplier)
 	RecalculateTaskQuota(ctx, task, actualQuota, reason, clamp)
 }

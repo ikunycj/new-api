@@ -1335,7 +1335,15 @@ func CreateAffiliateBalanceTransfer(userID int, amountQuota int64, requestKey st
 			}
 		}
 		if remaining != 0 {
-			return ErrAffiliateBalance
+			// Imported legacy credit lives in the account and ledger without reward rows.
+			var importEntry AffiliateQuotaLedger
+			if err := tx.Where("user_id = ? AND entry_type = ? AND available_delta_quota >= ?",
+				userID, AffiliateLedgerTypeLegacyMigration, remaining).Take(&importEntry).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrAffiliateBalance
+				}
+				return err
+			}
 		}
 		account.AvailableQuota -= amountQuota
 		account.TransferredQuota += amountQuota

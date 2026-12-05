@@ -23,6 +23,7 @@ import { SectionPageLayout } from '@/components/layout'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
+import { getDefaultDisplayCurrency } from '@/lib/currency'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { AffiliateCenterDialog } from './components/dialogs/affiliate-center-dialog'
@@ -53,6 +54,7 @@ import type {
   PresetAmount,
   CreemProduct,
   AffiliateInviteeTopUpsQuery,
+  WaffoPancakeCurrency,
 } from './types'
 
 interface WalletProps {
@@ -60,7 +62,11 @@ interface WalletProps {
 }
 
 export function Wallet(props: WalletProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const [selectedPancakeCurrency, setSelectedPancakeCurrency] =
+    useState<WaffoPancakeCurrency>()
+  const displayCurrency = getDefaultDisplayCurrency(i18n.language)
+  const pancakeCurrency = selectedPancakeCurrency ?? displayCurrency
   const [user, setUser] = useState<UserWalletData | null>(null)
   const [userLoading, setUserLoading] = useState(true)
   const [topupAmount, setTopupAmount] = useState(0)
@@ -87,13 +93,12 @@ export function Wallet(props: WalletProps) {
 
   // Calculate effective exchange rate - when display type is USD, use rate of 1
   const effectiveUsdExchangeRate = useMemo(() => {
-    return currency?.quotaDisplayType === 'USD'
-      ? 1
-      : currency?.usdExchangeRate || 1
-  }, [currency?.quotaDisplayType, currency?.usdExchangeRate])
+    return displayCurrency === 'USD' ? 1 : currency?.usdExchangeRate || 1
+  }, [displayCurrency, currency?.usdExchangeRate])
   const {
     amount: paymentAmount,
     currency: paymentAmountCurrency,
+    pancakeQuote,
     calculating,
     processing,
     calculatePaymentAmount,
@@ -152,9 +157,9 @@ export function Wallet(props: WalletProps) {
 
       // Calculate initial payment amount with default payment type
       const defaultPaymentType = getDefaultPaymentType(topupInfo)
-      calculatePaymentAmount(minTopup, defaultPaymentType)
+      calculatePaymentAmount(minTopup, defaultPaymentType, pancakeCurrency)
     }
-  }, [topupInfo, topupAmount, calculatePaymentAmount])
+  }, [topupInfo, topupAmount, calculatePaymentAmount, pancakeCurrency])
 
   const currentPaymentType =
     selectedPaymentMethod?.type || getDefaultPaymentType(topupInfo)
@@ -163,14 +168,14 @@ export function Wallet(props: WalletProps) {
   const handleSelectPreset = (preset: PresetAmount) => {
     setTopupAmount(preset.value)
     setSelectedPreset(preset.value)
-    calculatePaymentAmount(preset.value, currentPaymentType)
+    calculatePaymentAmount(preset.value, currentPaymentType, pancakeCurrency)
   }
 
   // Handle topup amount change
   const handleTopupAmountChange = (amount: number) => {
     setTopupAmount(amount)
     setSelectedPreset(null)
-    calculatePaymentAmount(amount, currentPaymentType)
+    calculatePaymentAmount(amount, currentPaymentType, pancakeCurrency)
   }
 
   // Handle payment method selection
@@ -182,7 +187,7 @@ export function Wallet(props: WalletProps) {
 
     try {
       // Calculate payment amount and show confirmation dialog
-      await calculatePaymentAmount(topupAmount, method.type)
+      await calculatePaymentAmount(topupAmount, method.type, pancakeCurrency)
       setConfirmDialogOpen(true)
     } finally {
       setPaymentLoading(null)
@@ -194,10 +199,26 @@ export function Wallet(props: WalletProps) {
     if (!selectedPaymentMethod) return
 
     const isPancake = isWaffoPancakePayment(selectedPaymentMethod.type)
-    const success = isPancake
-      ? await processWaffoPancakePayment(topupAmount)
-      : await processPayment(topupAmount, selectedPaymentMethod.type)
+    let success: boolean | 'quote_changed'
+    if (isPancake) {
+      if (!pancakeQuote || paymentAmountCurrency !== pancakeCurrency) return
+      success = await processWaffoPancakePayment(
+        topupAmount,
+        pancakeCurrency,
+        pancakeQuote
+      )
+    } else {
+      success = await processPayment(topupAmount, selectedPaymentMethod.type)
+    }
 
+    if (success === 'quote_changed') {
+      await calculatePaymentAmount(
+        topupAmount,
+        selectedPaymentMethod.type,
+        pancakeCurrency
+      )
+      return
+    }
     if (success) {
       setConfirmDialogOpen(false)
       await fetchUser()
@@ -308,8 +329,6 @@ export function Wallet(props: WalletProps) {
                   redeeming={redeeming}
                   topupLink={topupInfo?.topup_link}
                   loading={topupLoading}
-                  priceRatio={(status?.price as number) || 1}
-                  usdExchangeRate={effectiveUsdExchangeRate}
                   onOpenBilling={() => setBillingDialogOpen(true)}
                   creemProducts={topupInfo?.creem_products}
                   enableCreemTopup={topupInfo?.enable_creem_topup}
@@ -343,6 +362,16 @@ export function Wallet(props: WalletProps) {
         paymentAmount={paymentAmount}
         paymentAmountCurrency={paymentAmountCurrency}
         paymentMethod={selectedPaymentMethod}
+        pancakeCurrency={pancakeCurrency}
+        pancakeQuotedQuota={pancakeQuote?.quota}
+        onPancakeCurrencyChange={(nextCurrency) => {
+          setSelectedPancakeCurrency(nextCurrency)
+          void calculatePaymentAmount(
+            topupAmount,
+            currentPaymentType,
+            nextCurrency
+          )
+        }}
         calculating={calculating}
         processing={processing || pancakeProcessing}
         discountRate={getDiscountRate()}

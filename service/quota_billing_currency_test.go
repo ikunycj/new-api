@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const fixedPriceBillingQuota = 182500 // $1 * 7.3 * 0.05 * 500000 quota/USD
+const fixedPriceBillingQuota = 25000 // $1 * 0.05 * 500000 quota/USD
 
 func newFixedPriceBillingRelayInfo(userID, channelID int) *relaycommon.RelayInfo {
 	return &relaycommon.RelayInfo{
@@ -28,10 +28,9 @@ func newFixedPriceBillingRelayInfo(userID, channelID int) *relaycommon.RelayInfo
 		StartTime:             time.Now(),
 		FirstResponseTime:     time.Now(),
 		PriceData: types.PriceData{
-			UsePrice:            true,
-			ModelPrice:          1,
-			BillingUSDToCNYRate: 7.3,
-			GroupRatioInfo:      types.GroupRatioInfo{GroupRatio: 0.05},
+			UsePrice:       true,
+			ModelPrice:     1,
+			GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.05},
 		},
 	}
 }
@@ -42,7 +41,7 @@ func newBillingCurrencyTestContext() *gin.Context {
 	return ctx
 }
 
-func TestPostWssConsumeQuotaFixedPriceUsesModelPriceAndBillingRateOnce(t *testing.T) {
+func TestPostWssConsumeQuotaFixedPriceUsesModelPrice(t *testing.T) {
 	truncate(t)
 	gin.SetMode(gin.TestMode)
 	const userID, channelID, initialQuota = 51, 51, 1_000_000
@@ -65,7 +64,7 @@ func TestPostWssConsumeQuotaFixedPriceUsesModelPriceAndBillingRateOnce(t *testin
 	assert.Equal(t, initialQuota, getUserQuota(t, userID))
 }
 
-func TestPostAudioConsumeQuotaFixedPriceUsesModelPriceAndBillingRateOnce(t *testing.T) {
+func TestPostAudioConsumeQuotaFixedPriceUsesModelPrice(t *testing.T) {
 	truncate(t)
 	gin.SetMode(gin.TestMode)
 	const userID, channelID, initialQuota = 52, 52, 1_000_000
@@ -88,8 +87,8 @@ func TestPostAudioConsumeQuotaFixedPriceUsesModelPriceAndBillingRateOnce(t *test
 	assert.Equal(t, initialQuota, getUserQuota(t, userID))
 }
 
-func TestCalcViolationFeeQuotaUsesBillingRateAndGroupRatio(t *testing.T) {
-	quota, clamp := calcViolationFeeQuota(1, 7.3, 0.05)
+func TestCalcViolationFeeQuotaUsesUSDAndGroupRatio(t *testing.T) {
+	quota, clamp := calcViolationFeeQuota(1, 0.05)
 
 	assert.Nil(t, clamp)
 	assert.Equal(t, fixedPriceBillingQuota, quota)
@@ -110,9 +109,8 @@ func TestCalculateAudioQuotaUsesFrozenRequestRatios(t *testing.T) {
 		AudioRatio:           3,
 		AudioCompletionRatio: 2,
 		GroupRatio:           0.05,
-		BillingUSDToCNYRate:  7.3,
 	})
 
 	assert.Nil(t, clamp)
-	assert.Equal(t, 876, quota)
+	assert.Equal(t, 120, quota)
 }

@@ -38,14 +38,6 @@ type QuotaInfo struct {
 	AudioRatio           float64
 	AudioCompletionRatio float64
 	GroupRatio           float64
-	BillingUSDToCNYRate  float64
-}
-
-func (info QuotaInfo) effectiveBillingUSDToCNYRate() float64 {
-	if info.BillingUSDToCNYRate <= 0 || math.IsNaN(info.BillingUSDToCNYRate) || math.IsInf(info.BillingUSDToCNYRate, 0) {
-		return 1
-	}
-	return info.BillingUSDToCNYRate
 }
 
 func hasCustomModelRatio(modelName string, currentRatio float64) bool {
@@ -59,7 +51,7 @@ func hasCustomModelRatio(modelName string, currentRatio float64) bool {
 func calculateAudioQuota(info QuotaInfo) (int, *common.QuotaClamp) {
 	if info.UsePrice {
 		modelPrice := decimal.NewFromFloat(info.ModelPrice)
-		quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit).Mul(decimal.NewFromFloat(info.effectiveBillingUSDToCNYRate()))
+		quotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 		groupRatio := decimal.NewFromFloat(info.GroupRatio)
 
 		quota := modelPrice.Mul(quotaPerUnit).Mul(groupRatio)
@@ -72,7 +64,7 @@ func calculateAudioQuota(info QuotaInfo) (int, *common.QuotaClamp) {
 
 	groupRatio := decimal.NewFromFloat(info.GroupRatio)
 	modelRatio := decimal.NewFromFloat(info.ModelRatio)
-	ratio := groupRatio.Mul(modelRatio).Mul(decimal.NewFromFloat(info.effectiveBillingUSDToCNYRate()))
+	ratio := groupRatio.Mul(modelRatio)
 
 	inputTextTokens := decimal.NewFromInt(int64(info.InputDetails.TextTokens))
 	outputTextTokens := decimal.NewFromInt(int64(info.OutputDetails.TextTokens))
@@ -130,7 +122,6 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		AudioRatio:           relayInfo.PriceData.AudioRatio,
 		AudioCompletionRatio: relayInfo.PriceData.AudioCompletionRatio,
 		GroupRatio:           relayInfo.PriceData.GroupRatioInfo.GroupRatio,
-		BillingUSDToCNYRate:  relayInfo.PriceData.EffectiveBillingUSDToCNYRate(),
 	}
 
 	quota, clamp := calculateAudioQuota(quotaInfo)
@@ -198,7 +189,6 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 		AudioRatio:           relayInfo.PriceData.AudioRatio,
 		AudioCompletionRatio: relayInfo.PriceData.AudioCompletionRatio,
 		GroupRatio:           groupRatio,
-		BillingUSDToCNYRate:  relayInfo.PriceData.EffectiveBillingUSDToCNYRate(),
 	}
 
 	quota, clamp := calculateAudioQuota(quotaInfo)
@@ -325,7 +315,6 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 		AudioRatio:           relayInfo.PriceData.AudioRatio,
 		AudioCompletionRatio: relayInfo.PriceData.AudioCompletionRatio,
 		GroupRatio:           groupRatio,
-		BillingUSDToCNYRate:  relayInfo.PriceData.EffectiveBillingUSDToCNYRate(),
 	}
 
 	quota, clamp := calculateAudioQuota(quotaInfo)

@@ -2,9 +2,7 @@ package controller
 
 import (
 	"fmt"
-	"math"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -282,15 +280,6 @@ func UpdateOption(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
 				"message": "无法启用 Telegram OAuth，请先填入 Telegram Bot Token！",
-			})
-			return
-		}
-	case "BillingUSDToCNYRate":
-		rate, parseErr := strconv.ParseFloat(strings.TrimSpace(option.Value.(string)), 64)
-		if parseErr != nil || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
-			c.JSON(http.StatusOK, gin.H{
-				"success": false,
-				"message": "计费汇率必须是大于 0 的有限数值",
 			})
 			return
 		}

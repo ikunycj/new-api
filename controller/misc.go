@@ -107,7 +107,6 @@ func GetStatus(c *gin.Context) {
 		"password_login_enabled":        common.PasswordLoginEnabled,
 		"password_register_enabled":     common.PasswordRegisterEnabled,
 		"usd_exchange_rate":             operation_setting.USDExchangeRate,
-		"billing_usd_to_cny_rate":       operation_setting.GetBillingUSDToCNYRate(),
 		"price":                         operation_setting.Price,
 		"stripe_unit_price":             setting.StripeUnitPrice,
 

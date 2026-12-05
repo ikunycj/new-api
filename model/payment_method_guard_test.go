@@ -102,6 +102,36 @@ func TestRechargeWaffoPancake_RejectsMismatchedPaymentMethod(t *testing.T) {
 	assert.Equal(t, 0, getUserQuotaForPaymentGuardTest(t, 101))
 }
 
+func TestRechargeWaffoPancake_RetriesWhenBalanceHasRoom(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &User{}, &TopUp{}, &Log{}, &AffiliateReferral{}, &AffiliateTopUpEvent{}, &AffiliateReward{}, &AffiliateCashReward{})
+	const userID = 101
+	const credited = 500_000
+	const tradeNo = "waffo-pancake-balance-limit"
+	insertUserForPaymentGuardTest(t, userID, common.MaxQuota-credited+1)
+	require.NoError(t, (&TopUp{
+		UserId:          userID,
+		Amount:          1,
+		Money:           7,
+		PaymentCurrency: "CNY",
+		PaidCents:       700,
+		CreditedQuota:   credited,
+		TradeNo:         tradeNo,
+		PaymentMethod:   PaymentMethodWaffoPancake,
+		PaymentProvider: PaymentProviderWaffoPancake,
+		Status:          common.TopUpStatusPending,
+	}).Insert())
+
+	require.Error(t, RechargeWaffoPancake(tradeNo))
+	assert.Equal(t, common.TopUpStatusPending, getTopUpStatusForPaymentGuardTest(t, tradeNo))
+	assert.Equal(t, common.MaxQuota-credited+1, getUserQuotaForPaymentGuardTest(t, userID))
+
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", userID).Update("quota", common.MaxQuota-credited).Error)
+	require.NoError(t, RechargeWaffoPancake(tradeNo))
+	require.NoError(t, RechargeWaffoPancake(tradeNo))
+	assert.Equal(t, common.TopUpStatusSuccess, getTopUpStatusForPaymentGuardTest(t, tradeNo))
+	assert.Equal(t, common.MaxQuota, getUserQuotaForPaymentGuardTest(t, userID))
+}
+
 func TestManualCompleteTopUp_PreservesProviderAmountUnits(t *testing.T) {
 	tests := []struct {
 		name      string

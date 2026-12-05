@@ -78,12 +78,28 @@ For commercial licensing, please contact support@quantumnous.com
  * 4. **Billing displays**: Use formatBillingCurrencyFromUSD() to avoid token display
  * 5. **Effective exchange rate**: When quotaDisplayType is 'USD', use rate of 1 regardless of config
  */
+import i18next from 'i18next'
+
 import {
   useSystemConfigStore,
   DEFAULT_CURRENCY_CONFIG,
   type CurrencyConfig,
   type CurrencyDisplayType,
 } from '@/stores/system-config-store'
+
+export function getDefaultDisplayCurrency(
+  language = i18next.language
+): 'CNY' | 'USD' {
+  switch (language?.toLowerCase()) {
+    case 'zh':
+    case 'zhcn':
+    case 'zh-cn':
+    case 'zh-hans':
+      return 'CNY'
+    default:
+      return 'USD'
+  }
+}
 
 export interface CurrencyFormatOptions {
   /** Fraction digits to use when |value| >= 1 */
@@ -170,12 +186,18 @@ function getConfig(): CurrencyConfig {
   return {
     ...DEFAULT_CURRENCY_CONFIG,
     ...currency,
+    quotaDisplayType:
+      i18next.language &&
+      (currency.quotaDisplayType === 'CNY' ||
+        currency.quotaDisplayType === 'USD')
+        ? getDefaultDisplayCurrency()
+        : currency.quotaDisplayType,
     quotaPerUnit:
       currency?.quotaPerUnit && currency.quotaPerUnit > 0
         ? currency.quotaPerUnit
         : DEFAULT_CURRENCY_CONFIG.quotaPerUnit,
     usdExchangeRate:
-      currency?.usdExchangeRate && currency.usdExchangeRate > 0
+      Number.isFinite(currency.usdExchangeRate) && currency.usdExchangeRate > 0
         ? currency.usdExchangeRate
         : DEFAULT_CURRENCY_CONFIG.usdExchangeRate,
     customCurrencyExchangeRate:

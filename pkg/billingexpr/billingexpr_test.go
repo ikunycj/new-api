@@ -1026,9 +1026,9 @@ func TestGPT56Terra12HourCachePricing(t *testing.T) {
 		quota   int
 		crossed bool
 	}{
-		{"below boundary", 199999, 271999, 473998, "0_272k", 947996, false},
-		{"at boundary", 200000, 272000, 474000, "0_272k", 948000, false},
-		{"above boundary", 200001, 272001, 942004, "272k_plus", 1884008, true},
+		{"below boundary", 199999, 271999, 473998, "0_272k", 118500, false},
+		{"at boundary", 200000, 272000, 474000, "0_272k", 118500, false},
+		{"above boundary", 200001, 272001, 942004, "272k_plus", 235501, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			params := billingexpr.TokenParams{P: tc.prompt, C: 1000, Len: tc.length, CR: 60000, CC: 4000, CC12h: 8000}
@@ -1043,11 +1043,11 @@ func TestGPT56Terra12HourCachePricing(t *testing.T) {
 
 			snapshot := &billingexpr.BillingSnapshot{
 				ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-				QuotaPerUnit: 500000, BillingUSDToCNYRate: 8, GroupRatio: 0.5, EstimatedTier: "0_272k",
+				QuotaPerUnit: 500000, GroupRatio: 0.5, EstimatedTier: "0_272k",
 			}
 			result, err := billingexpr.ComputeTieredQuota(snapshot, params)
 			require.NoError(t, err)
-			assert.Equal(t, tc.cost*4, result.ActualQuotaBeforeGroup)
+			assert.Equal(t, tc.cost*0.5, result.ActualQuotaBeforeGroup)
 			assert.Equal(t, tc.quota, result.ActualQuotaAfterGroup)
 			assert.Equal(t, tc.crossed, result.CrossedTier)
 			assert.Nil(t, result.Clamp)
@@ -1060,7 +1060,7 @@ func TestDeepSeekFlashTimeTierSettlementMatchesCurrentUTCWindow(t *testing.T) {
 	params := billingexpr.TokenParams{P: 100000, C: 10000, CR: 2000, Len: 112000}
 	snapshot := &billingexpr.BillingSnapshot{
 		ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-		GroupRatio: 0.5, QuotaPerUnit: 500000, BillingUSDToCNYRate: 8,
+		GroupRatio: 0.5, QuotaPerUnit: 500000,
 		EstimatedTier: "off_peak",
 	}
 	before := time.Now().UTC()
@@ -1080,8 +1080,8 @@ func TestDeepSeekFlashTimeTierSettlementMatchesCurrentUTCWindow(t *testing.T) {
 		expectedCost = 42012
 	}
 	assert.Equal(t, expectedTier, result.MatchedTier)
-	assert.Equal(t, expectedCost*4, result.ActualQuotaBeforeGroup)
-	assert.Equal(t, int(expectedCost*2), result.ActualQuotaAfterGroup)
+	assert.Equal(t, expectedCost*0.5, result.ActualQuotaBeforeGroup)
+	assert.Equal(t, common.QuotaRound(expectedCost*0.25), result.ActualQuotaAfterGroup)
 }
 
 func TestDeepSeekFlashSettlementPricesBothTiers(t *testing.T) {
@@ -1101,7 +1101,7 @@ func TestDeepSeekFlashSettlementPricesBothTiers(t *testing.T) {
 			expression := tc.when + " ? " + peakPrice + " : " + offPeakPrice
 			snapshot := &billingexpr.BillingSnapshot{
 				ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-				GroupRatio: 0.5, QuotaPerUnit: 500000, BillingUSDToCNYRate: 8,
+				GroupRatio: 0.5, QuotaPerUnit: 500000,
 				EstimatedTier: tc.tier,
 			}
 			result, err := billingexpr.ComputeTieredQuota(snapshot, billingexpr.TokenParams{
@@ -1109,13 +1109,13 @@ func TestDeepSeekFlashSettlementPricesBothTiers(t *testing.T) {
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tc.tier, result.MatchedTier)
-			assert.Equal(t, tc.cost*4, result.ActualQuotaBeforeGroup)
-			assert.Equal(t, int(tc.cost*2), result.ActualQuotaAfterGroup)
+			assert.Equal(t, tc.cost*0.5, result.ActualQuotaBeforeGroup)
+			assert.Equal(t, common.QuotaRound(tc.cost*0.25), result.ActualQuotaAfterGroup)
 		})
 	}
 }
 
-func TestFixedImagePriceQuantityAndCNYSettlement(t *testing.T) {
+func TestFixedImagePriceQuantityAndUSDSettlement(t *testing.T) {
 	const expression = `tier("image", fixed(0.0035)) * image_count`
 	for _, tc := range []struct {
 		name   string
@@ -1125,9 +1125,9 @@ func TestFixedImagePriceQuantityAndCNYSettlement(t *testing.T) {
 		before float64
 		quota  int
 	}{
-		{"default one", nil, 1, 3500, 14000, 7000},
-		{"explicit one", common.GetPointer(1), 1, 3500, 14000, 7000},
-		{"three images", common.GetPointer(3), 3, 10500, 42000, 21000},
+		{"default one", nil, 1, 3500, 1750, 875},
+		{"explicit one", common.GetPointer(1), 1, 3500, 1750, 875},
+		{"three images", common.GetPointer(3), 3, 10500, 5250, 2625},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := billingexpr.RequestInput{ImageCount: tc.count}
@@ -1143,7 +1143,7 @@ func TestFixedImagePriceQuantityAndCNYSettlement(t *testing.T) {
 
 			snapshot := &billingexpr.BillingSnapshot{
 				ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-				QuotaPerUnit: 500000, BillingUSDToCNYRate: 8, GroupRatio: 0.5, EstimatedTier: "image",
+				QuotaPerUnit: 500000, GroupRatio: 0.5, EstimatedTier: "image",
 				EstimatedImageCount: common.GetPointer(1), EstimatedBillingUnit: billingexpr.BillingUnitRequest,
 				EstimatedFixedPrice: common.GetPointer(0.0035),
 			}
@@ -1347,7 +1347,7 @@ func TestZeroFixedPriceJSONContract(t *testing.T) {
 
 	snapshot := &billingexpr.BillingSnapshot{
 		ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-		QuotaPerUnit: 500000, GroupRatio: 1, BillingUSDToCNYRate: 8, EstimatedTier: "free",
+		QuotaPerUnit: 500000, GroupRatio: 1, EstimatedTier: "free",
 		EstimatedImageCount: trace.ImageCount, EstimatedBillingUnit: trace.BillingUnit, EstimatedFixedPrice: trace.FixedPrice,
 	}
 	data, err = common.Marshal(snapshot)
@@ -1357,7 +1357,6 @@ func TestZeroFixedPriceJSONContract(t *testing.T) {
 	assert.Equal(t, "request", snapshotJSON["estimated_billing_unit"])
 	assert.Equal(t, float64(0), snapshotJSON["estimated_fixed_price"])
 	assert.Equal(t, float64(3), snapshotJSON["estimated_image_count"])
-	assert.Equal(t, float64(8), snapshotJSON["billing_usd_to_cny_rate"])
 	var restored billingexpr.BillingSnapshot
 	require.NoError(t, common.Unmarshal(data, &restored))
 	assert.Equal(t, *snapshot, restored)
@@ -1382,7 +1381,7 @@ func TestFixedPriceSaturationRemainsAuditable(t *testing.T) {
 	const expression = `tier("huge", fixed(1e20)) * image_count`
 	result, err := billingexpr.ComputeTieredQuotaWithRequest(&billingexpr.BillingSnapshot{
 		ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-		QuotaPerUnit: 500000, GroupRatio: 1, BillingUSDToCNYRate: 8,
+		QuotaPerUnit: 500000, GroupRatio: 1,
 	}, billingexpr.TokenParams{}, billingexpr.RequestInput{ImageCount: common.GetPointer(3)})
 	require.NoError(t, err)
 	assert.Equal(t, math.MaxInt32, result.ActualQuotaAfterGroup, "oversized fixed prices must never wrap into credits")

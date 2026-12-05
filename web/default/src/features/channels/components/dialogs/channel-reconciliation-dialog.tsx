@@ -160,7 +160,7 @@ export function ChannelReconciliationDialog(props: Props) {
   }, [props.open, load])
 
   const summary = data?.summary
-  const configuredBillingRate = Number(status?.billing_usd_to_cny_rate ?? 1)
+  const configuredBillingRate = Number(status?.usd_exchange_rate ?? 1)
   const billingUSDToCNYRate =
     Number.isFinite(configuredBillingRate) && configuredBillingRate > 0
       ? configuredBillingRate

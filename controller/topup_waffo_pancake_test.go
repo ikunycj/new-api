@@ -6,54 +6,13 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
-	"github.com/stretchr/testify/assert"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 )
 
-func TestWaffoPancakeTopUpCurrency(t *testing.T) {
-	generalSetting := operation_setting.GetGeneralSetting()
-	originalQuotaDisplayType := generalSetting.QuotaDisplayType
-	t.Cleanup(func() {
-		generalSetting.QuotaDisplayType = originalQuotaDisplayType
-	})
-
-	cases := []struct {
-		displayType string
-		currency    string
-	}{
-		{displayType: operation_setting.QuotaDisplayTypeCNY, currency: "CNY"},
-		{displayType: operation_setting.QuotaDisplayTypeUSD, currency: "USD"},
-		{displayType: operation_setting.QuotaDisplayTypeCustom, currency: "USD"},
-		{displayType: operation_setting.QuotaDisplayTypeTokens, currency: "USD"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.displayType, func(t *testing.T) {
-			generalSetting.QuotaDisplayType = tc.displayType
-			assert.Equal(t, tc.currency, getWaffoPancakeTopUpCurrency())
-		})
-	}
-}
-
-func TestFormatWaffoPancakeAmount_UsesDisplayPriceString(t *testing.T) {
-	testCases := []struct {
-		name     string
-		amount   float64
-		expected string
-	}{
-		{name: "whole amount", amount: 29, expected: "29.00"},
-		{name: "decimal amount", amount: 29.9, expected: "29.90"},
-		{name: "round half up to cents", amount: 29.999, expected: "30.00"},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.expected, formatWaffoPancakeAmount(tc.amount))
-		})
-	}
-}
-
 func TestGetWaffoPancakePayMoney(t *testing.T) {
 	originalUnitPrice := setting.WaffoPancakeUnitPrice
+	originalRate := operation_setting.USDExchangeRate
 	originalQuotaDisplayType := operation_setting.GetGeneralSetting().QuotaDisplayType
 	originalDiscounts := make(map[int]float64, len(operation_setting.GetPaymentSetting().AmountDiscount))
 	for k, v := range operation_setting.GetPaymentSetting().AmountDiscount {
@@ -63,12 +22,14 @@ func TestGetWaffoPancakePayMoney(t *testing.T) {
 
 	t.Cleanup(func() {
 		setting.WaffoPancakeUnitPrice = originalUnitPrice
+		operation_setting.USDExchangeRate = originalRate
 		operation_setting.GetGeneralSetting().QuotaDisplayType = originalQuotaDisplayType
 		operation_setting.GetPaymentSetting().AmountDiscount = originalDiscounts
 		require.NoError(t, common.UpdateTopupGroupRatioByJSONString(originalTopupGroupRatio))
 	})
 
 	setting.WaffoPancakeUnitPrice = 2.5
+	operation_setting.USDExchangeRate = 7.25
 	operation_setting.GetPaymentSetting().AmountDiscount = map[int]float64{
 		10:                           0.8,
 		int(common.QuotaPerUnit * 3): 0.5,
@@ -109,8 +70,11 @@ func TestGetWaffoPancakePayMoney(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			operation_setting.GetGeneralSetting().QuotaDisplayType = tc.quotaDisplayType
-			actual := getWaffoPancakePayMoney(tc.amount, tc.group)
-			require.InDelta(t, tc.expected, actual, 0.000001)
+			usd, usdCents := getWaffoPancakePayMoney(tc.amount, tc.group, "USD")
+			cny, cnyCents := getWaffoPancakePayMoney(tc.amount, tc.group, "CNY")
+			require.InDelta(t, tc.expected, usd.InexactFloat64(), 0.000001)
+			require.Equal(t, decimal.NewFromFloat(tc.expected).Mul(decimal.NewFromFloat(7.25)).StringFixed(2), cny.StringFixed(2))
+			require.Equal(t, usdCents.IntPart(), cnyCents.IntPart())
 		})
 	}
 }

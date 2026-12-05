@@ -419,12 +419,11 @@ func TestTryTieredSettleNegativeChargeFallsBackToPreConsume(t *testing.T) {
 	relayInfo := &relaycommon.RelayInfo{
 		FinalPreConsumedQuota: 1000,
 		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
-			BillingMode:         "tiered_expr",
-			ExprString:          exprStr,
-			ExprHash:            billingexpr.ExprHashString(exprStr),
-			GroupRatio:          0.05,
-			QuotaPerUnit:        500_000,
-			BillingUSDToCNYRate: 7.3,
+			BillingMode:  "tiered_expr",
+			ExprString:   exprStr,
+			ExprHash:     billingexpr.ExprHashString(exprStr),
+			GroupRatio:   0.05,
+			QuotaPerUnit: 500_000,
 		},
 	}
 
@@ -796,8 +795,8 @@ func TestTieredFixedSettlementUsesActualImageCount(t *testing.T) {
 	info := &relaycommon.RelayInfo{
 		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 			BillingMode: "tiered_expr", ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-			GroupRatio: 0.5, QuotaPerUnit: 500000, BillingUSDToCNYRate: 8,
-			EstimatedImageCount: common.GetPointer(3), EstimatedQuotaAfterGroup: 21000,
+			GroupRatio: 0.5, QuotaPerUnit: 500000,
+			EstimatedImageCount: common.GetPointer(3), EstimatedQuotaAfterGroup: 2625,
 			EstimatedBillingUnit: billingexpr.BillingUnitRequest, EstimatedFixedPrice: common.GetPointer(0.0035),
 		},
 		BillingImageCount: common.GetPointer(2),
@@ -805,7 +804,7 @@ func TestTieredFixedSettlementUsesActualImageCount(t *testing.T) {
 	ok, quota, result := TryTieredSettle(info, billingexpr.TokenParams{})
 	require.True(t, ok)
 	require.NotNil(t, result)
-	assert.Equal(t, 14000, quota)
+	assert.Equal(t, 1750, quota)
 	assert.True(t, isFixedPriceSettlement(info, result))
 	assert.Equal(t, 2, *result.ImageCount)
 	assert.Equal(t, 3, *info.TieredBillingSnapshot.EstimatedImageCount)

@@ -70,8 +70,6 @@ export const PRICING_CURRENCIES = {
 export type PricingCurrency =
   (typeof PRICING_CURRENCIES)[keyof typeof PRICING_CURRENCIES]
 
-export const DEFAULT_PRICING_CURRENCY: PricingCurrency = PRICING_CURRENCIES.CNY
-
 /** View mode options */
 export const VIEW_MODES = {
   CARD: 'card',

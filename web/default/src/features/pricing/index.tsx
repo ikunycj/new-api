@@ -49,7 +49,7 @@ export function Pricing() {
     endpointMap,
     isLoading,
     priceRate,
-    billingUSDToCNYRate,
+    usdExchangeRate,
   } = usePricingData()
 
   const availableGroups = useMemo(
@@ -120,7 +120,7 @@ export function Pricing() {
           models={filteredModels}
           onModelClick={handleModelClick}
           priceRate={priceRate}
-          usdExchangeRate={billingUSDToCNYRate}
+          usdExchangeRate={usdExchangeRate}
           tokenUnit={tokenUnit}
           showRechargePrice={showPricesInCny}
         />
@@ -131,7 +131,7 @@ export function Pricing() {
       <PricingTable
         models={filteredModels}
         priceRate={priceRate}
-        usdExchangeRate={billingUSDToCNYRate}
+        usdExchangeRate={usdExchangeRate}
         tokenUnit={tokenUnit}
         showRechargePrice={showPricesInCny}
         onModelClick={handleModelClick}
@@ -201,7 +201,7 @@ export function Pricing() {
               >) || {}
             }
             priceRate={priceRate ?? 1}
-            usdExchangeRate={billingUSDToCNYRate ?? 1}
+            usdExchangeRate={usdExchangeRate ?? 1}
             tokenUnit={tokenUnit}
             showRechargePrice={showPricesInCny}
           />

@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ const newUserQuotaIPWindowOptionKey = "NewUserQuotaIPWindowMinutes"
 var newUserQuotaIPWindowMinutes int64
 
 type preparedOptionUpdate struct {
+	usdExchangeRate             float64
 	fingerprintAliases          fingerprintModelAliasGroups
 	siteTheme                   system_setting.SiteThemeCustomization
 	newUserQuotaIPWindowMinutes int64
@@ -132,6 +134,7 @@ func pricingGroupOptionValues(configuration *ratio_setting.PricingGroupConfigura
 var retiredOptionKeys = []string{
 	"AutoGroups",
 	"AutomaticEnableChannelEnabled",
+	"BillingUSDToCNYRate",
 	"DefaultUseAutoGroup",
 	"GroupGroupRatio",
 	"RetryTimes",
@@ -236,7 +239,6 @@ func InitOptionMap() {
 	common.OptionMap["EpayKey"] = ""
 	common.OptionMap["Price"] = strconv.FormatFloat(operation_setting.Price, 'f', -1, 64)
 	common.OptionMap["USDExchangeRate"] = strconv.FormatFloat(operation_setting.USDExchangeRate, 'f', -1, 64)
-	common.OptionMap["BillingUSDToCNYRate"] = strconv.FormatFloat(operation_setting.GetBillingUSDToCNYRate(), 'f', -1, 64)
 	common.OptionMap["MinTopUp"] = strconv.Itoa(operation_setting.MinTopUp)
 	common.OptionMap["StripeMinTopUp"] = strconv.Itoa(setting.StripeMinTopUp)
 	common.OptionMap["StripeApiSecret"] = setting.StripeApiSecret
@@ -372,7 +374,8 @@ func loadOptionsFromDatabase() {
 		"PricingGroupRoutingStrategy": "",
 	}
 	for _, option := range options {
-		if isRetiredOptionKey(option.Key) || option.Key == logoImagesOptionKey {
+		if isRetiredOptionKey(option.Key) || option.Key == logoImagesOptionKey ||
+			option.Key == quotaAccountingBasisKey || option.Key == quotaAccountingCutoverRateKey {
 			continue
 		}
 		if IsModelLeaderboardOption(option.Key) {
@@ -617,6 +620,18 @@ func prepareOptionUpdate(key, value string) (preparedOptionUpdate, error) {
 		return prepared, errors.New("请使用模型排序榜单设置接口")
 	}
 	switch key {
+	case quotaAccountingBasisKey, quotaAccountingCutoverRateKey:
+		return prepared, errors.New("额度记账迁移标记为只读")
+	case "QuotaPerUnit":
+		if value != "500000" {
+			return prepared, errors.New("额度尺度固定为 500000 quota/USD")
+		}
+	case "USDExchangeRate":
+		rate, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+		if err != nil || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+			return prepared, errors.New("美元兑人民币汇率必须是大于 0 的有限数值")
+		}
+		prepared.usdExchangeRate = rate
 	case newUserQuotaIPWindowOptionKey:
 		minutes, err := strconv.ParseInt(value, 10, 32)
 		if err != nil || minutes < 0 {
@@ -803,9 +818,7 @@ func applyOptionMap(key, value string, prepared preparedOptionUpdate) (err error
 	case "Price":
 		operation_setting.Price, _ = strconv.ParseFloat(value, 64)
 	case "USDExchangeRate":
-		operation_setting.USDExchangeRate, _ = strconv.ParseFloat(value, 64)
-	case "BillingUSDToCNYRate":
-		operation_setting.BillingUSDToCNYRate, _ = strconv.ParseFloat(value, 64)
+		operation_setting.USDExchangeRate = prepared.usdExchangeRate
 	case "MinTopUp":
 		operation_setting.MinTopUp, _ = strconv.Atoi(value)
 	case "StripeApiSecret":
@@ -962,8 +975,6 @@ func applyOptionMap(key, value string, prepared preparedOptionUpdate) (err error
 	//	common.ChatLink2 = value
 	case "ChannelDisableThreshold":
 		common.ChannelDisableThreshold, _ = strconv.ParseFloat(value, 64)
-	case "QuotaPerUnit":
-		common.QuotaPerUnit, _ = strconv.ParseFloat(value, 64)
 	case "SensitiveWords":
 		setting.SensitiveWordsFromString(value)
 	case "AutomaticDisableKeywords":

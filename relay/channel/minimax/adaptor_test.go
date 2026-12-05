@@ -132,7 +132,7 @@ func TestMiniMaxFixedImageBillsReturnedQuantity(t *testing.T) {
 		RelayMode: relayconstant.RelayModeImagesGenerations, StartTime: time.Unix(1700000000, 0),
 		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 			BillingMode: "tiered_expr", ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-			GroupRatio: 1, QuotaPerUnit: 500000, BillingUSDToCNYRate: 1,
+			GroupRatio: 1, QuotaPerUnit: 500000,
 			EstimatedImageCount: common.GetPointer(3), EstimatedBillingUnit: billingexpr.BillingUnitRequest,
 		},
 	}

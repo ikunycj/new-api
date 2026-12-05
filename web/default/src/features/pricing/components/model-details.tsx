@@ -56,6 +56,7 @@ import {
   formatUptimePct,
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
+import { getDefaultDisplayCurrency } from '@/lib/currency'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
@@ -1346,7 +1347,7 @@ export function ModelDetailsDrawer(props: ModelDetailsDrawerProps) {
 }
 
 export function ModelDetails() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { modelId } = useParams({ from: '/pricing/$modelId/' })
   const search = useSearch({ from: '/pricing/$modelId/' })
   const navigate = useNavigate()
@@ -1358,7 +1359,7 @@ export function ModelDetails() {
     endpointMap,
     isLoading,
     priceRate,
-    billingUSDToCNYRate,
+    usdExchangeRate,
   } = usePricingData()
 
   const tokenUnit: TokenUnit =
@@ -1434,9 +1435,12 @@ export function ModelDetails() {
           groupRatio={groupRatio || {}}
           catalogGroups={catalogGroups || {}}
           priceRate={priceRate ?? 1}
-          usdExchangeRate={billingUSDToCNYRate ?? 1}
+          usdExchangeRate={usdExchangeRate}
           tokenUnit={tokenUnit}
-          showRechargePrice={search.currency !== 'USD'}
+          showRechargePrice={
+            (search.currency ?? getDefaultDisplayCurrency(i18n.language)) ===
+            'CNY'
+          }
           endpointMap={
             (endpointMap as Record<
               string,

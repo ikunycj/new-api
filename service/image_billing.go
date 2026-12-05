@@ -36,7 +36,7 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 		if runErr != nil {
 			return types.NewErrorWithStatusCode(runErr, types.ErrorCodeModelPriceError, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
-		beforeGroup := cost / 1_000_000 * snap.QuotaPerUnit * snap.EffectiveBillingUSDToCNYRate()
+		beforeGroup := cost / 1_000_000 * snap.QuotaPerUnit
 		quota, err = billingexpr.QuotaRoundStrict(beforeGroup * snap.GroupRatio)
 		if err == nil {
 			snap.EstimatedImageCount = trace.ImageCount
@@ -51,7 +51,7 @@ func PrepareImageBillingForRequest(c *gin.Context, info *relaycommon.RelayInfo, 
 			return nil
 		}
 		info.PriceData.AddOtherRatio("n", float64(count))
-		base := info.PriceData.ModelPrice * common.QuotaPerUnit * info.PriceData.EffectiveBillingUSDToCNYRate() * info.PriceData.GroupRatioInfo.GroupRatio
+		base := info.PriceData.ModelPrice * common.QuotaPerUnit * info.PriceData.GroupRatioInfo.GroupRatio
 		quota, err = common.QuotaFromFloatStrict(info.PriceData.ApplyOtherRatiosToFloat(base))
 	}
 	if err != nil {

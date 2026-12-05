@@ -94,6 +94,15 @@ func initModelListColumnNames(t *testing.T) {
 	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
 	require.NoError(t, os.Setenv("SQL_DSN", "local"))
 
+	// This worker opens the schema prepared by its master.
+	db, err := gorm.Open(sqlite.Open(common.SQLitePath), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close()
+	require.NoError(t, db.AutoMigrate(&model.Option{}))
+	require.NoError(t, db.Create(&model.Option{Key: "QuotaAccountingBasis", Value: "USD"}).Error)
+
 	require.NoError(t, model.InitDB())
 	if model.DB != nil {
 		sqlDB, err := model.DB.DB()

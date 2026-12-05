@@ -18,14 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
+import { getDefaultDisplayCurrency } from '@/lib/currency'
 
 import {
   SORT_OPTIONS,
   DEFAULT_TOKEN_UNIT,
-  DEFAULT_PRICING_CURRENCY,
-  PRICING_CURRENCIES,
   VIEW_MODES,
   type PricingCurrency,
   type SortOption,
@@ -60,6 +60,7 @@ function parseSearchValues(value?: string): string[] | undefined {
 }
 
 export function useFilters(models: PricingDisplayModel[]) {
+  const { i18n } = useTranslation()
   const { data: leaderboards } = useModelLeaderboards()
   const search = useSearch({ from: '/pricing/' })
   const [filterState, setFilterState] = useState<FilterState>(() => ({
@@ -100,10 +101,8 @@ export function useFilters(models: PricingDisplayModel[]) {
   )
   const tokenUnit: TokenUnit =
     filterState.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
-  const displayCurrency: PricingCurrency =
-    filterState.currency === PRICING_CURRENCIES.USD
-      ? PRICING_CURRENCIES.USD
-      : DEFAULT_PRICING_CURRENCY
+  const displayCurrency =
+    filterState.currency ?? getDefaultDisplayCurrency(i18n.language)
   const viewMode = normalizeViewMode(filterState.view)
 
   const updateFilters = useCallback((updates: Record<string, unknown>) => {
@@ -153,10 +152,7 @@ export function useFilters(models: PricingDisplayModel[]) {
     [updateFilters]
   )
   const setDisplayCurrency = useCallback(
-    (value: PricingCurrency) =>
-      updateFilters({
-        currency: value === DEFAULT_PRICING_CURRENCY ? undefined : value,
-      }),
+    (value: PricingCurrency) => updateFilters({ currency: value }),
     [updateFilters]
   )
   const setViewMode = useCallback(

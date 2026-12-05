@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
+import { getDefaultDisplayCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -172,9 +173,10 @@ export function DynamicPricingBreakdown({
   hideCacheColumns = false,
   compact = false,
 }: DynamicPricingBreakdownProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const expr = billingExpr || ''
   const currency = useSystemConfigStore((s) => s.config.currency)
+  const defaultCurrency = getDefaultDisplayCurrency(i18n.language)
   const validBillingRate =
     billingUSDToCNYRate != null &&
     billingUSDToCNYRate > 0 &&
@@ -183,13 +185,7 @@ export function DynamicPricingBreakdown({
       : null
 
   const { symbol, rate } = useMemo(() => {
-    if (displayCurrency === 'CNY') {
-      return { symbol: '¥', rate: validBillingRate ?? 1 }
-    }
-    if (displayCurrency === 'USD') {
-      return { symbol: '$', rate: 1 }
-    }
-    if (currency.quotaDisplayType === 'CNY') {
+    if ((displayCurrency ?? defaultCurrency) === 'CNY') {
       const fallbackRate =
         currency.usdExchangeRate > 0 &&
         Number.isFinite(currency.usdExchangeRate)
@@ -197,14 +193,13 @@ export function DynamicPricingBreakdown({
           : 1
       return { symbol: '¥', rate: validBillingRate ?? fallbackRate }
     }
-    if (currency.quotaDisplayType === 'CUSTOM') {
-      return {
-        symbol: currency.customCurrencySymbol || '¤',
-        rate: currency.customCurrencyExchangeRate || 1,
-      }
-    }
     return { symbol: '$', rate: 1 }
-  }, [currency, displayCurrency, validBillingRate])
+  }, [
+    currency.usdExchangeRate,
+    defaultCurrency,
+    displayCurrency,
+    validBillingRate,
+  ])
 
   const { tiers, ruleGroups } = useMemo(() => {
     const split = splitBillingExprAndRequestRules(expr)

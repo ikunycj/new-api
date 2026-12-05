@@ -127,19 +127,19 @@ func queryChannelUsageFromLogsSince(channelIDs []int, now time.Time, startTimest
 		usage := usageByChannel[row.ChannelID]
 		usage.DailyTokens += row.DailyTokens
 		usage.TotalTokens += row.TotalTokens
-		groupRatio, billingRate, incomplete := parseFrozenPricing(row.Other)
+		group, rate, scale, incomplete := parseFrozenPricing(row.Other)
 		if incomplete || row.DailyQuota < 0 || row.TotalQuota < 0 {
 			// Zero customer pricing cannot reveal upstream cost. Missing history
 			// must not silently appear as a free upstream request.
 			usage.DailyCostIncomplete = usage.DailyCostIncomplete || row.DailyCount > 0
 			usage.TotalCostIncomplete = true
 		} else {
-			dailyCNY := float64(row.DailyQuota) / common.QuotaPerUnit / groupRatio
-			totalCNY := float64(row.TotalQuota) / common.QuotaPerUnit / groupRatio
+			dailyUSD, dailyCNY := channelUsageBaseCosts(row.DailyQuota, group, rate, scale)
+			totalUSD, totalCNY := channelUsageBaseCosts(row.TotalQuota, group, rate, scale)
 			usage.DailyBaseCostCNY += dailyCNY
 			usage.TotalBaseCostCNY += totalCNY
-			usage.DailyBaseCostUSD += dailyCNY / billingRate
-			usage.TotalBaseCostUSD += totalCNY / billingRate
+			usage.DailyBaseCostUSD += dailyUSD
+			usage.TotalBaseCostUSD += totalUSD
 		}
 		usageByChannel[row.ChannelID] = usage
 	}

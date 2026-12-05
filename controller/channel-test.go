@@ -1037,8 +1037,6 @@ func settleTestQuota(info *relaycommon.RelayInfo, priceData types.PriceData, usa
 			return quota, result
 		}
 	}
-
-	billingUSDToCNYRate := priceData.EffectiveBillingUSDToCNYRate()
 	groupRatio := priceData.GroupRatioInfo.GroupRatio
 	recordClamp := func(clamp *common.QuotaClamp) {
 		if clamp != nil && info != nil && info.QuotaClamp == nil {
@@ -1048,7 +1046,7 @@ func settleTestQuota(info *relaycommon.RelayInfo, priceData types.PriceData, usa
 
 	if !priceData.UsePrice {
 		tokens := float64(usage.PromptTokens) + float64(usage.CompletionTokens)*priceData.CompletionRatio
-		multiplier := priceData.ModelRatio * billingUSDToCNYRate * groupRatio
+		multiplier := priceData.ModelRatio * groupRatio
 		quota, clamp := common.QuotaRoundChecked(tokens * multiplier)
 		recordClamp(clamp)
 		if multiplier != 0 && quota <= 0 {
@@ -1057,9 +1055,9 @@ func settleTestQuota(info *relaycommon.RelayInfo, priceData types.PriceData, usa
 		return quota, nil
 	}
 
-	quota, clamp := common.QuotaFromFloatChecked(priceData.ModelPrice * common.QuotaPerUnit * billingUSDToCNYRate * groupRatio)
+	quota, clamp := common.QuotaFromFloatChecked(priceData.ModelPrice * common.QuotaPerUnit * groupRatio)
 	recordClamp(clamp)
-	if priceData.ModelPrice != 0 && billingUSDToCNYRate != 0 && groupRatio != 0 && quota <= 0 {
+	if priceData.ModelPrice != 0 && groupRatio != 0 && quota <= 0 {
 		quota = 1
 	}
 	return quota, nil

@@ -16,6 +16,7 @@ type TopUp struct {
 	UserId           int     `json:"user_id" gorm:"index"`
 	Amount           int64   `json:"amount"`
 	Money            float64 `json:"money"`
+	PaymentCurrency  string  `json:"payment_currency,omitempty" gorm:"size:3"`
 	PaidCents        int64   `json:"paid_cents" gorm:"type:bigint"`
 	CreditedQuota    int64   `json:"credited_quota" gorm:"type:bigint"`
 	TradeNo          string  `json:"trade_no" gorm:"unique;type:varchar(255);index"`
@@ -439,6 +440,10 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 			quotaValue = decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 		case PaymentProviderCreem:
 			quotaValue = decimal.NewFromInt(topUp.Amount)
+		case PaymentProviderWaffoPancake:
+			if topUp.PaymentCurrency != "" {
+				quotaValue = decimal.NewFromInt(topUp.CreditedQuota)
+			}
 		}
 		quota, clamp := common.QuotaFromDecimalChecked(quotaValue)
 		if clamp != nil {
@@ -668,7 +673,11 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 		}
 
 		var clamp *common.QuotaClamp
-		quotaToAdd, clamp = common.QuotaFromDecimalChecked(decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)))
+		quotaValue := decimal.NewFromInt(topUp.CreditedQuota)
+		if topUp.PaymentCurrency == "" {
+			quotaValue = decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+		}
+		quotaToAdd, clamp = common.QuotaFromDecimalChecked(quotaValue)
 		if clamp != nil {
 			return clamp
 		}
@@ -686,8 +695,14 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 			return err
 		}
 
-		if err := tx.Model(&User{}).Where("id = ?", topUp.UserId).Update("quota", gorm.Expr("quota + ?", quotaToAdd)).Error; err != nil {
-			return err
+		credit := tx.Model(&User{}).
+			Where("id = ? AND quota <= ?", topUp.UserId, common.MaxQuota-quotaToAdd).
+			Update("quota", gorm.Expr("quota + ?", quotaToAdd))
+		if credit.Error != nil {
+			return credit.Error
+		}
+		if credit.RowsAffected != 1 {
+			return errors.New("用户不存在或充值将超过余额上限")
 		}
 
 		return qualifyAffiliateTopUpWithTx(tx, topUp)
@@ -700,7 +715,7 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 	invalidateAffiliateTopUpUserCaches(topUp)
 
 	if quotaToAdd > 0 {
-		RecordLog(topUp.UserId, LogTypeTopup, fmt.Sprintf("Waffo Pancake充值成功，充值额度: %v，支付金额: %.2f", logger.FormatQuota(quotaToAdd), topUp.Money))
+		RecordLog(topUp.UserId, LogTypeTopup, fmt.Sprintf("Waffo Pancake充值成功，充值额度: %v，支付金额: %.2f %s", logger.FormatQuota(quotaToAdd), topUp.Money, topUp.PaymentCurrency))
 	}
 
 	return nil
