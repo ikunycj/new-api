@@ -243,25 +243,24 @@ func TestTaskBillingContextPriceDataFiltersMultiplier(t *testing.T) {
 func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 	truncate(t)
 
-	savedRate := operation_setting.BillingUSDToCNYRate
+	savedRate := operation_setting.USDExchangeRate
 	savedModelRatios := ratio_setting.ModelRatio2JSONString()
 	savedGroupRatios := ratio_setting.GroupRatio2JSONString()
 	t.Cleanup(func() {
-		operation_setting.BillingUSDToCNYRate = savedRate
+		operation_setting.USDExchangeRate = savedRate
 		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedModelRatios))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(savedGroupRatios))
 	})
 
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"test-model":99}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"billing-sale":0.9}`))
-	operation_setting.BillingUSDToCNYRate = 99
+	operation_setting.USDExchangeRate = 99
 
 	privateData := model.TaskPrivateData{
 		BillingContext: &model.TaskBillingContext{
-			ModelRatio:          2,
-			GroupRatio:          0.05,
-			BillingUSDToCNYRate: 7.3,
-			OriginModelName:     "test-model",
+			ModelRatio:      2,
+			GroupRatio:      0.05,
+			OriginModelName: "test-model",
 		},
 	}
 	stored, err := privateData.Value()
@@ -271,10 +270,9 @@ func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 	var restored model.TaskPrivateData
 	require.NoError(t, restored.Scan(storedBytes))
 	require.NotNil(t, restored.BillingContext)
-	require.Equal(t, 7.3, restored.BillingContext.BillingUSDToCNYRate)
 
 	const userID, channelID = 41, 41
-	const initialQuota, preConsumedQuota = 10000, 100
+	const initialQuota, preConsumedQuota = 10000, 50
 	seedUser(t, userID, initialQuota)
 	seedChannel(t, channelID)
 	task := makeTask(userID, channelID, preConsumedQuota, 0, BillingSourceWallet, 0)
@@ -284,31 +282,31 @@ func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 
 	RecalculateTaskQuotaByTokens(context.Background(), task, 1000)
 
-	const wantActualQuota = 730 // 1000 * 2 * 7.3 * 0.05
+	const wantActualQuota = 100 // 1000 * 2 * 0.05
 	assert.Equal(t, wantActualQuota, task.Quota)
 	assert.Equal(t, initialQuota-(wantActualQuota-preConsumedQuota), getUserQuota(t, userID))
 	log := getLastLog(t)
 	require.NotNil(t, log)
 	var other map[string]interface{}
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
-	assert.Equal(t, 7.3, other["billing_usd_to_cny_rate"])
+	assert.Equal(t, "USD", other["quota_currency"])
 }
 
 func TestRecalculateLegacyTaskQuotaUsesBaseGroupRatio(t *testing.T) {
 	truncate(t)
 
-	savedRate := operation_setting.BillingUSDToCNYRate
+	savedRate := operation_setting.USDExchangeRate
 	savedModelRatios := ratio_setting.ModelRatio2JSONString()
 	savedGroupRatios := ratio_setting.GroupRatio2JSONString()
 	t.Cleanup(func() {
-		operation_setting.BillingUSDToCNYRate = savedRate
+		operation_setting.USDExchangeRate = savedRate
 		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedModelRatios))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(savedGroupRatios))
 	})
 
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"legacy-task-model":2}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"legacy-task-group":0.9}`))
-	operation_setting.BillingUSDToCNYRate = 99
+	operation_setting.USDExchangeRate = 99
 
 	const userID, channelID = 42, 42
 	const initialQuota, preConsumedQuota = 10000, 100
@@ -322,7 +320,7 @@ func TestRecalculateLegacyTaskQuotaUsesBaseGroupRatio(t *testing.T) {
 
 	RecalculateTaskQuotaByTokens(context.Background(), task, 1000)
 
-	const wantActualQuota = 1800 // 1000 * 2 * base group ratio 0.9; old tasks use billing rate 1.
+	const wantActualQuota = 1800 // 1000 * 2 * base group ratio 0.9.
 	assert.Equal(t, wantActualQuota, task.Quota)
 	assert.Equal(t, initialQuota-(wantActualQuota-preConsumedQuota), getUserQuota(t, userID))
 }

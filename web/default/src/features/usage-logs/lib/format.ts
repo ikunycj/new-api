@@ -26,11 +26,24 @@ import {
   getDynamicPriceEntries,
   type DynamicPriceEntry,
 } from '@/features/pricing/lib/dynamic-price'
+import { formatLogQuota } from '@/lib/format'
 
 import type { UsageLog } from '../data/schema'
 import type { LogOtherData } from '../types'
 
 export { normalizeTierLabel }
+
+export function formatUsageLogQuota(
+  quota: number,
+  other: LogOtherData | null
+): string {
+  const recordedRate = other?.billing_usd_to_cny_rate
+  const legacyRate =
+    recordedRate != null && Number.isFinite(recordedRate) && recordedRate > 0
+      ? recordedRate
+      : other?.legacy_quota_cutover_rate
+  return formatLogQuota(quota, legacyRate)
+}
 
 const PARAM_OVERRIDE_ACTION_MAP: Record<string, string> = {
   set: 'Set',

@@ -3,7 +3,6 @@ package billingexpr
 import (
 	"crypto/sha256"
 	"fmt"
-	"math"
 
 	"github.com/QuantumNous/new-api/common"
 )
@@ -67,15 +66,7 @@ type BillingSnapshot struct {
 	EstimatedBillingUnit      BillingUnit `json:"estimated_billing_unit,omitempty"`
 	EstimatedFixedPrice       *float64    `json:"estimated_fixed_price,omitempty"`
 	QuotaPerUnit              float64     `json:"quota_per_unit"`
-	BillingUSDToCNYRate       float64     `json:"billing_usd_to_cny_rate"`
 	ExprVersion               int         `json:"expr_version"`
-}
-
-func (s *BillingSnapshot) EffectiveBillingUSDToCNYRate() float64 {
-	if s == nil || s.BillingUSDToCNYRate <= 0 || math.IsNaN(s.BillingUSDToCNYRate) || math.IsInf(s.BillingUSDToCNYRate, 0) {
-		return 1
-	}
-	return s.BillingUSDToCNYRate
 }
 
 // TieredResult holds everything needed after running tiered settlement.

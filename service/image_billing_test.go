@@ -72,7 +72,7 @@ func TestImageBillingReservesOverridesAndSettlesActualCountPostgres(t *testing.T
 				UserSetting: dto.UserSetting{BillingPreference: "wallet_only"},
 				TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 					BillingMode: "tiered_expr", ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-					GroupRatio: 1, QuotaPerUnit: 500000, BillingUSDToCNYRate: 1,
+					GroupRatio: 1, QuotaPerUnit: 500000,
 					EstimatedImageCount: common.GetPointer(1), EstimatedQuotaAfterGroup: 1750,
 					EstimatedBillingUnit: billingexpr.BillingUnitRequest, EstimatedFixedPrice: common.GetPointer(0.0035),
 				},

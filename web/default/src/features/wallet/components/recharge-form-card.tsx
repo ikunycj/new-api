@@ -35,16 +35,14 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { formatNumber } from '@/lib/format'
+import {
+  formatCurrencyFromUSD,
+  formatQuotaWithCurrency,
+  getCurrencyDisplay,
+} from '@/lib/currency'
 import { cn } from '@/lib/utils'
 
-import {
-  formatCurrency,
-  getDiscountLabel,
-  getPaymentIcon,
-  getMinTopupAmount,
-  calculatePresetPricing,
-} from '../lib'
+import { formatCurrency, getPaymentIcon, getMinTopupAmount } from '../lib'
 import type {
   PaymentMethod,
   PresetAmount,
@@ -76,8 +74,6 @@ interface RechargeFormCardProps {
   redeeming: boolean
   topupLink?: string
   loading?: boolean
-  priceRatio?: number
-  usdExchangeRate?: number
   onOpenBilling?: () => void
   creemProducts?: CreemProduct[]
   enableCreemTopup?: boolean
@@ -107,8 +103,6 @@ export function RechargeFormCard({
   redeeming,
   topupLink,
   loading,
-  priceRatio = 1,
-  usdExchangeRate = 1,
   onOpenBilling,
   creemProducts,
   enableCreemTopup,
@@ -120,6 +114,7 @@ export function RechargeFormCard({
   enableWaffoPancakeTopup,
 }: RechargeFormCardProps) {
   const { t } = useTranslation()
+  const showQuota = getCurrencyDisplay().config.quotaDisplayType === 'TOKENS'
   const [localAmount, setLocalAmount] = useState(topupAmount.toString())
 
   useEffect(() => {
@@ -232,57 +227,28 @@ export function RechargeFormCard({
                     {t('Amount')}
                   </Label>
                   <div className={presetGridClassName}>
-                    {presetAmounts.map((preset) => {
-                      const discount =
-                        preset.discount ||
-                        topupInfo?.discount?.[preset.value] ||
-                        1.0
-                      const {
-                        displayValue,
-                        actualPrice,
-                        savedAmount,
-                        hasDiscount,
-                      } = calculatePresetPricing(
-                        preset.value,
-                        priceRatio,
-                        discount,
-                        usdExchangeRate
-                      )
-                      return (
-                        <Button
-                          key={preset.value}
-                          variant='outline'
-                          className={cn(
-                            'flex h-auto min-h-12 min-w-0 flex-col items-start gap-0.5 px-2 py-1.5 text-left whitespace-normal',
-                            selectedPreset === preset.value
-                              ? 'border-foreground bg-foreground/5 dark:border-foreground dark:bg-foreground/10'
-                              : 'border-muted'
-                          )}
-                          onClick={() => onSelectPreset(preset)}
-                          disabled={!!paymentLoading}
-                        >
-                          <div className='flex w-full flex-wrap items-baseline justify-between gap-x-1'>
-                            <div className='text-sm leading-4 font-semibold wrap-anywhere'>
-                              {formatNumber(displayValue)}
-                            </div>
-                            {hasDiscount && (
-                              <div className='text-xs leading-4 font-medium text-green-600'>
-                                {getDiscountLabel(discount)}
-                              </div>
-                            )}
+                    {presetAmounts.map((preset) => (
+                      <Button
+                        key={preset.value}
+                        variant='outline'
+                        className={cn(
+                          'flex h-auto min-h-12 min-w-0 flex-col items-start gap-0.5 px-2 py-1.5 text-left whitespace-normal',
+                          selectedPreset === preset.value
+                            ? 'border-foreground bg-foreground/5 dark:border-foreground dark:bg-foreground/10'
+                            : 'border-muted'
+                        )}
+                        onClick={() => onSelectPreset(preset)}
+                        disabled={!!paymentLoading}
+                      >
+                        <div className='flex w-full flex-wrap items-baseline justify-between gap-x-1'>
+                          <div className='text-sm leading-4 font-semibold wrap-anywhere'>
+                            {showQuota
+                              ? formatQuotaWithCurrency(preset.value)
+                              : formatCurrencyFromUSD(preset.value)}
                           </div>
-                          <div className='text-muted-foreground w-full text-xs leading-4 wrap-anywhere'>
-                            Pay {formatCurrency(actualPrice)}
-                            {hasDiscount && savedAmount > 0 && (
-                              <span className='text-green-600'>
-                                {' '}
-                                • Save {formatCurrency(savedAmount)}
-                              </span>
-                            )}
-                          </div>
-                        </Button>
-                      )
-                    })}
+                        </div>
+                      </Button>
+                    ))}
                   </div>
                 </div>
               )}

@@ -19,7 +19,6 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -424,13 +423,10 @@ func TestFingerprintManualAndScheduledResults(t *testing.T) {
 	setupFingerprintTestDetector(t)
 	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
 	previousExport := common.DataExportEnabled
-	previousBillingRate := operation_setting.BillingUSDToCNYRate
 	previousGroupRatios := ratio_setting.GroupRatio2JSONString()
 	common.DataExportEnabled, common.LogConsumeEnabled = false, true
-	operation_setting.BillingUSDToCNYRate = 1
 	t.Cleanup(func() {
 		common.DataExportEnabled = previousExport
-		operation_setting.BillingUSDToCNYRate = previousBillingRate
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroupRatios))
 	})
 	groupRatios := ratio_setting.GetGroupRatioCopy()

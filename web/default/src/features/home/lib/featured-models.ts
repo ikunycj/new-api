@@ -27,7 +27,6 @@ export interface FeaturedModel {
   sourceUrl: string
 }
 
-export const FEATURED_USD_TO_CNY_RATE = 7
 
 // Provider-published USD rates, separate from the gateway's model ratios.
 export const FEATURED_MODELS: FeaturedModel[] = [

@@ -335,8 +335,18 @@ export interface WaffoPaymentRequest {
 
 export type WaffoPancakeCurrency = 'CNY' | 'USD'
 
+export type WaffoPancakeAmountRequest = AmountRequest & {
+  currency: WaffoPancakeCurrency
+}
+
+export type WaffoPancakePaymentRequest = WaffoPancakeAmountRequest & {
+  quoted_amount: string
+  quoted_quota: number
+}
+
 export type WaffoPancakeAmountResponse = AmountResponse & {
   currency?: WaffoPancakeCurrency
+  quota?: number
 }
 
 /**
@@ -388,6 +398,8 @@ export interface TopupRecord {
   amount: number
   /** Payment amount (actual money paid) */
   money: number
+  payment_currency?: WaffoPancakeCurrency
+  credited_quota?: number
   /** Trade/order number */
   trade_no: string
   /** Payment method type */

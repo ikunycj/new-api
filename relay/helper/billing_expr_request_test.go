@@ -50,7 +50,7 @@ func TestImageBillingQuantityPreservesRequestPricingConditions(t *testing.T) {
 		}
 		const expression = `tier("image", fixed(0.0035)) * image_count * (has(param("prompt"), "premium") ? 2 : 1)`
 		result, err := billingexpr.ComputeTieredQuotaWithRequest(&billingexpr.BillingSnapshot{
-			ExprString: expression, ExprHash: billingexpr.ExprHashString(expression), GroupRatio: 1, QuotaPerUnit: 500000, BillingUSDToCNYRate: 1,
+			ExprString: expression, ExprHash: billingexpr.ExprHashString(expression), GroupRatio: 1, QuotaPerUnit: 500000,
 		}, billingexpr.TokenParams{}, input)
 		require.NoError(t, err)
 		require.Equal(t, 10500, result.ActualQuotaAfterGroup)

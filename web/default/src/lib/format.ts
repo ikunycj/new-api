@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import dayjs from '@/lib/dayjs'
 
 import {
+  formatBillingCurrencyFromUSD,
   formatCurrencyFromUSD,
   formatQuotaWithCurrency,
   getCurrencyDisplay,
@@ -232,12 +233,30 @@ export function formatTimeStr(date: Date): string {
  * Format quota for usage logs with higher precision
  * Uses 6 decimal places to show very small costs accurately
  */
-export function formatLogQuota(quota: number): string {
-  return formatQuotaWithCurrency(quota, {
+export function formatLogQuota(
+  quota: number,
+  recordedCnyRate?: number
+): string {
+  const options = {
     digitsLarge: 4,
     digitsSmall: 6,
     abbreviate: false,
-  })
+  }
+  if (
+    recordedCnyRate != null &&
+    Number.isFinite(recordedCnyRate) &&
+    recordedCnyRate > 0
+  ) {
+    const { config } = getCurrencyDisplay()
+    return formatBillingCurrencyFromUSD(
+      quota / config.quotaPerUnit / recordedCnyRate,
+      {
+        ...options,
+        billingUSDToCNYRate: recordedCnyRate,
+      }
+    )
+  }
+  return formatQuotaWithCurrency(quota, options)
 }
 
 /**

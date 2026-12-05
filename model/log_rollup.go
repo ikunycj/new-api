@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"gorm.io/gorm"
 )
 
@@ -101,32 +102,48 @@ func getLogRollupState(ctx context.Context) (LogRollupState, error) {
 	return state, err
 }
 
-func parseFrozenPricing(raw string) (float64, float64, bool) {
-	groupRatio := 1.0
-	billingRate := 1.0
+func parseFrozenPricing(raw string) (groupRatio, rate, cnyScale float64, incomplete bool) {
 	var values map[string]json.RawMessage
 	if strings.TrimSpace(raw) == "" || common.Unmarshal([]byte(raw), &values) != nil {
-		return 0, 0, true
+		return 0, 0, 0, true
 	}
-	groupText := rawJSONText(values["group_ratio"])
-	if groupText == "" {
-		return 0, 0, true
+	groupRatio, err := strconv.ParseFloat(rawJSONText(values["group_ratio"]), 64)
+	if err != nil || groupRatio <= 0 || math.IsNaN(groupRatio) || math.IsInf(groupRatio, 0) {
+		return 0, 0, 0, true
 	}
-	if value := groupText; value != "" {
-		parsed, err := strconv.ParseFloat(value, 64)
-		if err != nil || parsed <= 0 || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
-			return 0, 0, true
+	cnyScale, rate = 1, 1
+	cutover := rawJSONText(values["legacy_quota_cutover_rate"])
+	if cutover == "" && rawJSONText(values["quota_currency"]) == "USD" {
+		rate = operation_setting.USDExchangeRate
+		if snapshot := rawJSONText(values["usd_exchange_rate"]); snapshot != "" {
+			rate, err = strconv.ParseFloat(snapshot, 64)
 		}
-		groupRatio = parsed
+		if err != nil || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+			return 0, 0, 0, true
+		}
+		return groupRatio, rate, rate, false
+	}
+	if cutover != "" {
+		cnyScale, err = strconv.ParseFloat(cutover, 64)
+		if err != nil || cnyScale <= 0 || math.IsNaN(cnyScale) || math.IsInf(cnyScale, 0) {
+			return 0, 0, 0, true
+		}
+		rate = cnyScale
 	}
 	if value := rawJSONText(values["billing_usd_to_cny_rate"]); value != "" {
-		parsed, err := strconv.ParseFloat(value, 64)
-		if err != nil || parsed <= 0 || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
-			return 0, 0, true
+		billingRate, parseErr := strconv.ParseFloat(value, 64)
+		if parseErr == nil && billingRate > 0 && !math.IsNaN(billingRate) && !math.IsInf(billingRate, 0) {
+			rate = billingRate
+		} else if cutover == "" {
+			return 0, 0, 0, true
 		}
-		billingRate = parsed
 	}
-	return groupRatio, billingRate, common.QuotaPerUnit <= 0 || math.IsNaN(common.QuotaPerUnit) || math.IsInf(common.QuotaPerUnit, 0)
+	return groupRatio, rate, cnyScale, false
+}
+
+func channelUsageBaseCosts(quota int64, groupRatio, rate, cnyScale float64) (usd, cny float64) {
+	cny = float64(quota) / common.QuotaPerUnit / groupRatio * cnyScale
+	return cny / rate, cny
 }
 
 func rawJSONText(raw json.RawMessage) string {
@@ -157,13 +174,13 @@ func addRollupLog(rows map[int]*rollupAccumulator, log *Log, now int64) {
 	row.PromptTokens += int64(log.PromptTokens)
 	row.CompletionTokens += int64(log.CompletionTokens)
 	row.Quota += int64(log.Quota)
-	groupRatio, billingRate, incomplete := parseFrozenPricing(log.Other)
+	group, rate, scale, incomplete := parseFrozenPricing(log.Other)
 	if incomplete || log.Quota < 0 {
 		row.CostIncomplete = true
 	} else {
-		cny := float64(log.Quota) / common.QuotaPerUnit / groupRatio
+		usd, cny := channelUsageBaseCosts(int64(log.Quota), group, rate, scale)
 		row.BaseCostCNY += cny
-		row.BaseCostUSD += cny / billingRate
+		row.BaseCostUSD += usd
 	}
 	row.UpdatedAt = now
 }
@@ -217,13 +234,13 @@ func rebuildLogRollupDay(ctx context.Context, dayStart int64) (int, error) {
 			row.PromptTokens += aggregate.PromptTokens
 			row.CompletionTokens += aggregate.CompletionTokens
 			row.Quota += aggregate.Quota
-			groupRatio, billingRate, incomplete := parseFrozenPricing(aggregate.Other)
+			group, rate, scale, incomplete := parseFrozenPricing(aggregate.Other)
 			if incomplete || aggregate.Quota < 0 {
 				row.CostIncomplete = true
 			} else {
-				cny := float64(aggregate.Quota) / common.QuotaPerUnit / groupRatio
+				usd, cny := channelUsageBaseCosts(aggregate.Quota, group, rate, scale)
 				row.BaseCostCNY += cny
-				row.BaseCostUSD += cny / billingRate
+				row.BaseCostUSD += usd
 			}
 			row.UpdatedAt = now
 		}

@@ -273,7 +273,7 @@ func TestFixedImageStreamQuantitySettlesOnlyTrustedCompletion(t *testing.T) {
 		info.ImageRequestCount = 3
 		info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{
 			BillingMode: "tiered_expr", ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
-			GroupRatio: 1, QuotaPerUnit: 500000, BillingUSDToCNYRate: 1,
+			GroupRatio: 1, QuotaPerUnit: 500000,
 			EstimatedImageCount: common.GetPointer(3), EstimatedBillingUnit: billingexpr.BillingUnitRequest,
 		}
 		_, apiErr := OpenaiImageStreamHandler(c, info, resp)

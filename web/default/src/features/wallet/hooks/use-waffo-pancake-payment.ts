@@ -21,6 +21,7 @@ import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 
 import { requestWaffoPancakePayment, isApiSuccess } from '../api'
+import type { WaffoPancakeCurrency } from '../types'
 
 function getCheckoutUrl(data: unknown): string | null {
   if (!data || typeof data !== 'object') {
@@ -52,6 +53,16 @@ function isSafeHttpCheckoutUrl(value: string): boolean {
 }
 
 function getErrorMessage(message: string | undefined, data: unknown): string {
+  if (data === 'quote_changed') {
+    return i18next.t(
+      'The payment quote changed. Review the updated amount and try again.'
+    )
+  }
+  if (data === 'wallet_quota_limit') {
+    return i18next.t(
+      'This top-up would exceed your wallet balance limit. Choose a smaller amount.'
+    )
+  }
   if (typeof data === 'string' && data.trim()) {
     return data
   }
@@ -69,12 +80,19 @@ export function useWaffoPancakePayment() {
   const [processing, setProcessing] = useState(false)
 
   const processWaffoPancakePayment = useCallback(
-    async (topupAmount: number) => {
+    async (
+      topupAmount: number,
+      currency: WaffoPancakeCurrency,
+      quote: { amount: string; quota: number }
+    ) => {
       setProcessing(true)
 
       try {
         const response = await requestWaffoPancakePayment({
           amount: Math.floor(topupAmount),
+          currency,
+          quoted_amount: quote.amount,
+          quoted_quota: quote.quota,
         })
 
         if (isApiSuccess(response)) {
@@ -92,7 +110,7 @@ export function useWaffoPancakePayment() {
         }
 
         toast.error(getErrorMessage(response.message, response.data))
-        return false
+        return response.data === 'quote_changed' ? 'quote_changed' : false
       } catch {
         toast.error(i18next.t('Payment request failed'))
         return false

@@ -71,7 +71,7 @@ func TestCalculateTextQuotaSummaryUnifiedForClaudeSemantic(t *testing.T) {
 	require.Equal(t, 1488, chatSummary.Quota)
 }
 
-func TestCalculateTextQuotaSummaryBillingRateSettlement(t *testing.T) {
+func TestCalculateTextQuotaSummaryUSDSettlement(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 
@@ -84,24 +84,22 @@ func TestCalculateTextQuotaSummaryBillingRateSettlement(t *testing.T) {
 		{
 			name: "ratio pricing matches pre-consume formula",
 			priceData: types.PriceData{
-				ModelRatio:          2,
-				CompletionRatio:     1,
-				BillingUSDToCNYRate: 7.3,
-				GroupRatioInfo:      types.GroupRatioInfo{GroupRatio: 0.05},
+				ModelRatio:      2,
+				CompletionRatio: 1,
+				GroupRatioInfo:  types.GroupRatioInfo{GroupRatio: 0.05},
 			},
 			usage:     &dto.Usage{PromptTokens: 1000, TotalTokens: 1000},
-			wantQuota: 730,
+			wantQuota: 100,
 		},
 		{
-			name: "one dollar fixed price becomes 0.365 yuan",
+			name: "one dollar fixed price at five percent",
 			priceData: types.PriceData{
-				UsePrice:            true,
-				ModelPrice:          1,
-				BillingUSDToCNYRate: 7.3,
-				GroupRatioInfo:      types.GroupRatioInfo{GroupRatio: 0.05},
+				UsePrice:       true,
+				ModelPrice:     1,
+				GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.05},
 			},
 			usage:     &dto.Usage{PromptTokens: 1, TotalTokens: 1},
-			wantQuota: 182500,
+			wantQuota: 25000,
 		},
 	}
 
@@ -115,7 +113,6 @@ func TestCalculateTextQuotaSummaryBillingRateSettlement(t *testing.T) {
 
 			summary := calculateTextQuotaSummary(ctx, relayInfo, tt.usage)
 
-			require.Equal(t, 7.3, summary.BillingUSDToCNYRate)
 			require.Equal(t, tt.wantQuota, summary.Quota)
 		})
 	}
@@ -609,7 +606,7 @@ func TestCalculateTextQuotaSummaryPricesTwelveHourCacheWrites(t *testing.T) {
 		OriginModelName: "gpt-5.6-terra",
 		PriceData: types.PriceData{
 			ModelRatio: 1, CompletionRatio: 6, CacheRatio: 0.1, CacheCreationRatio: 1.25,
-			BillingUSDToCNYRate: 1, GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1},
+			GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}

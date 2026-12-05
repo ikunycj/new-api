@@ -41,6 +41,15 @@ func TestUserLogProjectionHidesHistoricalFailureAndRefund(t *testing.T) {
 	}
 }
 
+func TestUserLogProjectionKeepsLegacyQuotaCutoverRate(t *testing.T) {
+	logs := []*Log{{
+		Type: LogTypeConsume, Quota: 4_857_143,
+		Other: `{"quota_currency":"USD","legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7,"legacy_raw_other":"private metadata"}`,
+	}}
+	formatUserLogs(logs, 0)
+	assert.JSONEq(t, `{"quota_currency":"USD","legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7}`, logs[0].Other)
+}
+
 func TestUserLogProjectionHonorsChannelErrorWhitelist(t *testing.T) {
 	const rawMessage = "status_code=429, All available accounts are currently rate-limited. Please retry later."
 	const errorMetadata = `{"status_code":429,"error_code":"unknown_error","error_type":"openai_error","request_path":"/v1/responses","admin_info":{"use_channel":["73"]}}`

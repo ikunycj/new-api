@@ -62,9 +62,6 @@ const createPricingSchema = (t: (key: string) => string) =>
       USDExchangeRate: z.coerce
         .number()
         .min(0.0001, t('Exchange rate must be greater than 0')),
-      BillingUSDToCNYRate: z.coerce
-        .number()
-        .min(0.0001, t('Exchange rate must be greater than 0')),
       DisplayInCurrencyEnabled: z.boolean(),
       DisplayTokenStatEnabled: z.boolean(),
       general_setting: z.object({
@@ -230,55 +227,26 @@ export function PricingSection({ defaultValues }: PricingSectionProps) {
                   </FormItem>
                 )}
               />
-
-              <FormField
-                control={form.control}
-                name='BillingUSDToCNYRate'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Billing Exchange Rate')}</FormLabel>
-                    <FormControl>
-                      <Input
-                        type='number'
-                        step='0.01'
-                        {...safeNumberFieldProps(field)}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(
-                        'Converts USD-denominated model costs to CNY before applying the group ratio. It does not change wallet balances or top-up prices.'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
             </div>
 
-            {displayType === 'CNY' && (
-              <FormField
-                control={form.control}
-                name='USDExchangeRate'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Wallet Display Rate')}</FormLabel>
-                    <FormControl>
-                      <Input
-                        type='number'
-                        step='0.01'
-                        {...safeNumberFieldProps(field)}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(
-                        'Multiplies account credits only when displaying wallet balances and usage totals. Set it to 1 when one account credit equals one CNY. It does not affect model billing or top-up charges.'
-                      )}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            )}
+            <FormField
+              control={form.control}
+              name='USDExchangeRate'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('USD Exchange Rate')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type='number'
+                      step='0.01'
+                      {...safeNumberFieldProps(field)}
+                    />
+                  </FormControl>
+                  <FormDescription>1 USD = {field.value} CNY</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             {displayType === 'CUSTOM' && (
               <div className='grid gap-4 sm:grid-cols-2'>

@@ -92,17 +92,19 @@ type ChannelReconciliationResult struct {
 }
 
 type channelReconciliationLogOther struct {
-	CacheTokens           float64  `json:"cache_tokens"`
-	CacheWriteTokens      float64  `json:"cache_write_tokens"`
-	CacheCreationTokens   float64  `json:"cache_creation_tokens"`
-	CacheCreationTokens5m float64  `json:"cache_creation_tokens_5m"`
-	CacheCreationTokens1h float64  `json:"cache_creation_tokens_1h"`
-	BillingUSDToCNYRate   float64  `json:"billing_usd_to_cny_rate"`
-	GroupRatio            float64  `json:"group_ratio"`
-	UserGroupRatio        float64  `json:"user_group_ratio"`
-	RequestPath           string   `json:"request_path"`
-	RequestConversion     []string `json:"request_conversion"`
-	UpstreamRequestPath   string   `json:"upstream_request_path"`
+	CacheTokens            float64  `json:"cache_tokens"`
+	CacheWriteTokens       float64  `json:"cache_write_tokens"`
+	CacheCreationTokens    float64  `json:"cache_creation_tokens"`
+	CacheCreationTokens5m  float64  `json:"cache_creation_tokens_5m"`
+	CacheCreationTokens1h  float64  `json:"cache_creation_tokens_1h"`
+	BillingUSDToCNYRate    float64  `json:"billing_usd_to_cny_rate"`
+	LegacyCNYQuota         *int     `json:"legacy_cny_quota"`
+	LegacyQuotaCutoverRate float64  `json:"legacy_quota_cutover_rate"`
+	GroupRatio             float64  `json:"group_ratio"`
+	UserGroupRatio         float64  `json:"user_group_ratio"`
+	RequestPath            string   `json:"request_path"`
+	RequestConversion      []string `json:"request_conversion"`
+	UpstreamRequestPath    string   `json:"upstream_request_path"`
 }
 
 func ValidateChannelReconciliationRange(startAt, endAt int64) error {
@@ -262,12 +264,19 @@ func aggregateChannelReconciliationLog(log *Log, summary *ChannelReconciliationS
 		}
 	}
 	rate := other.BillingUSDToCNYRate
+	if (rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0)) && other.LegacyCNYQuota != nil {
+		rate = other.LegacyQuotaCutoverRate
+	}
 	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 		rate = 1
 	}
 	userCharge := 0.0
 	if common.QuotaPerUnit > 0 {
-		userCharge = float64(log.Quota) / common.QuotaPerUnit / rate
+		quota := log.Quota
+		if other.LegacyCNYQuota != nil {
+			quota = *other.LegacyCNYQuota
+		}
+		userCharge = float64(quota) / common.QuotaPerUnit / rate
 	}
 	groupRatio := other.UserGroupRatio
 	if groupRatio <= 0 || groupRatio == -1 || math.IsNaN(groupRatio) || math.IsInf(groupRatio, 0) {

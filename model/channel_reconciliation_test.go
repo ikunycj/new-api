@@ -60,6 +60,24 @@ func TestAggregateChannelReconciliationLogUsesBillingSnapshot(t *testing.T) {
 	assert.Equal(t, int64(1), upstream["/chat/completions"].Requests)
 }
 
+func TestAggregateChannelReconciliationLogUsesCutoverRateWhenOriginalRateIsMissing(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		other string
+		want  float64
+	}{
+		{"cutover rate", `{"legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7,"quota_currency":"USD"}`, 68.0 / 7},
+		{"original rate", `{"legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7,"billing_usd_to_cny_rate":8,"quota_currency":"USD"}`, 68.0 / 8},
+		{"native USD", `{"quota_currency":"USD","usd_exchange_rate":7}`, 4_857_143 / common.QuotaPerUnit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var summary ChannelReconciliationSummary
+			aggregateChannelReconciliationLog(&Log{Quota: 4_857_143, Other: tc.other}, &summary)
+			assert.InDelta(t, tc.want, summary.UserChargeUSD, 1e-9)
+		})
+	}
+}
+
 func TestProratedCostUsesRangeIntersection(t *testing.T) {
 	entry := ChannelCostEntry{StartAt: 100, EndAt: 200, AmountUSD: 10}
 	assert.InDelta(t, 5, proratedCost(entry, 150, 250), 0.0001)

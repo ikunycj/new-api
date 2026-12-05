@@ -86,7 +86,7 @@ func TestModelPriceHelperFixedImageReservesValidatedQuantity(t *testing.T) {
 			OriginModelName: "image-01", UserGroup: "default", UsingGroup: "default",
 			Request: &dto.ImageRequest{Model: "image-01", N: &count, Prompt: "test"},
 		}
-		price, err := ModelPriceHelperWithBillingRate(ctx, info, 1000, &types.TokenCountMeta{MaxTokens: 8192}, 1)
+		price, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{MaxTokens: 8192})
 		if count == 0 || count > dto.MaxImageN {
 			require.Error(t, err)
 			continue
@@ -307,21 +307,21 @@ func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T)
 	require.Nil(t, info.Billing)
 }
 
-func TestModelPriceHelperBillingRatePreConsume(t *testing.T) {
+func TestModelPriceHelperUSDPreConsume(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRate := operation_setting.BillingUSDToCNYRate
+	savedRate := operation_setting.USDExchangeRate
 	savedModelPrices := ratio_setting.ModelPrice2JSONString()
 	savedModelRatios := ratio_setting.ModelRatio2JSONString()
 	savedGroupRatios := ratio_setting.GroupRatio2JSONString()
 	t.Cleanup(func() {
-		operation_setting.BillingUSDToCNYRate = savedRate
+		operation_setting.USDExchangeRate = savedRate
 		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedModelPrices))
 		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedModelRatios))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(savedGroupRatios))
 	})
 
-	operation_setting.BillingUSDToCNYRate = 7.3
+	operation_setting.USDExchangeRate = 7.3
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"billing-fixed-price":1}`))
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"billing-ratio-price":2}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"billing-sale":0.05}`))
@@ -338,14 +338,14 @@ func TestModelPriceHelperBillingRatePreConsume(t *testing.T) {
 			model:        "billing-ratio-price",
 			promptTokens: 1000,
 			wantUsePrice: false,
-			wantQuota:    730,
+			wantQuota:    100,
 		},
 		{
 			name:         "one dollar fixed price at five percent",
 			model:        "billing-fixed-price",
 			promptTokens: 1,
 			wantUsePrice: true,
-			wantQuota:    182500,
+			wantQuota:    25000,
 		},
 	}
 
@@ -362,40 +362,38 @@ func TestModelPriceHelperBillingRatePreConsume(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Equal(t, tt.wantUsePrice, priceData.UsePrice)
-			require.Equal(t, 7.3, priceData.BillingUSDToCNYRate)
 			require.Equal(t, tt.wantQuota, priceData.QuotaToPreConsume)
 			require.Equal(t, tt.wantQuota, info.PriceData.QuotaToPreConsume)
 		})
 	}
 
-	operation_setting.BillingUSDToCNYRate = 99
+	operation_setting.USDExchangeRate = 99
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "billing-fixed-price",
 		UserGroup:       "billing-sale",
 		UsingGroup:      "billing-sale",
 	}
-	priceData, err := ModelPriceHelperWithBillingRate(ctx, info, 1, &types.TokenCountMeta{}, 7.3)
+	priceData, err := ModelPriceHelper(ctx, info, 1, &types.TokenCountMeta{})
 	require.NoError(t, err)
-	require.Equal(t, 7.3, priceData.BillingUSDToCNYRate)
-	require.Equal(t, 182500, priceData.QuotaToPreConsume)
+	require.Equal(t, 25000, priceData.QuotaToPreConsume)
 }
 
-func TestModelPriceHelperPerCallPreservesInitialBillingRateAcrossGroupRetry(t *testing.T) {
+func TestModelPriceHelperPerCallRepricesGroupRetryInUSD(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRate := operation_setting.BillingUSDToCNYRate
+	savedRate := operation_setting.USDExchangeRate
 	savedModelPrices := ratio_setting.ModelPrice2JSONString()
 	savedGroupRatios := ratio_setting.GroupRatio2JSONString()
 	t.Cleanup(func() {
-		operation_setting.BillingUSDToCNYRate = savedRate
+		operation_setting.USDExchangeRate = savedRate
 		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedModelPrices))
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(savedGroupRatios))
 	})
 
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"billing-task-retry":1}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"billing-task-cheap":0.05,"billing-task-expensive":0.1}`))
-	operation_setting.BillingUSDToCNYRate = 7.3
+	operation_setting.USDExchangeRate = 7.3
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Set("auto_group", "billing-task-cheap")
@@ -407,31 +405,29 @@ func TestModelPriceHelperPerCallPreservesInitialBillingRateAcrossGroupRetry(t *t
 
 	firstPriceData, err := ModelPriceHelperPerCall(ctx, info)
 	require.NoError(t, err)
-	require.Equal(t, 7.3, firstPriceData.BillingUSDToCNYRate)
-	require.Equal(t, 182500, firstPriceData.Quota)
+	require.Equal(t, 25000, firstPriceData.Quota)
 	info.PriceData = firstPriceData
 
-	operation_setting.BillingUSDToCNYRate = 99
+	operation_setting.USDExchangeRate = 99
 	ctx.Set("auto_group", "billing-task-expensive")
 	retryPriceData, err := ModelPriceHelperPerCall(ctx, info)
 
 	require.NoError(t, err)
-	require.Equal(t, 7.3, retryPriceData.BillingUSDToCNYRate)
 	require.Equal(t, 0.1, retryPriceData.GroupRatioInfo.GroupRatio)
-	require.Equal(t, 365000, retryPriceData.Quota)
+	require.Equal(t, 50000, retryPriceData.Quota)
 }
 
-func TestModelPriceHelperTieredFreezesBillingRate(t *testing.T) {
+func TestModelPriceHelperTieredIgnoresDisplayExchangeRate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	savedRate := operation_setting.BillingUSDToCNYRate
+	savedRate := operation_setting.USDExchangeRate
 	saved := map[string]string{}
 	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
 		saved[key] = value
 		return nil
 	}))
 	t.Cleanup(func() {
-		operation_setting.BillingUSDToCNYRate = savedRate
+		operation_setting.USDExchangeRate = savedRate
 		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
 	})
 
@@ -440,7 +436,7 @@ func TestModelPriceHelperTieredFreezesBillingRate(t *testing.T) {
 		"billing_setting.billing_expr":    `{"billing-tiered-rate":"tier(\"base\", p * 1000)"}`,
 		"group_ratio_setting.group_ratio": `{"billing-sale":0.05}`,
 	}))
-	operation_setting.BillingUSDToCNYRate = 99
+	operation_setting.USDExchangeRate = 99
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	info := &relaycommon.RelayInfo{
@@ -452,16 +448,15 @@ func TestModelPriceHelperTieredFreezesBillingRate(t *testing.T) {
 		},
 	}
 
-	priceData, err := ModelPriceHelperWithBillingRate(ctx, info, 1000, &types.TokenCountMeta{}, 7.3)
+	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
 	require.NotNil(t, info.TieredBillingSnapshot)
-	require.Equal(t, 7.3, info.TieredBillingSnapshot.BillingUSDToCNYRate)
-	require.Equal(t, 182500, priceData.QuotaToPreConsume)
+	require.Equal(t, 25000, priceData.QuotaToPreConsume)
 
-	operation_setting.BillingUSDToCNYRate = 123
+	operation_setting.USDExchangeRate = 123
 	settled, err := billingexpr.ComputeTieredQuota(info.TieredBillingSnapshot, billingexpr.TokenParams{P: 1000})
 
 	require.NoError(t, err)
-	require.Equal(t, 182500, settled.ActualQuotaAfterGroup)
+	require.Equal(t, 25000, settled.ActualQuotaAfterGroup)
 	require.Equal(t, priceData.QuotaToPreConsume, settled.ActualQuotaAfterGroup)
 }

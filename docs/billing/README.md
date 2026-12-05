@@ -6,14 +6,13 @@
 
 | 概念 | 含义与源码入口 |
 | --- | --- |
-| `quota` / `QuotaPerUnit` | 内部额度；基础换算常量见 [common/constants.go](../../common/constants.go) |
-| `USDExchangeRate` | 钱包展示相关汇率；不能用它代替模型消费计费汇率 |
-| `BillingUSDToCNYRate` | 模型消费计费汇率；读取与校验见 [operation_setting](../../setting/operation_setting/) |
+| `quota` / `QuotaPerUnit` | 内部额度，500,000 quota = 1 USD。见 [common/constants.go](../../common/constants.go) |
+| `USDExchangeRate` / `usd_exchange_rate` | 唯一的美元兑人民币汇率。CNY 等值 = USD × 汇率。用于展示、Pancake 人民币实付和以人民币为单位的返佣换算。 |
 | `ModelRatio` / `ModelPrice` | 按 Token 与固定按次模型价格；配置见 [ratio_setting](../../setting/ratio_setting/) |
 | 分组倍率 | 请求实际计费分组对应的倍率；计价入口见 [price.go](../../relay/helper/price.go) |
 | 动态表达式 | 价格系数、用量归一化和额度换算遵循 [表达式说明](../../pkg/billingexpr/expr.md) |
 
-价格、汇率、分组倍率和支付产品配置是独立的配置项。模型价格展示与实际销售价需要结合站点配置核对，不能把历史设计中的 `7.3` 或 `0.05` 当作当前环境的固定值。
+模型预扣和结算按美元售价、分组倍率和内部额度尺度计算。货币展示随界面语言选择，简体中文默认 CNY，其余语言默认 USD。Pancake 实付币种可独立选择。已有人民币额度的部署按 [切换说明](usd-quota-cutover.md) 迁移。
 
 ## 请求计费链路
 

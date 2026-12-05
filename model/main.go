@@ -205,6 +205,9 @@ func InitDB() (err error) {
 		sqlDB.SetMaxOpenConns(common.GetEnvOrDefault("SQL_MAX_OPEN_CONNS", 1000))
 		sqlDB.SetConnMaxLifetime(time.Second * time.Duration(common.GetEnvOrDefault("SQL_MAX_LIFETIME", 60)))
 
+		if err := ensureQuotaAccountingBasis(DB, common.IsMasterNode); err != nil {
+			return err
+		}
 		if !common.IsMasterNode {
 			return nil
 		}
@@ -225,7 +228,7 @@ func InitLogDB() (err error) {
 		LOG_DB = DB
 		common.SetLogDatabaseType(common.MainDatabaseType())
 		initCol()
-		return
+		return verifyQuotaLogCutover(DB, LOG_DB)
 	}
 	db, dbType, err := chooseDB("LOG_SQL_DSN", true)
 	if err == nil {
@@ -249,6 +252,9 @@ func InitLogDB() (err error) {
 		sqlDB.SetMaxOpenConns(common.GetEnvOrDefault("SQL_MAX_OPEN_CONNS", 1000))
 		sqlDB.SetConnMaxLifetime(time.Second * time.Duration(common.GetEnvOrDefault("SQL_MAX_LIFETIME", 60)))
 
+		if err := verifyQuotaLogCutover(DB, LOG_DB); err != nil {
+			return err
+		}
 		if !common.IsMasterNode {
 			return nil
 		}

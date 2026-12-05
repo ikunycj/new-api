@@ -390,13 +390,10 @@ func TestChannelProbeExecutorRecoversMultiKeyWithoutChangingIsolation(t *testing
 	require.NoError(t, db.Save(channel).Error)
 	require.NoError(t, db.AutoMigrate(&model.Log{}))
 	previousExport := common.DataExportEnabled
-	previousBillingRate := operation_setting.BillingUSDToCNYRate
 	previousPrices := ratio_setting.ModelPrice2JSONString()
 	common.DataExportEnabled, common.LogConsumeEnabled = false, true
-	operation_setting.BillingUSDToCNYRate = 1
 	t.Cleanup(func() {
 		common.DataExportEnabled = previousExport
-		operation_setting.BillingUSDToCNYRate = previousBillingRate
 		assert.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
 	})
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"gpt-4o":0.125}`))
@@ -502,35 +499,32 @@ func TestSettleTestQuotaUsesTieredBilling(t *testing.T) {
 	require.Equal(t, "stream", result.MatchedTier)
 }
 
-func TestSettleTestQuotaAppliesBillingRateAndGroupRatio(t *testing.T) {
+func TestSettleTestQuotaUsesUSDAndGroupRatio(t *testing.T) {
 	info := &relaycommon.RelayInfo{}
 	usage := &dto.Usage{PromptTokens: 1000, TotalTokens: 1000}
 
 	ratioQuota, result := settleTestQuota(info, types.PriceData{
-		ModelRatio:          2,
-		CompletionRatio:     1,
-		BillingUSDToCNYRate: 7.3,
-		GroupRatioInfo:      types.GroupRatioInfo{GroupRatio: 0.05},
+		ModelRatio:      2,
+		CompletionRatio: 1,
+		GroupRatioInfo:  types.GroupRatioInfo{GroupRatio: 0.05},
 	}, usage)
 	require.Nil(t, result)
-	require.Equal(t, 730, ratioQuota)
+	require.Equal(t, 100, ratioQuota)
 
 	fixedQuota, result := settleTestQuota(info, types.PriceData{
-		UsePrice:            true,
-		ModelPrice:          1,
-		BillingUSDToCNYRate: 7.3,
-		GroupRatioInfo:      types.GroupRatioInfo{GroupRatio: 0.05},
+		UsePrice:       true,
+		ModelPrice:     1,
+		GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 0.05},
 	}, usage)
 	require.Nil(t, result)
-	require.Equal(t, 182500, fixedQuota)
+	require.Equal(t, 25000, fixedQuota)
 }
 
 func TestSettleTestQuotaSaturatesOverflow(t *testing.T) {
 	priceData := types.PriceData{
-		UsePrice:            true,
-		ModelPrice:          math.MaxFloat64,
-		BillingUSDToCNYRate: 7.3,
-		GroupRatioInfo:      types.GroupRatioInfo{GroupRatio: 1},
+		UsePrice:       true,
+		ModelPrice:     math.MaxFloat64,
+		GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1},
 	}
 	info := &relaycommon.RelayInfo{
 		ChannelMeta: &relaycommon.ChannelMeta{},

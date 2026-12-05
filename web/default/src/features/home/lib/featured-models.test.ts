@@ -21,7 +21,6 @@ import { describe, test } from 'node:test'
 
 import {
   FEATURED_MODELS,
-  FEATURED_USD_TO_CNY_RATE,
   getFeaturedPriceDisplay,
 } from './featured-models'
 
@@ -70,7 +69,7 @@ describe('featured official price conversion', () => {
         getFeaturedPriceDisplay(
           price.usd,
           model.discountRatio,
-          FEATURED_USD_TO_CNY_RATE
+          7
         )
       )
       assert.deepEqual(

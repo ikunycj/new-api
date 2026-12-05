@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/shopspring/decimal"
 	pancake "github.com/waffo-com/waffo-pancake-sdk-go"
 )
 
@@ -63,6 +64,8 @@ type WaffoPancakeWebhookData struct {
 	Currency                      string
 	Amount                        string
 	TaxAmount                     string
+	Subtotal                      *string
+	Total                         *string
 	ProductName                   string
 	MerchantProvidedBuyerIdentity string
 }
@@ -203,10 +206,28 @@ func VerifyConfiguredWaffoPancakeWebhook(payload string, signatureHeader string)
 			Currency:                      evt.Data.Currency,
 			Amount:                        evt.Data.Amount,
 			TaxAmount:                     evt.Data.TaxAmount,
+			Subtotal:                      evt.Data.Subtotal,
+			Total:                         evt.Data.Total,
 			ProductName:                   evt.Data.ProductName,
 			MerchantProvidedBuyerIdentity: identity,
 		},
 	}, nil
+}
+
+func matchesWaffoPancakePrice(data WaffoPancakeWebhookData, money float64) bool {
+	amount := data.Amount
+	if data.Subtotal != nil {
+		amount = *data.Subtotal
+	} else if data.Total != nil {
+		total, totalErr := decimal.NewFromString(*data.Total)
+		tax, taxErr := decimal.NewFromString(data.TaxAmount)
+		if totalErr != nil || taxErr != nil || tax.IsNegative() {
+			return false
+		}
+		amount = total.Sub(tax).String()
+	}
+	subtotal, err := decimal.NewFromString(amount)
+	return err == nil && subtotal.IsPositive() && subtotal.Equal(decimal.NewFromFloat(money).Round(2))
 }
 
 // ResolveWaffoPancakeTradeNo maps a verified webhook event to a local TopUp
@@ -225,6 +246,12 @@ func ResolveWaffoPancakeTradeNo(event *WaffoPancakeWebhookEvent) (string, error)
 	}
 	if !matchesWaffoPancakeBuyerIdentity(event.Data.MerchantProvidedBuyerIdentity, topUp.BuyerIdentityHash, topUp.UserId) {
 		return "", fmt.Errorf("waffo pancake buyer identity mismatch for tradeNo=%s", tradeNo)
+	}
+	if topUp.PaymentCurrency != "" && !strings.EqualFold(strings.TrimSpace(event.Data.Currency), topUp.PaymentCurrency) {
+		return "", fmt.Errorf("waffo pancake currency mismatch for tradeNo=%s", tradeNo)
+	}
+	if !matchesWaffoPancakePrice(event.Data, topUp.Money) {
+		return "", fmt.Errorf("waffo pancake subtotal mismatch for tradeNo=%s", tradeNo)
 	}
 	return tradeNo, nil
 }
@@ -245,6 +272,9 @@ func ResolveWaffoPancakeSubscriptionTradeNo(event *WaffoPancakeWebhookEvent) (st
 	}
 	if !matchesWaffoPancakeBuyerIdentity(event.Data.MerchantProvidedBuyerIdentity, order.BuyerIdentityHash, order.UserId) {
 		return "", fmt.Errorf("waffo pancake buyer identity mismatch for subscription tradeNo=%s", tradeNo)
+	}
+	if !strings.EqualFold(strings.TrimSpace(event.Data.Currency), "USD") || !matchesWaffoPancakePrice(event.Data, order.Money) {
+		return "", fmt.Errorf("waffo pancake currency or subtotal mismatch for subscription tradeNo=%s", tradeNo)
 	}
 	return tradeNo, nil
 }

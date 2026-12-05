@@ -41,13 +41,14 @@ import {
 } from '@/features/pricing/lib/billing-expr'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
-import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
+import { formatTimestampToDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { LOG_TYPE_ALL_VALUE } from '../../constants'
 import type { UsageLog } from '../../data/schema'
 import {
   formatModelName,
+  formatUsageLogQuota,
   getTieredBillingSummary,
   hasAnyCacheTokens,
   parseLogOther,
@@ -150,7 +151,7 @@ function buildTypeDetailSegments(
       })
     }
     segments.push({
-      text: `${t('Fee')}: ${formatLogQuota(other?.fee_quota ?? log.quota)}`,
+      text: `${t('Fee')}: ${formatUsageLogQuota(other?.fee_quota ?? other?.legacy_cny_quota ?? log.quota, other)}`,
       muted: true,
     })
     return segments
@@ -848,6 +849,10 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
         const quota = row.getValue('quota') as number
         const other = parseLogOther(log.other)
         const isSubscription = other?.billing_source === 'subscription'
+        const quotaStr = formatUsageLogQuota(
+          other?.legacy_cny_quota ?? quota,
+          other
+        )
 
         if (isSubscription) {
           return (
@@ -866,7 +871,7 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
                 />
                 <TooltipContent>
                   <span>
-                    {t('Deducted by subscription')}: {formatLogQuota(quota)}
+                    {t('Deducted by subscription')}: {quotaStr}
                   </span>
                 </TooltipContent>
               </Tooltip>
@@ -874,7 +879,6 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
           )
         }
 
-        const quotaStr = formatLogQuota(quota)
         const quotaDisplay = splitQuotaDisplay(quotaStr)
 
         return (

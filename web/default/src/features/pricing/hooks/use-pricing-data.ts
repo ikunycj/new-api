@@ -37,10 +37,10 @@ export function usePricingData() {
     () => Math.max((status?.price as number) ?? 1, 0.001),
     [status?.price]
   )
-  const billingUSDToCNYRate = useMemo(() => {
-    const rate = Number(status?.billing_usd_to_cny_rate ?? 1)
+  const usdExchangeRate = useMemo(() => {
+    const rate = Number(status?.usd_exchange_rate ?? 1)
     return Number.isFinite(rate) && rate > 0 ? rate : 1
-  }, [status?.billing_usd_to_cny_rate])
+  }, [status?.usd_exchange_rate])
 
   const models = useMemo(() => {
     if (!data?.data || !data?.vendors) return []
@@ -72,6 +72,6 @@ export function usePricingData() {
     error,
     refetch,
     priceRate,
-    billingUSDToCNYRate,
+    usdExchangeRate,
   }
 }

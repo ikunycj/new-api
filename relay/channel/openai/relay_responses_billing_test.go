@@ -490,7 +490,7 @@ func TestSparseCacheUsageEstimatesRemainBillable(t *testing.T) {
 		assert.Zero(t, native.InputTokens)
 		const expression = `tier("base", p * 2 + c * 12)`
 		info := &relaycommon.RelayInfo{TieredBillingSnapshot: &billingexpr.BillingSnapshot{
-			BillingMode: "tiered_expr", ExprString: expression, ExprHash: billingexpr.ExprHashString(expression), GroupRatio: 1, QuotaPerUnit: 500000, BillingUSDToCNYRate: 1,
+			BillingMode: "tiered_expr", ExprString: expression, ExprHash: billingexpr.ExprHashString(expression), GroupRatio: 1, QuotaPerUnit: 500000,
 		}}
 		ok, quota, result := service.TryTieredSettle(info, service.BuildTieredTokenParams(canonical, false, billingexpr.UsedVars(expression)))
 		require.True(t, ok)

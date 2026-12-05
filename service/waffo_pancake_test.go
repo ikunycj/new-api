@@ -35,3 +35,23 @@ func TestWaffoPancakeWebhookMatchesCheckoutBuyerIdentity(t *testing.T) {
 	assert.False(t, matchesWaffoPancakeBuyerIdentity("new-api-user-43", "", user.Id))
 	assert.False(t, matchesWaffoPancakeBuyerIdentity(checkoutIdentity, "", user.Id))
 }
+
+func TestWaffoPancakeWebhookMatchesCheckoutSubtotal(t *testing.T) {
+	subtotal, total, shortTotal := "10.00", "11.00", "10.00"
+	tests := []struct {
+		name  string
+		data  WaffoPancakeWebhookData
+		match bool
+	}{
+		{"explicit subtotal", WaffoPancakeWebhookData{Amount: "11.00", Subtotal: &subtotal, TaxAmount: "1.00", Total: &total}, true},
+		{"total minus tax", WaffoPancakeWebhookData{Total: &total, TaxAmount: "1.00"}, true},
+		{"required amount", WaffoPancakeWebhookData{Amount: "10.00", TaxAmount: "0.00"}, true},
+		{"total alone does not satisfy price", WaffoPancakeWebhookData{Total: &shortTotal, TaxAmount: "1.00"}, false},
+		{"invalid amount", WaffoPancakeWebhookData{Amount: "not money"}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.match, matchesWaffoPancakePrice(tc.data, 10))
+		})
+	}
+}
