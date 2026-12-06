@@ -63,7 +63,7 @@ For commercial licensing, please contact support@quantumnous.com
  * | Scenario | Input Type | Function to Use | Why |
  * |----------|-----------|-----------------|-----|
  * | User balance display | USD (from DB) | `formatCurrencyFromUSD()` | Needs conversion to display currency |
- * | Recharge option button | USD | `formatCurrencyFromUSD()` | Needs conversion to local currency |
+ * | Recharge option button | Face value in the selected currency | Wallet formatting | Display the value directly |
  * | Payment confirmation | Already local currency | `formatLocalCurrencyAmount()` | Already converted via priceRatio |
  * | Billing history Amount | USD (from DB) | `formatCurrencyFromUSD()` | Historical USD needs conversion |
  * | Billing history Payment | Local currency | `formatNumber()` | Just show number, no symbol |
@@ -404,7 +404,6 @@ export function getCurrencyDisplay() {
  * @remarks
  * Use this function for:
  * - User balance/quota display
- * - Recharge option amounts (before exchange rate applied)
  * - Transaction amounts in billing history
  * - Any value stored in database as USD
  *

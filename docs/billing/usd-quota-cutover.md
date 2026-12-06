@@ -12,7 +12,7 @@ PGOPTIONS="-c timezone=$APP_TIMEZONE" psql -v ON_ERROR_STOP=1 -v cutover_rate="$
 ```
 
 4. 核对用户和令牌余额、订阅剩余额度、返佣余额、看板消费总额，以及历史日志原始扣费。历史支付金额及已记录的币种保留原值，到账额度按新基准换算。日志逐条保留原始 quota。显示及对账优先读历史汇率，缺少历史汇率时使用切换汇率。两库都核对通过后再继续。
-5. 核对各网关充值单位、最低金额、预设档位、折扣和订阅售价。Pancake 的 `WaffoPancakeUnitPrice` 现在定义为 USD 实付价 / 1 USD 到账额度，CNY 报价再乘 `USDExchangeRate`。其他网关继续使用各自的价格和结算币种，维护者按该网关的实际扣款币种重配。同步核对存量兑换码、Creem 商品额度及代码默认发放额度的业务面值。
+5. 核对各网关充值单位、最低金额、预设档位、折扣和订阅售价。Pancake 的 `WaffoPancakeUnitPrice` 表示每 1 USD 到账额度的折前美元单价。钱包按选定币种提交面值，实付金额按分组倍率和折扣计算，到账额度按面值和单价计算。人民币面值先按 `USDExchangeRate` 折合美元。其他网关继续使用各自的价格和结算币种，维护者按该网关的实际扣款币种重配。同步核对存量兑换码、Creem 商品额度及代码默认发放额度的业务面值。
 6. 清除该实例的用户、令牌及订阅缓存，刷新应用状态。重启后核对 `/api/status` 显示 `quota_per_unit=500000` 和确认的 `usd_exchange_rate`。分别验收模型预扣和结算、两种币种的 Pancake 报价与到账、余额展示和历史对账。
 
 主库迁移会写入 `QuotaAccountingBasis=USD` 和 `QuotaAccountingCutoverRate`。日志迁移会在实际日志库的 `quota_log_accounting_basis` 中登记同一个切换汇率。旧库缺少 USD 标记，或迁移后两库的切换汇率不一致时，应用会拒绝启动。主库脚本拒绝重复换算，日志脚本可用原切换汇率重跑。`USDExchangeRate` 是切换后可配置的汇率，切换标记用于验收和历史记录。若需要回滚，先恢复两库备份，再启动原版本并清理旧缓存。

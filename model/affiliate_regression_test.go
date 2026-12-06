@@ -124,12 +124,12 @@ func TestAffiliatePaidTopUpAtInviterWalletLimitPostgres(t *testing.T) {
 				CreateTime: common.GetTimestamp(),
 			}
 			require.NoError(t, DB.Create(topUp).Error)
-			completed, quota, changed, err := CompleteEpayTopUp(topUp.TradeNo, "alipay")
+			completed, quota, changed, err := CompleteEpayTopUp(topUp.TradeNo, "alipay", "")
 			require.NoError(t, err)
 			assert.True(t, changed)
 			assert.Equal(t, common.TopUpStatusSuccess, completed.Status)
 			assert.Equal(t, int(5*unit), quota)
-			_, _, repeated, err := CompleteEpayTopUp(topUp.TradeNo, "alipay")
+			_, _, repeated, err := CompleteEpayTopUp(topUp.TradeNo, "alipay", "")
 			require.NoError(t, err)
 			assert.False(t, repeated)
 			require.NoError(t, DB.First(invitee, invitee.Id).Error)

@@ -4829,6 +4829,20 @@ for (const translations of Object.values(newKeys)) {
   translations['preset.ikun-love'] = 'IKUN LOVE'
 }
 
+const noPaymentMethodsForCurrency = 'No payment methods available in {{currency}}.'
+for (const [locale, value] of Object.entries({
+  en: noPaymentMethodsForCurrency,
+  zh: '暂无支持 {{currency}} 的支付方式。',
+  'zh-TW': '目前沒有支援 {{currency}} 的付款方式。',
+  fr: 'Aucun moyen de paiement disponible en {{currency}}.',
+  ja: '{{currency}} に対応する支払い方法はありません。',
+  ru: 'Нет доступных способов оплаты в {{currency}}.',
+  vi: 'Không có phương thức thanh toán bằng {{currency}}.',
+})) {
+  newKeys[locale] ??= {}
+  newKeys[locale][noPaymentMethodsForCurrency] = value
+}
+
 const onlyKeysArgIndex = process.argv.indexOf('--only')
 const onlyKeys =
   onlyKeysArgIndex >= 0

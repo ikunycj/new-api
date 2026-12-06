@@ -3631,6 +3631,7 @@
     "No notable climbers right now": "現在、目立った上昇はありません",
     "No notable drops right now": "現在、目立った下降はありません",
     "No parameter overrides configured.": "パラメータのオーバーライドが設定されていません。",
+    "No payment methods available in {{currency}}.": "{{currency}} に対応する支払い方法はありません。",
     "No payment methods available. Please contact administrator.": "利用可能な支払い方法がありません。管理者に連絡してください。",
     "No payment methods configured": "決済方法が設定されていません",
     "No payment methods configured. Click \"Add method\" or use templates to get started.": "支払い方法が設定されていません。「メソッドを追加」をクリックするか、テンプレートを使用して開始してください。",

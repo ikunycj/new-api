@@ -51,10 +51,10 @@ func TestAffiliateSubAgentSettlementPostgres(t *testing.T) {
 				PaymentProvider: PaymentProviderEpay, Status: common.TopUpStatusPending, CreateTime: now,
 			}
 			require.NoError(t, DB.Create(topUp).Error)
-			_, _, completed, err := CompleteEpayTopUp(topUp.TradeNo, "alipay")
+			_, _, completed, err := CompleteEpayTopUp(topUp.TradeNo, "alipay", "")
 			require.NoError(t, err)
 			assert.True(t, completed)
-			_, _, completed, err = CompleteEpayTopUp(topUp.TradeNo, "alipay")
+			_, _, completed, err = CompleteEpayTopUp(topUp.TradeNo, "alipay", "")
 			require.NoError(t, err)
 			assert.False(t, completed)
 
@@ -237,7 +237,7 @@ func TestAffiliateSubAgentPayoutCapacityPostgres(t *testing.T) {
 			}
 			topUp := &TopUp{UserId: buyer.Id, TradeNo: "sub-agent-big-reward", Amount: 500, Money: 500, PaymentProvider: PaymentProviderEpay, Status: common.TopUpStatusPending, CreateTime: now}
 			require.NoError(t, DB.Create(topUp).Error)
-			_, _, completed, err := CompleteEpayTopUp(topUp.TradeNo, "alipay")
+			_, _, completed, err := CompleteEpayTopUp(topUp.TradeNo, "alipay", "")
 			require.NoError(t, err)
 			assert.True(t, completed)
 			require.NoError(t, DB.First(topUp, topUp.Id).Error)

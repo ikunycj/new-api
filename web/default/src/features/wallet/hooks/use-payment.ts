@@ -23,22 +23,26 @@ import { toast } from 'sonner'
 import {
   calculateAmount,
   calculateStripeAmount,
+  calculateWaffoAmount,
   calculateWaffoPancakeAmount,
   requestPayment,
   requestStripePayment,
   isApiSuccess,
 } from '../api'
+import { PAYMENT_TYPES } from '../constants'
 import {
   isStripePayment,
   isWaffoPancakePayment,
   submitPaymentForm,
 } from '../lib'
-import type { WaffoPancakeAmountResponse, WaffoPancakeCurrency } from '../types'
+import type { TopupQuoteResponse, WaffoPancakeCurrency } from '../types'
+
+type QuotedPayment = { amount: string; quota: number }
 
 type PaymentQuote = {
-  amount: number
-  currency?: WaffoPancakeCurrency
-  pancakeQuote?: { amount: string; quota: number }
+  amount?: number
+  currency?: string
+  quotedPayment?: QuotedPayment
 }
 
 // ============================================================================
@@ -46,7 +50,7 @@ type PaymentQuote = {
 // ============================================================================
 
 export function usePayment() {
-  const [paymentQuote, setPaymentQuote] = useState<PaymentQuote>({ amount: 0 })
+  const [paymentQuote, setPaymentQuote] = useState<PaymentQuote>({})
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
   const latestQuote = useRef(0)
@@ -55,42 +59,75 @@ export function usePayment() {
   const calculatePaymentAmount = useCallback(
     async (
       topupAmount: number,
-      paymentType: string,
-      currency: WaffoPancakeCurrency
+      paymentType: string | undefined,
+      currency: WaffoPancakeCurrency,
+      waffoCurrency?: string
     ) => {
       const quote = ++latestQuote.current
-      let calculatedQuote: PaymentQuote = { amount: 0 }
+      let calculatedQuote: PaymentQuote = {}
       try {
+        if (
+          !paymentType ||
+          !Number.isSafeInteger(topupAmount) ||
+          topupAmount <= 0
+        ) {
+          return false
+        }
         setCalculating(true)
 
         const isStripe = isStripePayment(paymentType)
         const isPancake = isWaffoPancakePayment(paymentType)
-        let response: WaffoPancakeAmountResponse
+        const isWaffo = paymentType === PAYMENT_TYPES.WAFFO
+        let response: TopupQuoteResponse
+        let paymentCurrency: string | undefined
         if (isStripe) {
           response = await calculateStripeAmount({ amount: topupAmount })
+          // The configured Stripe Price determines the actual currency.
+        } else if (isWaffo) {
+          response = await calculateWaffoAmount({ amount: topupAmount })
+          paymentCurrency = waffoCurrency
         } else if (isPancake) {
           response = await calculateWaffoPancakeAmount({
             amount: topupAmount,
             currency,
+            face_value: true,
           })
+          paymentCurrency = currency
         } else {
-          response = await calculateAmount({ amount: topupAmount })
+          response = await calculateAmount({
+            amount: topupAmount,
+            face_value: true,
+          })
+          paymentCurrency = 'CNY'
         }
 
-        if (isApiSuccess(response) && response.data) {
+        const needsQuote = !isStripe && !isWaffo
+        const amount = Number(response.data)
+        if (
+          isApiSuccess(response) &&
+          response.data &&
+          Number.isFinite(amount) &&
+          amount > 0 &&
+          (!needsQuote ||
+            (response.currency === paymentCurrency &&
+              response.quota &&
+              response.quota > 0))
+        ) {
           calculatedQuote = {
-            amount: Number.parseFloat(response.data),
-            currency: isPancake ? response.currency : undefined,
-            pancakeQuote:
-              isPancake && response.quota
+            amount,
+            currency: paymentCurrency,
+            quotedPayment:
+              needsQuote && response.quota
                 ? { amount: response.data, quota: response.quota }
                 : undefined,
           }
         }
 
-        return calculatedQuote.amount
+        return (
+          quote === latestQuote.current && calculatedQuote.amount !== undefined
+        )
       } catch {
-        return 0
+        return false
       } finally {
         if (quote === latestQuote.current) {
           setPaymentQuote(calculatedQuote)
@@ -103,37 +140,62 @@ export function usePayment() {
 
   // Process payment
   const processPayment = useCallback(
-    async (topupAmount: number, paymentType: string) => {
+    async (topupAmount: number, paymentType: string, quote?: QuotedPayment) => {
       try {
         setProcessing(true)
 
         const isStripe = isStripePayment(paymentType)
-        const amount = Math.floor(topupAmount)
-
         const response = isStripe
           ? await requestStripePayment({
-              amount,
+              amount: topupAmount,
               payment_method: 'stripe',
             })
           : await requestPayment({
-              amount,
+              amount: topupAmount,
               payment_method: paymentType,
+              face_value: true,
+              quoted_amount: quote?.amount,
+              quoted_quota: quote?.quota,
             })
 
         if (!isApiSuccess(response)) {
-          toast.error(response.message || i18next.t('Payment request failed'))
+          if (response.data === 'quote_changed') {
+            toast.error(
+              i18next.t(
+                'The payment quote changed. Review the updated amount and try again.'
+              )
+            )
+            return 'quote_changed'
+          }
+          if (response.data === 'wallet_quota_limit') {
+            toast.error(
+              i18next.t(
+                'This top-up would exceed your wallet balance limit. Choose a smaller amount.'
+              )
+            )
+            return false
+          }
+          toast.error(
+            typeof response.data === 'string'
+              ? response.data
+              : response.message || i18next.t('Payment request failed')
+          )
           return false
         }
 
         // Handle Stripe payment
-        if (isStripe && response.data?.pay_link) {
-          window.open(response.data.pay_link as string, '_blank')
+        if (
+          isStripe &&
+          typeof response.data === 'object' &&
+          typeof response.data?.pay_link === 'string'
+        ) {
+          window.open(response.data.pay_link, '_blank')
           toast.success(i18next.t('Redirecting to payment page...'))
           return true
         }
 
         // Handle non-Stripe payment
-        if (!isStripe && response.data) {
+        if (!isStripe && response.data && typeof response.data === 'object') {
           const url = (response as unknown as { url?: string }).url
           if (url) {
             submitPaymentForm(url, response.data)

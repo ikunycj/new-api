@@ -7,7 +7,7 @@
 | 概念 | 含义与源码入口 |
 | --- | --- |
 | `quota` / `QuotaPerUnit` | 内部额度，500,000 quota = 1 USD。见 [common/constants.go](../../common/constants.go) |
-| `USDExchangeRate` / `usd_exchange_rate` | 唯一的美元兑人民币汇率。CNY 等值 = USD × 汇率。用于展示、Pancake 人民币实付和以人民币为单位的返佣换算。 |
+| `USDExchangeRate` / `usd_exchange_rate` | 唯一的美元兑人民币汇率。CNY 等值 = USD × 汇率。用于展示、人民币充值额度和以人民币为单位的返佣换算。 |
 | `ModelRatio` / `ModelPrice` | 按 Token 与固定按次模型价格；配置见 [ratio_setting](../../setting/ratio_setting/) |
 | 分组倍率 | 请求实际计费分组对应的倍率；计价入口见 [price.go](../../relay/helper/price.go) |
 | 动态表达式 | 价格系数、用量归一化和额度换算遵循 [表达式说明](../../pkg/billingexpr/expr.md) |

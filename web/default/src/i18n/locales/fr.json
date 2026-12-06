@@ -3631,6 +3631,7 @@
     "No notable climbers right now": "Aucune progression notable pour le moment",
     "No notable drops right now": "Aucune chute notable pour le moment",
     "No parameter overrides configured.": "Aucune surcharge de paramètres configurée.",
+    "No payment methods available in {{currency}}.": "Aucun moyen de paiement disponible en {{currency}}.",
     "No payment methods available. Please contact administrator.": "Aucun moyen de paiement disponible. Veuillez contacter l'administrateur.",
     "No payment methods configured": "Aucun mode de paiement configuré",
     "No payment methods configured. Click \"Add method\" or use templates to get started.": "Aucune méthode de paiement configurée. Cliquez sur \"Ajouter une méthode\" ou utilisez des modèles pour commencer.",

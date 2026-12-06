@@ -31,18 +31,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import {
-  formatLocalCurrencyAmount,
-  formatQuotaWithCurrency,
-} from '@/lib/currency'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DEFAULT_DISCOUNT_RATE } from '../../constants'
-import {
-  formatCurrency,
-  getPaymentIcon,
-  isWaffoPancakePayment,
-} from '../../lib'
+import { formatCurrency, getPaymentIcon } from '../../lib'
 import type { PaymentMethod, WaffoPancakeCurrency } from '../../types'
 
 interface PaymentConfirmDialogProps {
@@ -50,16 +42,14 @@ interface PaymentConfirmDialogProps {
   onOpenChange: (open: boolean) => void
   onConfirm: () => void
   topupAmount: number
-  paymentAmount: number
-  paymentAmountCurrency?: WaffoPancakeCurrency
+  paymentAmount?: number
+  paymentAmountCurrency?: string
   paymentMethod: PaymentMethod | undefined
-  pancakeCurrency: WaffoPancakeCurrency
-  pancakeQuotedQuota?: number
-  onPancakeCurrencyChange: (currency: WaffoPancakeCurrency) => void
+  rechargeCurrency: WaffoPancakeCurrency
+  quotedQuota?: number
   calculating: boolean
   processing: boolean
   discountRate?: number
-  usdExchangeRate?: number
 }
 
 export function PaymentConfirmDialog({
@@ -70,17 +60,21 @@ export function PaymentConfirmDialog({
   paymentAmount,
   paymentAmountCurrency,
   paymentMethod,
-  pancakeCurrency,
-  pancakeQuotedQuota,
-  onPancakeCurrencyChange,
+  rechargeCurrency,
+  quotedQuota,
   calculating,
   processing,
   discountRate = DEFAULT_DISCOUNT_RATE,
-  usdExchangeRate = 1,
 }: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
-  const isPancake = isWaffoPancakePayment(paymentMethod?.type ?? '')
-  const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
+  const currencyConfig = useSystemConfigStore((state) => state.config.currency)
+  const rate = rechargeCurrency === 'CNY' ? currencyConfig.usdExchangeRate : 1
+  const creditedAmount =
+    quotedQuota == null
+      ? undefined
+      : (quotedQuota / currencyConfig.quotaPerUnit) * rate
+  const hasDiscount =
+    discountRate > 0 && discountRate < 1 && paymentAmount !== undefined
   const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
   const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
 
@@ -97,44 +91,12 @@ export function PaymentConfirmDialog({
         </AlertDialogHeader>
 
         <div className='space-y-3 py-3 sm:space-y-4 sm:py-4'>
-          {isPancake && (
-            <div className='flex items-center justify-between'>
-              <span className='text-muted-foreground text-sm'>
-                {t('Currency')}
-              </span>
-              <ToggleGroup
-                aria-label={t('Currency')}
-                value={[pancakeCurrency]}
-                onValueChange={([value]) => {
-                  if (value === 'CNY' || value === 'USD') {
-                    onPancakeCurrencyChange(value)
-                  }
-                }}
-                disabled={processing}
-                size='sm'
-                variant='outline'
-              >
-                <ToggleGroupItem value='CNY'>CNY</ToggleGroupItem>
-                <ToggleGroupItem value='USD'>USD</ToggleGroupItem>
-              </ToggleGroup>
-            </div>
-          )}
           <div className='flex items-center justify-between'>
             <span className='text-muted-foreground text-sm'>
               {t('Topup Amount')}
             </span>
             <span className='text-lg font-semibold'>
-              {isPancake && pancakeQuotedQuota != null
-                ? formatQuotaWithCurrency(pancakeQuotedQuota, {
-                    digitsLarge: 2,
-                    digitsSmall: 2,
-                    abbreviate: false,
-                  })
-                : formatLocalCurrencyAmount(topupAmount * usdExchangeRate, {
-                    digitsLarge: 2,
-                    digitsSmall: 2,
-                    abbreviate: false,
-                  })}
+              {formatCurrency(creditedAmount ?? topupAmount, rechargeCurrency)}
             </span>
           </div>
 
@@ -147,7 +109,9 @@ export function PaymentConfirmDialog({
             ) : (
               <div className='flex items-baseline gap-2'>
                 <span className='text-2xl font-semibold'>
-                  {formatCurrency(paymentAmount, paymentAmountCurrency)}
+                  {paymentAmount === undefined
+                    ? '—'
+                    : formatCurrency(paymentAmount, paymentAmountCurrency)}
                 </span>
                 {hasDiscount && (
                   <span className='text-muted-foreground text-sm line-through'>
@@ -195,14 +159,7 @@ export function PaymentConfirmDialog({
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={onConfirm}
-            disabled={
-              processing ||
-              calculating ||
-              (isPancake &&
-                (!pancakeQuotedQuota ||
-                  paymentAmount <= 0 ||
-                  paymentAmountCurrency !== pancakeCurrency))
-            }
+            disabled={processing || calculating || paymentAmount === undefined}
           >
             {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
             {t('Confirm Payment')}
