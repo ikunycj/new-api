@@ -3631,6 +3631,7 @@
     "No notable climbers right now": "Hiện chưa có mô hình nào tăng đáng kể",
     "No notable drops right now": "Hiện chưa có mô hình nào giảm đáng kể",
     "No parameter overrides configured.": "Không có ghi đè tham số nào được cấu hình.",
+    "No payment methods available in {{currency}}.": "Không có phương thức thanh toán bằng {{currency}}.",
     "No payment methods available. Please contact administrator.": "Không có phương thức thanh toán nào khả dụng. Vui lòng liên hệ quản trị viên.",
     "No payment methods configured": "Chưa cấu hình phương thức thanh toán",
     "No payment methods configured. Click \"Add method\" or use templates to get started.": "Chưa cấu hình phương thức thanh toán. Nhấp vào \"Thêm phương thức\" hoặc sử dụng mẫu để bắt đầu.",

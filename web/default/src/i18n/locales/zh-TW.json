@@ -3631,6 +3631,7 @@
     "No notable climbers right now": "目前沒有顯著上升的模型",
     "No notable drops right now": "目前沒有顯著下降的模型",
     "No parameter overrides configured.": "未設定參數覆蓋。",
+    "No payment methods available in {{currency}}.": "目前沒有支援 {{currency}} 的付款方式。",
     "No payment methods available. Please contact administrator.": "沒有可用的支付方式。請聯絡管理員。",
     "No payment methods configured": "暫無支付方式",
     "No payment methods configured. Click \"Add method\" or use templates to get started.": "未設定支付方式。點擊「新增方式」或使用模板開始。",

@@ -125,7 +125,7 @@ func UpdatePendingTopUpStatus(tradeNo string, expectedPaymentProvider string, ta
 	})
 }
 
-func CompleteEpayTopUp(tradeNo string, paymentMethod string) (*TopUp, int, bool, error) {
+func CompleteEpayTopUp(tradeNo, paymentMethod, paidAmount string) (*TopUp, int, bool, error) {
 	if tradeNo == "" {
 		return nil, 0, false, errors.New("未提供支付单号")
 	}
@@ -139,13 +139,23 @@ func CompleteEpayTopUp(tradeNo string, paymentMethod string) (*TopUp, int, bool,
 		if topUp.PaymentProvider != PaymentProviderEpay {
 			return ErrPaymentMethodMismatch
 		}
+		if topUp.PaymentCurrency != "" {
+			money, err := decimal.NewFromString(paidAmount)
+			if err != nil || !money.Equal(decimal.New(topUp.PaidCents, -2)) {
+				return errors.New("易支付回调金额与订单实付金额不符")
+			}
+		}
 		if topUp.Status == common.TopUpStatusSuccess {
 			return qualifyAffiliateTopUpWithTx(tx, &topUp)
 		}
 		if topUp.Status != common.TopUpStatusPending {
 			return ErrTopUpStatusInvalid
 		}
-		quota, clamp := common.QuotaFromDecimalChecked(decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)))
+		quotaValue := decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+		if topUp.PaymentCurrency != "" {
+			quotaValue = decimal.NewFromInt(topUp.CreditedQuota)
+		}
+		quota, clamp := common.QuotaFromDecimalChecked(quotaValue)
 		if clamp != nil {
 			return clamp
 		}
@@ -163,8 +173,14 @@ func CompleteEpayTopUp(tradeNo string, paymentMethod string) (*TopUp, int, bool,
 		if err := tx.Save(&topUp).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&User{}).Where("id = ?", topUp.UserId).Update("quota", gorm.Expr("quota + ?", quotaToAdd)).Error; err != nil {
-			return err
+		credit := tx.Model(&User{}).
+			Where("id = ? AND quota <= ?", topUp.UserId, common.MaxQuota-quotaToAdd).
+			Update("quota", gorm.Expr("quota + ?", quotaToAdd))
+		if credit.Error != nil {
+			return credit.Error
+		}
+		if credit.RowsAffected != 1 {
+			return errors.New("用户不存在或充值将超过余额上限")
 		}
 		completed = true
 		return qualifyAffiliateTopUpWithTx(tx, &topUp)
@@ -440,7 +456,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 			quotaValue = decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 		case PaymentProviderCreem:
 			quotaValue = decimal.NewFromInt(topUp.Amount)
-		case PaymentProviderWaffoPancake:
+		case PaymentProviderEpay, PaymentProviderWaffoPancake:
 			if topUp.PaymentCurrency != "" {
 				quotaValue = decimal.NewFromInt(topUp.CreditedQuota)
 			}
@@ -466,8 +482,14 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 		}
 
 		// 增加用户额度（立即写库，保持一致性）
-		if err := tx.Model(&User{}).Where("id = ?", topUp.UserId).Update("quota", gorm.Expr("quota + ?", quotaToAdd)).Error; err != nil {
-			return err
+		credit := tx.Model(&User{}).
+			Where("id = ? AND quota <= ?", topUp.UserId, common.MaxQuota-quotaToAdd).
+			Update("quota", gorm.Expr("quota + ?", quotaToAdd))
+		if credit.Error != nil {
+			return credit.Error
+		}
+		if credit.RowsAffected != 1 {
+			return errors.New("用户不存在或充值将超过余额上限")
 		}
 
 		userId = topUp.UserId
@@ -481,6 +503,9 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 	}
 
 	// 事务外记录日志，避免阻塞
+	if userId > 0 {
+		invalidateAffiliateUserCache(userId)
+	}
 	RecordTopupLog(userId, fmt.Sprintf("管理员补单成功，充值金额: %v，支付金额：%f", logger.FormatQuota(quotaToAdd), payMoney), callerIp, paymentMethod, "admin")
 	return nil
 }

@@ -35,7 +35,7 @@ export interface ApiResponse<T = unknown> {
 export type TopupInfoResponse = ApiResponse<TopupInfo>
 export type RedemptionResponse = ApiResponse<number>
 export type AmountResponse = ApiResponse<string>
-export type PaymentResponse = ApiResponse<Record<string, unknown>> & {
+export type PaymentResponse = ApiResponse<Record<string, unknown> | string> & {
   url?: string
 }
 export type StripePaymentResponse = ApiResponse<{ pay_link: string }>
@@ -283,6 +283,7 @@ export interface TopupInfo {
   waffo_pay_methods?: WaffoPayMethod[]
   /** Minimum topup amount for Waffo */
   waffo_min_topup?: number
+  waffo_currency?: string
   /** Whether Waffo Pancake topup is enabled */
   enable_waffo_pancake_topup?: boolean
   /** Minimum topup amount for Waffo Pancake */
@@ -316,11 +317,11 @@ export interface RedemptionRequest {
 /**
  * Payment request parameters
  */
-export interface PaymentRequest {
-  /** Topup amount */
-  amount: number
+export interface PaymentRequest extends AmountRequest {
   /** Payment method identifier */
   payment_method: string
+  quoted_amount?: string
+  quoted_quota?: number
 }
 
 /**
@@ -344,7 +345,7 @@ export type WaffoPancakePaymentRequest = WaffoPancakeAmountRequest & {
   quoted_quota: number
 }
 
-export type WaffoPancakeAmountResponse = AmountResponse & {
+export type TopupQuoteResponse = AmountResponse & {
   currency?: WaffoPancakeCurrency
   quota?: number
 }
@@ -355,6 +356,7 @@ export type WaffoPancakeAmountResponse = AmountResponse & {
 export interface AmountRequest {
   /** Topup amount to calculate */
   amount: number
+  face_value?: boolean
 }
 
 /**

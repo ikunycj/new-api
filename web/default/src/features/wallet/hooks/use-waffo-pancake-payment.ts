@@ -89,7 +89,8 @@ export function useWaffoPancakePayment() {
 
       try {
         const response = await requestWaffoPancakePayment({
-          amount: Math.floor(topupAmount),
+          amount: topupAmount,
+          face_value: true,
           currency,
           quoted_amount: quote.amount,
           quoted_quota: quote.quota,

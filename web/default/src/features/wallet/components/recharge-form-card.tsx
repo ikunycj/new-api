@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Gift, ExternalLink, Loader2, Receipt, WalletCards } from 'lucide-react'
-import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CustomerServiceInfo } from '@/components/layout/components/customer-service-info'
@@ -29,20 +28,16 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TitledCard } from '@/components/ui/titled-card'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import {
-  formatCurrencyFromUSD,
-  formatQuotaWithCurrency,
-  getCurrencyDisplay,
-} from '@/lib/currency'
 import { cn } from '@/lib/utils'
 
-import { formatCurrency, getPaymentIcon, getMinTopupAmount } from '../lib'
+import { formatCurrency, getPaymentIcon } from '../lib'
 import type {
   PaymentMethod,
   PresetAmount,
@@ -62,9 +57,14 @@ interface RechargeFormCardProps {
   selectedPreset: number | null
   onSelectPreset: (preset: PresetAmount) => void
   topupAmount: number
-  onTopupAmountChange: (amount: number) => void
-  paymentAmount: number
-  paymentAmountCurrency?: WaffoPancakeCurrency
+  amountInput: string
+  onTopupAmountChange: (amount: string) => void
+  rechargeCurrency: WaffoPancakeCurrency
+  onRechargeCurrencyChange: (currency: WaffoPancakeCurrency) => void
+  minTopup: number
+  paymentMethods: PaymentMethod[]
+  paymentAmount?: number
+  paymentAmountCurrency?: string
   calculating: boolean
   onPaymentMethodSelect: (method: PaymentMethod) => void
   paymentLoading: string | null
@@ -91,7 +91,12 @@ export function RechargeFormCard({
   selectedPreset,
   onSelectPreset,
   topupAmount,
+  amountInput,
   onTopupAmountChange,
+  rechargeCurrency,
+  onRechargeCurrencyChange,
+  minTopup,
+  paymentMethods,
   paymentAmount,
   paymentAmountCurrency,
   calculating,
@@ -114,20 +119,6 @@ export function RechargeFormCard({
   enableWaffoPancakeTopup,
 }: RechargeFormCardProps) {
   const { t } = useTranslation()
-  const showQuota = getCurrencyDisplay().config.quotaDisplayType === 'TOKENS'
-  const [localAmount, setLocalAmount] = useState(topupAmount.toString())
-
-  useEffect(() => {
-    setLocalAmount(topupAmount.toString())
-  }, [topupAmount])
-
-  const handleAmountChange = (value: string) => {
-    setLocalAmount(value)
-    const numValue = Number.parseInt(value) || 0
-    if (numValue >= 0) {
-      onTopupAmountChange(numValue)
-    }
-  }
 
   const hasConfigurableTopup =
     topupInfo?.enable_online_topup ||
@@ -135,11 +126,9 @@ export function RechargeFormCard({
     enableWaffoTopup ||
     enableWaffoPancakeTopup
   const hasAnyTopup = hasConfigurableTopup || enableCreemTopup
-  const hasStandardPaymentMethods =
-    Array.isArray(topupInfo?.pay_methods) && topupInfo.pay_methods.length > 0
+  const hasStandardPaymentMethods = paymentMethods.length > 0
   const hasWaffoPaymentMethods =
     Array.isArray(waffoPayMethods) && waffoPayMethods.length > 0
-  const minTopup = getMinTopupAmount(topupInfo)
   const redemptionEnabled = topupInfo?.enable_redemption !== false
   const redemptionPurchaseLink = topupLink
 
@@ -238,13 +227,16 @@ export function RechargeFormCard({
                             : 'border-muted'
                         )}
                         onClick={() => onSelectPreset(preset)}
+                        aria-pressed={selectedPreset === preset.value}
                         disabled={!!paymentLoading}
                       >
                         <div className='flex w-full flex-wrap items-baseline justify-between gap-x-1'>
                           <div className='text-sm leading-4 font-semibold wrap-anywhere'>
-                            {showQuota
-                              ? formatQuotaWithCurrency(preset.value)
-                              : formatCurrencyFromUSD(preset.value)}
+                            {formatCurrency(
+                              preset.value,
+                              rechargeCurrency,
+                              'narrowSymbol'
+                            )}
                           </div>
                         </div>
                       </Button>
@@ -263,16 +255,42 @@ export function RechargeFormCard({
                   </Label>
                   <Input
                     id='topup-amount'
-                    type='number'
-                    value={localAmount}
-                    onChange={(e) => handleAmountChange(e.target.value)}
-                    min={minTopup}
-                    placeholder={`Minimum ${minTopup}`}
+                    inputMode='numeric'
+                    value={amountInput}
+                    onChange={(e) => {
+                      if (/^\d*$/.test(e.target.value)) {
+                        onTopupAmountChange(e.target.value)
+                      }
+                    }}
+                    placeholder={t('Minimum topup amount: {{amount}}', {
+                      amount: minTopup,
+                    })}
                     className='h-9 text-base sm:h-10'
                     disabled={!!paymentLoading}
                   />
                 </div>
-                <div className='bg-muted/30 flex min-h-9 items-center gap-2 rounded-md border px-3 sm:min-h-10'>
+                <ToggleGroup
+                  aria-label={t('Currency')}
+                  value={[rechargeCurrency]}
+                  onValueChange={([value]) => {
+                    if (value === 'CNY' || value === 'USD') {
+                      onRechargeCurrencyChange(value)
+                    }
+                  }}
+                  disabled={!!paymentLoading}
+                  variant='outline'
+                >
+                  <ToggleGroupItem className='h-9 sm:h-10' value='CNY'>
+                    CNY
+                  </ToggleGroupItem>
+                  <ToggleGroupItem className='h-9 sm:h-10' value='USD'>
+                    USD
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                <div
+                  aria-live='polite'
+                  className='bg-muted/30 flex min-h-9 items-center gap-2 rounded-md border px-3 sm:min-h-10'
+                >
                   <span className='text-muted-foreground text-xs'>
                     {t('Amount to pay:')}
                   </span>
@@ -280,7 +298,9 @@ export function RechargeFormCard({
                     <Skeleton className='h-4 w-10' />
                   ) : (
                     <span className='text-sm font-semibold'>
-                      {formatCurrency(paymentAmount, paymentAmountCurrency)}
+                      {paymentAmount === undefined
+                        ? '—'
+                        : formatCurrency(paymentAmount, paymentAmountCurrency)}
                     </span>
                   )}
                 </div>
@@ -295,8 +315,8 @@ export function RechargeFormCard({
                 </div>
                 {hasStandardPaymentMethods ? (
                   <div className='grid grid-cols-2 gap-1.5 sm:gap-3 lg:grid-cols-3'>
-                    {topupInfo?.pay_methods?.map((method) => {
-                      const minTopup = method.min_topup || 0
+                    {paymentMethods.map((method) => {
+                      const minTopup = method.min_topup || 1
                       const disabled = minTopup > topupAmount
                       const disabledReason = disabled
                         ? t('Minimum topup amount: {{amount}}', {
@@ -360,9 +380,9 @@ export function RechargeFormCard({
                 {!hasStandardPaymentMethods && !hasWaffoPaymentMethods && (
                   <Alert>
                     <AlertDescription>
-                      {t(
-                        'No payment methods available. Please contact administrator.'
-                      )}
+                      {t('No payment methods available in {{currency}}.', {
+                        currency: rechargeCurrency,
+                      })}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -379,7 +399,7 @@ export function RechargeFormCard({
                       {waffoPayMethods?.map((method, index) => {
                         const loadingKey = `waffo-${index}`
                         const methodKey = `${method.payMethodType ?? 'unknown'}-${method.payMethodName ?? method.name}`
-                        const waffoMin = waffoMinTopup || 0
+                        const waffoMin = waffoMinTopup || 1
                         const belowMin = waffoMin > topupAmount
                         const disabledReason = belowMin
                           ? t('Minimum topup amount: {{amount}}', {

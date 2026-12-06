@@ -121,7 +121,7 @@ function parseCreemProducts(data: unknown): CreemProduct[] {
 function parseAmountOptions(data: unknown): number[] {
   return parseJsonArray(data)
     .map((item) => Number(item))
-    .filter((item) => Number.isFinite(item) && item > 0)
+    .filter((item) => Number.isSafeInteger(item) && item > 0)
 }
 
 function parseDiscountMap(data: unknown): Record<number, number> {
@@ -184,7 +184,16 @@ export function useTopupInfo() {
         pay_methods: parsePaymentMethods(
           response.data.pay_methods,
           response.data.stripe_min_topup
-        ),
+        ).map((method) => {
+          if (method.min_topup) return method
+          return {
+            ...method,
+            min_topup:
+              method.type === 'waffo_pancake'
+                ? response.data?.waffo_pancake_min_topup
+                : response.data?.min_topup,
+          }
+        }),
         amount_options: parseAmountOptions(response.data.amount_options),
         discount: parseDiscountMap(response.data.discount),
         creem_products: parseCreemProducts(response.data.creem_products),

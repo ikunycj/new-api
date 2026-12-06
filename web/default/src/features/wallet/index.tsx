@@ -18,10 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
 import { useStatus } from '@/hooks/use-status'
-import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
 import { getDefaultDisplayCurrency } from '@/lib/currency'
 
@@ -43,11 +43,7 @@ import {
   useWaffoPayment,
   useWaffoPancakePayment,
 } from './hooks'
-import {
-  getDefaultPaymentType,
-  getMinTopupAmount,
-  isWaffoPancakePayment,
-} from './lib'
+import { getRechargeMethods, isWaffoPancakePayment } from './lib'
 import type {
   UserWalletData,
   PaymentMethod,
@@ -63,13 +59,13 @@ interface WalletProps {
 
 export function Wallet(props: WalletProps) {
   const { t, i18n } = useTranslation()
-  const [selectedPancakeCurrency, setSelectedPancakeCurrency] =
+  const [selectedCurrency, setSelectedCurrency] =
     useState<WaffoPancakeCurrency>()
-  const displayCurrency = getDefaultDisplayCurrency(i18n.language)
-  const pancakeCurrency = selectedPancakeCurrency ?? displayCurrency
+  const rechargeCurrency =
+    selectedCurrency ?? getDefaultDisplayCurrency(i18n.language)
   const [user, setUser] = useState<UserWalletData | null>(null)
   const [userLoading, setUserLoading] = useState(true)
-  const [topupAmount, setTopupAmount] = useState(0)
+  const [enteredAmount, setEnteredAmount] = useState<string>()
   const [selectedPreset, setSelectedPreset] = useState<number | null>(null)
   const [selectedPaymentMethod, setSelectedPaymentMethod] =
     useState<PaymentMethod>()
@@ -88,17 +84,18 @@ export function Wallet(props: WalletProps) {
   const [showSubscriptionPanel, setShowSubscriptionPanel] = useState(true)
 
   const { status } = useStatus()
-  const { currency } = useSystemConfig()
   const { topupInfo, presetAmounts, loading: topupLoading } = useTopupInfo()
-
-  // Calculate effective exchange rate - when display type is USD, use rate of 1
-  const effectiveUsdExchangeRate = useMemo(() => {
-    return displayCurrency === 'USD' ? 1 : currency?.usdExchangeRate || 1
-  }, [displayCurrency, currency?.usdExchangeRate])
+  const rechargeMethods = useMemo(
+    () => getRechargeMethods(topupInfo, rechargeCurrency),
+    [topupInfo, rechargeCurrency]
+  )
+  const amountInput = enteredAmount ?? String(rechargeMethods.minAmount)
+  const parsedAmount = Number(amountInput)
+  const topupAmount = Number.isSafeInteger(parsedAmount) ? parsedAmount : 0
   const {
     amount: paymentAmount,
     currency: paymentAmountCurrency,
-    pancakeQuote,
+    quotedPayment,
     calculating,
     processing,
     calculatePaymentAmount,
@@ -149,45 +146,62 @@ export function Wallet(props: WalletProps) {
     }
   }, [props.initialShowHistory])
 
-  // Initialize topup amount when topup info is loaded
+  const currentPaymentType = confirmDialogOpen
+    ? selectedPaymentMethod?.type
+    : rechargeMethods.quoteType
+  const waffoCurrency = topupInfo?.waffo_currency
+  // Keep the preview in sync when the amount, language or payment channel changes.
   useEffect(() => {
-    if (topupInfo && topupAmount === 0) {
-      const minTopup = getMinTopupAmount(topupInfo)
-      setTopupAmount(minTopup)
-
-      // Calculate initial payment amount with default payment type
-      const defaultPaymentType = getDefaultPaymentType(topupInfo)
-      calculatePaymentAmount(minTopup, defaultPaymentType, pancakeCurrency)
-    }
-  }, [topupInfo, topupAmount, calculatePaymentAmount, pancakeCurrency])
-
-  const currentPaymentType =
-    selectedPaymentMethod?.type || getDefaultPaymentType(topupInfo)
+    if (confirmDialogOpen) return
+    void calculatePaymentAmount(
+      topupAmount,
+      currentPaymentType,
+      rechargeCurrency,
+      waffoCurrency
+    )
+  }, [
+    confirmDialogOpen,
+    topupAmount,
+    currentPaymentType,
+    calculatePaymentAmount,
+    rechargeCurrency,
+    waffoCurrency,
+  ])
 
   // Handle preset selection
   const handleSelectPreset = (preset: PresetAmount) => {
-    setTopupAmount(preset.value)
+    setEnteredAmount(String(preset.value))
     setSelectedPreset(preset.value)
-    calculatePaymentAmount(preset.value, currentPaymentType, pancakeCurrency)
   }
 
   // Handle topup amount change
-  const handleTopupAmountChange = (amount: number) => {
-    setTopupAmount(amount)
+  const handleTopupAmountChange = (amount: string) => {
+    setEnteredAmount(amount)
     setSelectedPreset(null)
-    calculatePaymentAmount(amount, currentPaymentType, pancakeCurrency)
   }
 
   // Handle payment method selection
   const handlePaymentMethodSelect = async (method: PaymentMethod) => {
-    if (topupAmount < getMinTopupAmount(topupInfo)) return
+    if (
+      !Number.isSafeInteger(topupAmount) ||
+      topupAmount < (method.min_topup || 1)
+    ) {
+      return
+    }
 
     setSelectedPaymentMethod(method)
     setPaymentLoading(method.type)
 
     try {
-      // Calculate payment amount and show confirmation dialog
-      await calculatePaymentAmount(topupAmount, method.type, pancakeCurrency)
+      const quoted = await calculatePaymentAmount(
+        topupAmount,
+        method.type,
+        rechargeCurrency
+      )
+      if (!quoted) {
+        toast.error(t('Payment request failed'))
+        return
+      }
       setConfirmDialogOpen(true)
     } finally {
       setPaymentLoading(null)
@@ -196,26 +210,30 @@ export function Wallet(props: WalletProps) {
 
   // Handle payment confirmation
   const handlePaymentConfirm = async () => {
-    if (!selectedPaymentMethod) return
+    if (!selectedPaymentMethod || calculating || !paymentAmount) return
 
     const isPancake = isWaffoPancakePayment(selectedPaymentMethod.type)
     let success: boolean | 'quote_changed'
     if (isPancake) {
-      if (!pancakeQuote || paymentAmountCurrency !== pancakeCurrency) return
+      if (!quotedPayment || paymentAmountCurrency !== rechargeCurrency) return
       success = await processWaffoPancakePayment(
         topupAmount,
-        pancakeCurrency,
-        pancakeQuote
+        rechargeCurrency,
+        quotedPayment
       )
     } else {
-      success = await processPayment(topupAmount, selectedPaymentMethod.type)
+      success = await processPayment(
+        topupAmount,
+        selectedPaymentMethod.type,
+        quotedPayment
+      )
     }
 
     if (success === 'quote_changed') {
       await calculatePaymentAmount(
         topupAmount,
         selectedPaymentMethod.type,
-        pancakeCurrency
+        rechargeCurrency
       )
       return
     }
@@ -314,9 +332,17 @@ export function Wallet(props: WalletProps) {
                 <RechargeFormCard
                   topupInfo={topupInfo}
                   presetAmounts={presetAmounts}
+                  rechargeCurrency={rechargeCurrency}
+                  onRechargeCurrencyChange={(currency) => {
+                    setEnteredAmount(amountInput)
+                    setSelectedCurrency(currency)
+                  }}
+                  minTopup={rechargeMethods.minAmount}
+                  paymentMethods={rechargeMethods.payMethods}
                   selectedPreset={selectedPreset}
                   onSelectPreset={handleSelectPreset}
                   topupAmount={topupAmount}
+                  amountInput={amountInput}
                   onTopupAmountChange={handleTopupAmountChange}
                   paymentAmount={paymentAmount}
                   paymentAmountCurrency={paymentAmountCurrency}
@@ -334,7 +360,7 @@ export function Wallet(props: WalletProps) {
                   enableCreemTopup={topupInfo?.enable_creem_topup}
                   onCreemProductSelect={handleCreemProductSelect}
                   enableWaffoTopup={topupInfo?.enable_waffo_topup}
-                  waffoPayMethods={topupInfo?.waffo_pay_methods}
+                  waffoPayMethods={rechargeMethods.waffoMethods}
                   waffoMinTopup={topupInfo?.waffo_min_topup}
                   onWaffoMethodSelect={handleWaffoMethodSelect}
                   enableWaffoPancakeTopup={
@@ -362,20 +388,11 @@ export function Wallet(props: WalletProps) {
         paymentAmount={paymentAmount}
         paymentAmountCurrency={paymentAmountCurrency}
         paymentMethod={selectedPaymentMethod}
-        pancakeCurrency={pancakeCurrency}
-        pancakeQuotedQuota={pancakeQuote?.quota}
-        onPancakeCurrencyChange={(nextCurrency) => {
-          setSelectedPancakeCurrency(nextCurrency)
-          void calculatePaymentAmount(
-            topupAmount,
-            currentPaymentType,
-            nextCurrency
-          )
-        }}
+        rechargeCurrency={rechargeCurrency}
+        quotedQuota={quotedPayment?.quota}
         calculating={calculating}
         processing={processing || pancakeProcessing}
         discountRate={getDiscountRate()}
-        usdExchangeRate={effectiveUsdExchangeRate}
       />
 
       <AffiliateCenterDialog

@@ -3631,6 +3631,7 @@
     "No notable climbers right now": "Сейчас нет значимых поднявшихся моделей",
     "No notable drops right now": "Сейчас нет значимых упавших моделей",
     "No parameter overrides configured.": "Нет настроенных переопределений параметров.",
+    "No payment methods available in {{currency}}.": "Нет доступных способов оплаты в {{currency}}.",
     "No payment methods available. Please contact administrator.": "Нет доступных способов оплаты. Пожалуйста, свяжитесь с администратором.",
     "No payment methods configured": "Способы оплаты не настроены",
     "No payment methods configured. Click \"Add method\" or use templates to get started.": "Способы оплаты не настроены. Нажмите \"Добавить способ\" или используйте шаблоны, чтобы начать.",

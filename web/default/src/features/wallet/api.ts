@@ -42,7 +42,7 @@ import type {
   CreemPaymentResponse,
   WaffoPaymentRequest,
   WaffoPaymentResponse,
-  WaffoPancakeAmountResponse,
+  TopupQuoteResponse,
   WaffoPancakeAmountRequest,
   WaffoPancakePaymentRequest,
   WaffoPancakePaymentResponse,
@@ -82,8 +82,17 @@ export async function redeemTopupCode(
  */
 export async function calculateAmount(
   request: AmountRequest
-): Promise<AmountResponse> {
+): Promise<TopupQuoteResponse> {
   const res = await api.post('/api/user/amount', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+export async function calculateWaffoAmount(
+  request: AmountRequest
+): Promise<AmountResponse> {
+  const res = await api.post('/api/user/waffo/amount', request, {
     skipBusinessError: true,
   } as Record<string, unknown>)
   return res.data
@@ -157,7 +166,7 @@ export async function requestWaffoPayment(
  */
 export async function calculateWaffoPancakeAmount(
   request: WaffoPancakeAmountRequest
-): Promise<WaffoPancakeAmountResponse> {
+): Promise<TopupQuoteResponse> {
   const res = await api.post('/api/user/waffo-pancake/amount', request, {
     skipBusinessError: true,
   } as Record<string, unknown>)

@@ -243,13 +243,12 @@ export function BillingHistoryDialog({
                             {t('Amount')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {(record.status === 'success' &&
-                              record.credited_quota != null) ||
+                            {(record.credited_quota != null &&
+                              (record.status === 'success' ||
+                                record.credited_quota > 0)) ||
                             record.payment_method === 'creem'
                               ? formatQuotaWithCurrency(
-                                  record.status === 'success'
-                                    ? (record.credited_quota ?? record.amount)
-                                    : record.amount,
+                                  record.credited_quota ?? record.amount,
                                   {
                                     digitsLarge: 2,
                                     digitsSmall: 2,
