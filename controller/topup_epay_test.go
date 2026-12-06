@@ -96,6 +96,7 @@ func TestEpayFaceValueQuoteCheckoutAndSettlement(t *testing.T) {
 	assert.Equal(t, "1.00", checkout.Data["money"])
 	order := model.GetTopUpByTradeNo(checkout.Data["out_trade_no"])
 	require.NotNil(t, order)
+	assert.Zero(t, order.Amount)
 	assert.Equal(t, "CNY", order.PaymentCurrency)
 	assert.EqualValues(t, 71429, order.CreditedQuota)
 	assert.EqualValues(t, 100, order.PaidCents)

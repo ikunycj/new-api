@@ -265,6 +265,9 @@ func RequestEpay(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"message": "error", "data": "wallet_quota_limit"})
 			return
 		}
+		// This order settles from CreditedQuota. Leave the legacy USD amount
+		// empty so a rollback cannot credit the CNY face value as USD.
+		topUp.Amount = 0
 		topUp.Money = payMoney.InexactFloat64()
 		topUp.PaymentCurrency = "CNY"
 		topUp.PaidCents = payMoney.Shift(2).IntPart()
