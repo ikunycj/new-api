@@ -46,7 +46,6 @@ New API 把多个模型厂商和异构接口收敛到一个可管理的入口。
 ├── common/                 # 配置、缓存、JSON、日志等公共能力
 ├── dto/ types/ constant/   # 请求 DTO、协议类型与常量
 ├── web/default/            # React 管理前端
-├── deploy/                 # 部署与运维配置
 └── docs/                   # 开发、部署和专项设计文档
 ```
 
@@ -269,7 +268,6 @@ docker build -t new-api:local .
 - [管理 API OpenAPI 描述](./docs/openapi/api.json)。
 - [模型中转接口 OpenAPI 描述](./docs/openapi/relay.json)。
 - [计费表达式说明](./pkg/billingexpr/expr.md)：动态计费和额度换算规则。
-- [压测工具说明](./deploy/loadtest/README.md)：对应压测场景的配置与执行。
 
 ## 贡献与许可证
 

@@ -1,14 +1,20 @@
 # 从人民币额度切换到美元额度
 
+本页保留历史切换与旧备份恢复流程。日常发布和空库初始化无需执行这些脚本。两份 SQL 可从引入 USD 记账的提交 `daa37e1be043b9b9551f19fa2f22a67f10c9a152` 取回。
+
 新尺度为 500,000 quota = 1 USD。若原站点的 500,000 quota = 1 CNY，维护窗口内按确认的切换汇率 R 折算存量，`新 quota = round(旧 quota / R)`。例如 R = 7 时，3,500,000 旧 quota 迁移成 500,000 新 quota，切换当日仍等值 ¥7。普通额度四舍五入到整数，有限订阅的总额最小为 1 quota，保留 0 的不限额含义。
 
 1. 先在备份库演练。确认旧余额按人民币记账，并确定切换汇率。切换汇率为 7 时，旧 ¥68 的 34,000,000 quota 迁移为 4,857,143 quota，显示约 ¥68.00 或 $9.71。没有历史数据的新库会由主节点自动建立 USD 标记。已有数据且经对账确认一直使用 USD 的库，由维护者只写入 `options` 中的 `QuotaAccountingBasis=USD`。若库已有新旧口径混记，先按上线时间、订单和流水重建应迁移的额度，整库脚本仅适用于尚未切换的库。
 2. 进入维护窗口，暂停新模型请求、任务和支付下单。完成运行中的请求和任务，以及待支付订单和退款对账。等待批量扣费落库，停止所有写入主库、日志库和额度缓存的应用节点及维护任务，再备份两库和支付配置。停写期间的新模型请求不扣额度。待支付订单必须按各网关的实际状态处理，迁移脚本会拦截仍未完成的订单和任务。
-3. 对主库执行 [额度迁移](../../bin/migration_cny_to_usd_quota.sql)。对实际使用的 PostgreSQL 日志库执行 [日志迁移](../../bin/migration_cny_to_usd_log_quota.sql)。复用主库的部署在同一个库执行两份脚本。两次执行使用同一个切换汇率。执行日志脚本时，PostgreSQL 会话时区使用应用的本地时区，以便匹配渠道日汇总。
+3. 从历史提交提取两份脚本，然后连接对应的 PostgreSQL 数据库执行。复用主库的部署在同一个库执行两份脚本。两次执行使用同一个切换汇率。执行日志脚本时，PostgreSQL 会话时区使用应用的本地时区，以便匹配渠道日汇总。
 
 ```sh
-psql -v ON_ERROR_STOP=1 -v cutover_rate="$CUTOVER_RATE" -f bin/migration_cny_to_usd_quota.sql
-PGOPTIONS="-c timezone=$APP_TIMEZONE" psql -v ON_ERROR_STOP=1 -v cutover_rate="$CUTOVER_RATE" -f bin/migration_cny_to_usd_log_quota.sql
+cutover_commit=daa37e1be043b9b9551f19fa2f22a67f10c9a152
+git show "$cutover_commit:bin/migration_cny_to_usd_quota.sql" > migration_cny_to_usd_quota.sql
+git show "$cutover_commit:bin/migration_cny_to_usd_log_quota.sql" > migration_cny_to_usd_log_quota.sql
+
+psql -v ON_ERROR_STOP=1 -v cutover_rate="$CUTOVER_RATE" -f migration_cny_to_usd_quota.sql
+PGOPTIONS="-c timezone=$APP_TIMEZONE" psql -v ON_ERROR_STOP=1 -v cutover_rate="$CUTOVER_RATE" -f migration_cny_to_usd_log_quota.sql
 ```
 
 4. 核对用户和令牌余额、订阅剩余额度、返佣余额、看板消费总额，以及历史日志原始扣费。历史支付金额及已记录的币种保留原值，到账额度按新基准换算。日志逐条保留原始 quota。显示及对账优先读历史汇率，缺少历史汇率时使用切换汇率。两库都核对通过后再继续。

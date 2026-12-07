@@ -118,7 +118,7 @@ if [[ $local_go_version != "$expected_go_version" ]]; then
   exit 1
 fi
 
-build_script_sha=$(sha256_file "$repo_root/.codex/skills/deploy-new-api/scripts/build-release.sh")
+build_script_sha=$(sha256_file "${BASH_SOURCE[0]}")
 short_sha=${commit_sha:0:12}
 release="${short_sha}-v1"
 build_time=$(date -u '+%Y-%m-%dT%H:%M:%SZ')

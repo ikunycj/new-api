@@ -3,7 +3,7 @@
 //
 // Run from the repository root, for example:
 //
-//	go run .codex/skills/upstream-pricing-expression/scripts/validate_expression.go \
+//	go run .agents/skills/upstream-pricing-expression/scripts/validate_expression.go \
 //	  -expr 'tier("base", p * 1.5 + cr * 0.05 + c * 4.5)'
 //
 // This validates syntax and arithmetic only. Time functions still use the

@@ -9,8 +9,6 @@
 | [开发、构建与部署](deployment/README.md) | 本地开发、环境配置边界、发布入口、验证与回滚 |
 | [前端文档维护](development/frontend-docs.md) | TSX 正文、路由注册、中文预渲染、缓存和图片约定 |
 | [翻译术语与贡献入口](i18n/README.md) | 中英、法语、俄语术语表及前端翻译约定 |
-| [部署制品说明](../deploy/README.md) | 原生二进制制品目录 |
-| [压测工具](../deploy/loadtest/README.md) | 压测配置与执行说明 |
 
 ## 渠道与路由
 

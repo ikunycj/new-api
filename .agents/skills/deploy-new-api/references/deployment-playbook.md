@@ -97,7 +97,7 @@ Upload the archive and remote script to a staging path, not over the live binary
 ```powershell
 scp <archive> ${deployHost}:/opt/new-api/
 $repoRoot = git rev-parse --show-toplevel
-scp "$repoRoot/.codex/skills/deploy-new-api/scripts/deploy-binary.sh" ${deployHost}:/opt/new-api/
+scp "$repoRoot/.agents/skills/deploy-new-api/scripts/deploy-binary.sh" ${deployHost}:/opt/new-api/
 ```
 
 Compare the local and remote archive hashes before extraction:

@@ -57,20 +57,20 @@ Run the local preflight without creating anything (replace `master` with the bra
 
 ```powershell
 $repoRoot = git rev-parse --show-toplevel
-& "$repoRoot\.codex\skills\deploy-new-api\scripts\build-release.ps1" -Branch master -ValidateOnly
+& "$repoRoot\.agents\skills\deploy-new-api\scripts\build-release.ps1" -Branch master -ValidateOnly
 ```
 
 Build an exact revision:
 
 ```powershell
 $repoRoot = git rev-parse --show-toplevel
-& "$repoRoot\.codex\skills\deploy-new-api\scripts\build-release.ps1" -Branch <branch> -Commit <verified-branch-sha>
+& "$repoRoot\.agents\skills\deploy-new-api\scripts\build-release.ps1" -Branch <branch> -Commit <verified-branch-sha>
 ```
 
 On macOS/Linux, use the equivalent shell script:
 
 ```bash
-bash .codex/skills/deploy-new-api/scripts/build-release.sh \
+bash .agents/skills/deploy-new-api/scripts/build-release.sh \
   --branch ikun.love --commit <verified-ikun.love-sha>
 ```
 

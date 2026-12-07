@@ -97,7 +97,7 @@ example only; provider prices and model names must be fetched again.
 7. **Validate before delivery.** Check that all coefficients are finite and
    non-negative, every source price appears exactly once, and no unsupported
    function or variable was introduced. Run
-   `go run .codex/skills/upstream-pricing-expression/scripts/validate_expression.go`
+   `go run .agents/skills/upstream-pricing-expression/scripts/validate_expression.go`
    with the exact expression (or compile it directly with
    `billingexpr.CompileFromCache`) and, where practical, run the repository's
    billing smoke tests. Inspect the expression for the schedule boundaries,
