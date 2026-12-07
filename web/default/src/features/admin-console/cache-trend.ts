@@ -80,16 +80,27 @@ export function buildCacheTrendChartValues(
 
     const time = formatChartTime(timestamp, timeGranularity)
     times.add(time)
-    const inputTokens = nonNegativeNumber(point.cache_input_tokens)
-    const hitRate = Number(point.cache_hit_rate)
-    cacheMetrics.set(cacheTrendKey(time, model), {
-      CacheRate:
-        inputTokens > 0 && Number.isFinite(hitRate) ? Math.max(hitRate, 0) : 0,
+    const key = cacheTrendKey(time, model)
+    const previous = cacheMetrics.get(key)
+    const inputTokens =
+      (previous?.CacheInputTokens ?? 0) +
+      nonNegativeNumber(point.cache_input_tokens)
+    const readTokens =
+      (previous?.CacheReadTokens ?? 0) +
+      nonNegativeNumber(point.cache_read_tokens)
+    cacheMetrics.set(key, {
+      CacheRate: inputTokens > 0 ? (readTokens / inputTokens) * 100 : 0,
       CacheInputTokens: inputTokens,
-      CacheReadTokens: nonNegativeNumber(point.cache_read_tokens),
-      CacheWriteTokens: nonNegativeNumber(point.cache_write_tokens),
-      CacheHitRequests: nonNegativeNumber(point.cache_hit_requests),
-      CacheEligibleRequests: nonNegativeNumber(point.cache_eligible_requests),
+      CacheReadTokens: readTokens,
+      CacheWriteTokens:
+        (previous?.CacheWriteTokens ?? 0) +
+        nonNegativeNumber(point.cache_write_tokens),
+      CacheHitRequests:
+        (previous?.CacheHitRequests ?? 0) +
+        nonNegativeNumber(point.cache_hit_requests),
+      CacheEligibleRequests:
+        (previous?.CacheEligibleRequests ?? 0) +
+        nonNegativeNumber(point.cache_eligible_requests),
     })
   }
 

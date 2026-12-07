@@ -68,5 +68,5 @@ func verifyQuotaLogCutover(mainDB, logDB *gorm.DB) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("log database quota cutover does not match the primary database: run bin/migration_cny_to_usd_log_quota.sql with the same rate")
+	return fmt.Errorf("log database quota cutover does not match the primary database: see docs/billing/usd-quota-cutover.md for recovery")
 }

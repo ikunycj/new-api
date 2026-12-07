@@ -256,37 +256,76 @@ func TestUpdateChannelStatusRestoresMemoryCacheMembership(t *testing.T) {
 }
 
 func TestEditChannelByTagOnlyUpdatesOriginallyMatchedChannels(t *testing.T) {
-	setupChannelUpdateTestDB(t)
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{})
 	oldTag := "old"
 	newTag := "new"
-	zeroWeight := uint(0)
 	require.NoError(t, DB.Create(&[]Channel{
-		{Id: 95004, Tag: &oldTag, Models: "model-old", Group: "pricing-a", Status: common.ChannelStatusEnabled, Weight: common.GetPointer(uint(10))},
-		{Id: 95005, Tag: &newTag, Models: "model-existing", Group: "pricing-a", Status: common.ChannelStatusEnabled, Weight: common.GetPointer(uint(20))},
+		{Id: 95004, Tag: &oldTag, Models: "model-old", Group: "pricing-a", Status: common.ChannelStatusEnabled},
+		{Id: 95005, Tag: &newTag, Models: "model-existing", Group: "pricing-a", Status: common.ChannelStatusEnabled},
 	}).Error)
 	require.NoError(t, DB.Create(&[]Ability{
-		{Group: "pricing-a", Model: "model-old", ChannelId: 95004, Enabled: true, Weight: 10, Tag: &oldTag},
-		{Group: "pricing-a", Model: "model-existing", ChannelId: 95005, Enabled: true, Weight: 20, Tag: &newTag},
+		{Group: "pricing-a", Model: "model-old", ChannelId: 95004, Enabled: true, Tag: &oldTag},
+		{Group: "pricing-a", Model: "model-existing", ChannelId: 95005, Enabled: true, Tag: &newTag},
 	}).Error)
 
 	models := "model-updated"
-	require.NoError(t, EditChannelByTag(oldTag, &newTag, nil, &models, nil, &zeroWeight, nil, nil))
+	require.NoError(t, EditChannelByTag(oldTag, &newTag, nil, &models, nil, nil, nil))
 
 	var updated Channel
 	require.NoError(t, DB.First(&updated, 95004).Error)
 	assert.Equal(t, newTag, *updated.Tag)
 	assert.Equal(t, models, updated.Models)
-	require.NotNil(t, updated.Weight)
-	assert.Zero(t, *updated.Weight)
 	var updatedAbilities []Ability
 	require.NoError(t, DB.Where("channel_id = ?", updated.Id).Find(&updatedAbilities).Error)
 	require.Len(t, updatedAbilities, 1)
 	assert.Equal(t, models, updatedAbilities[0].Model)
-	assert.Zero(t, updatedAbilities[0].Weight)
 
 	var existingAbilities []Ability
 	require.NoError(t, DB.Where("channel_id = ?", 95005).Find(&existingAbilities).Error)
 	require.Len(t, existingAbilities, 1)
 	assert.Equal(t, "model-existing", existingAbilities[0].Model)
-	assert.Equal(t, uint(20), existingAbilities[0].Weight)
+}
+
+func TestInheritedChannelNotesAndTagGroups(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{})
+	const builtin = "https://api.openai.com"
+	const custom = "https://example.test/proxy"
+	channels := []Channel{
+		{Id: 1, Type: 1, Name: "test", Group: "default", Models: "m"},
+		{Id: 2, Type: 1, Name: "test", Tag: common.GetPointer("\t"), BaseURL: common.GetPointer(custom)},
+		{Id: 3, Type: 8, Name: "test", Tag: common.GetPointer(custom), Remark: common.GetPointer("manual")},
+		{Id: 4, Type: 8, Name: "test"},
+	}
+	require.NoError(t, DB.Create(&channels).Error)
+	tags, err := GetPaginatedTags(0, 10)
+	require.NoError(t, err)
+	require.Len(t, tags, 2)
+	assert.Equal(t, builtin, *tags[0])
+	assert.Equal(t, custom, *tags[1])
+	count, err := CountAllTags()
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, count)
+	search, err := SearchTags("test", "", "", false)
+	require.NoError(t, err)
+	assert.Equal(t, tags, search)
+	members, err := GetChannelsByTag(custom, false, false)
+	require.NoError(t, err)
+	require.Len(t, members, 2)
+	for _, ch := range members {
+		ch.ResolveNotesForDisplay()
+		assert.Equal(t, custom, *ch.Tag)
+		if ch.Id == 2 {
+			assert.True(t, ch.TagInherited)
+			assert.Equal(t, custom, *ch.Remark)
+		} else {
+			assert.False(t, ch.TagInherited)
+			assert.Equal(t, "manual", *ch.Remark)
+		}
+	}
+	ch := Channel{Id: 1, BaseURL: common.GetPointer(custom)}
+	require.NoError(t, ch.Update("base_url"))
+	ch.ResolveNotesForDisplay()
+	assert.Equal(t, custom, *ch.Tag)
+	assert.Equal(t, custom, *ch.Remark)
+	assert.True(t, ch.TagInherited && ch.RemarkInherited)
 }

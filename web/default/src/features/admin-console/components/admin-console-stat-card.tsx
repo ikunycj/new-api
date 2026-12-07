@@ -58,7 +58,7 @@ export function AdminConsoleStatCard(props: AdminConsoleStatCardProps) {
           </IconBadge>
         </CardAction>
       </CardHeader>
-      <CardContent className='flex min-w-0 flex-1 flex-col justify-end gap-1'>
+      <CardContent className='flex min-w-0 flex-1 flex-col gap-1'>
         {props.loading ? (
           <Skeleton className='h-7 w-28' />
         ) : (
@@ -66,13 +66,14 @@ export function AdminConsoleStatCard(props: AdminConsoleStatCardProps) {
             {props.value}
           </div>
         )}
-        {props.loading ? (
-          <Skeleton className='h-4 w-36' />
-        ) : (
-          <div className='text-muted-foreground min-h-4 text-xs leading-4'>
-            {props.detail}
-          </div>
-        )}
+        {props.detail != null &&
+          (props.loading ? (
+            <Skeleton className='h-4 w-36' />
+          ) : (
+            <div className='text-muted-foreground min-h-4 text-xs leading-4'>
+              {props.detail}
+            </div>
+          ))}
       </CardContent>
     </Card>
   )

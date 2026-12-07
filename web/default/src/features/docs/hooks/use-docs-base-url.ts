@@ -20,7 +20,6 @@ import { useStatus } from '@/hooks/use-status'
 import { getPublicBootstrap } from '@/lib/public-bootstrap'
 
 export const PRERENDER_SERVER_ADDRESS = '__NEW_API_SERVER_ADDRESS__'
-export const PRERENDER_WEBSOCKET_ADDRESS = '__NEW_API_WEBSOCKET_ADDRESS__'
 
 function resolveDocsBaseUrl(configuredAddress?: unknown): string {
   if (
@@ -31,11 +30,6 @@ function resolveDocsBaseUrl(configuredAddress?: unknown): string {
   }
 
   return typeof window === 'undefined' ? '' : window.location.origin
-}
-
-export function resolveDocsWebSocketBaseUrl(baseUrl: string): string {
-  if (baseUrl === PRERENDER_SERVER_ADDRESS) return PRERENDER_WEBSOCKET_ADDRESS
-  return baseUrl.replace(/^https:\/\//, 'wss://').replace(/^http:\/\//, 'ws://')
 }
 
 export function useDocsBaseUrl(): string {

@@ -1102,6 +1102,7 @@ const newKeys = {
       'Результат не сохранён; запустите тест снова',
   },
   vi: {
+    and: 'và',
     'Failed to prepare the CC Switch usage query':
       'Không thể thiết lập truy vấn mức sử dụng trong CC Switch',
     'CC Switch usage queries require an HTTPS server address':

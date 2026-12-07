@@ -276,7 +276,6 @@ export const DEFAULT_CHANNEL_VALUES = {
   models: '',
   group: '',
   status: CHANNEL_STATUS.ENABLED,
-  weight: 0,
   auto_ban: 0,
   remark: '',
 } as const
@@ -356,7 +355,6 @@ export const FIELD_DESCRIPTIONS = {
   GROUP: 'Pricing groups that can access this channel.',
   MODEL_MAPPING:
     'Map request model names to actual provider model names (JSON format)',
-  WEIGHT: 'Used for load balancing. Higher weight = more requests',
   TEST_MODEL: 'Model to use when testing channel connectivity',
   AUTO_BAN: 'Automatically disable channel on repeated failures',
   UPSTREAM_MAX_RETRIES:

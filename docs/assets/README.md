@@ -20,4 +20,4 @@
 | 10 | [7baccf19a4e37a80731edcde5bcb7368.png](screenshots/cc-switch/7baccf19a4e37a80731edcde5bcb7368.png) | 填写模型配置 |
 | 11 | [3ecbd61ee8ef9c1e5aba8a1373e751c2.png](screenshots/cc-switch/3ecbd61ee8ef9c1e5aba8a1373e751c2.png) | 启用供应商 |
 
-页面采用 760px、1520px 的带哈希 WebP，路径、尺寸及说明以 [cc-switch-screenshots.ts](../../web/default/src/features/docs/components/cc-switch-screenshots.ts) 为准，发布资源在 [public/static/image/docs/cc-switch](../../web/default/public/static/image/docs/cc-switch/)。修改源图后同步重新生成发布图和 TSX 引用，具体约定见 [前端文档维护](../development/frontend-docs.md)。
+首批发布用 WebP 随[文档迁移数据](../../model/public_site_documents/images/cc-switch/)导入。后续更新由后台上传并引用新图片，见[站点文档维护](../development/frontend-docs.md)。

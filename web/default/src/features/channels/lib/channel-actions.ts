@@ -35,7 +35,6 @@ import {
   disableTagChannels,
   deleteDisabledChannels,
   fixChannelAbilities,
-  editTagChannels,
   testAllChannels,
   updateAllChannelsBalance,
   updateChannelBalance,
@@ -214,7 +213,6 @@ export async function handleDeleteChannel(
 export async function handleUpdateChannelField(
   id: number,
   fieldName:
-    | 'weight'
     | 'price_multiplier'
     | 'upstream_max_retries'
     | 'max_concurrency',
@@ -226,52 +224,16 @@ export async function handleUpdateChannelField(
     const response = await updateChannel(id, { [fieldName]: value })
     if (response.success) {
       // Show success toast with field name
-      let fieldLabel = i18next.t('Weight')
+      let fieldLabel = '并发'
       if (fieldName === 'price_multiplier') {
         fieldLabel = i18next.t('Channel price multiplier')
       } else if (fieldName === 'upstream_max_retries') {
         fieldLabel = i18next.t('Retry Times')
-      } else if (fieldName === 'max_concurrency') {
-        fieldLabel = '并发'
       }
       toast.success(
         i18next.t('{{field}} updated to {{value}}', {
           field: fieldLabel,
           value,
-        })
-      )
-      queryClient?.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
-      onSuccess?.()
-    } else {
-      toast.error(response.message || i18next.t(ERROR_MESSAGES.UPDATE_FAILED))
-    }
-  } catch {
-    toast.error(i18next.t(ERROR_MESSAGES.UPDATE_FAILED))
-  }
-}
-
-/**
- * Update a specific field for all channels with a tag
- */
-export async function handleUpdateTagField(
-  tag: string,
-  fieldName: 'weight',
-  value: number,
-  queryClient?: QueryClient,
-  onSuccess?: () => void
-): Promise<void> {
-  try {
-    const params = { tag, [fieldName]: value }
-    const response = await editTagChannels(params)
-    if (response.success) {
-      // Show success toast with field name
-      const fieldLabel =
-        fieldName.charAt(0).toUpperCase() + fieldName.slice(1).toLowerCase()
-      toast.success(
-        i18next.t('{{field}} updated to {{value}} for tag: {{tag}}', {
-          field: fieldLabel,
-          value,
-          tag,
         })
       )
       queryClient?.invalidateQueries({ queryKey: channelsQueryKeys.lists() })

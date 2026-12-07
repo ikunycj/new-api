@@ -80,6 +80,7 @@ export const SECURITY_DEFAULT_SECTION = 'rate-limit'
 
 export const SITE_SECTION_IDS: readonly string[] = [
   'system-info',
+  'setdocs',
   'notice',
   'header-navigation',
   'sidebar-modules',

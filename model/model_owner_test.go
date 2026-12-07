@@ -21,7 +21,6 @@ func insertPreferredOwnerCandidate(
 	modelName string,
 	group string,
 	channelType int,
-	weight uint,
 	channelStatus int,
 	abilityEnabled bool,
 ) {
@@ -38,7 +37,6 @@ func insertPreferredOwnerCandidate(
 		Model:     modelName,
 		ChannelId: channelID,
 		Enabled:   abilityEnabled,
-		Weight:    weight,
 	}).Error)
 }
 
@@ -55,7 +53,7 @@ func TestGetPreferredModelOwnerChannelTypes(t *testing.T) {
 		{
 			name: "openai only",
 			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeOpenAI, 0, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeOpenAI, common.ChannelStatusEnabled, true)
 			},
 			groups:   []string{"default"},
 			expected: constant.ChannelTypeOpenAI,
@@ -64,37 +62,17 @@ func TestGetPreferredModelOwnerChannelTypes(t *testing.T) {
 		{
 			name: "codex only",
 			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeCodex, 0, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeCodex, common.ChannelStatusEnabled, true)
 			},
 			groups:   []string{"default"},
 			expected: constant.ChannelTypeCodex,
 			found:    true,
 		},
 		{
-			name: "weight wins",
+			name: "lowest channel id wins within a group",
 			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeOpenAI, 100, common.ChannelStatusEnabled, true)
-				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeCodex, 0, common.ChannelStatusEnabled, true)
-			},
-			groups:   []string{"default"},
-			expected: constant.ChannelTypeOpenAI,
-			found:    true,
-		},
-		{
-			name: "higher weight wins",
-			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeOpenAI, 10, common.ChannelStatusEnabled, true)
-				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeCodex, 20, common.ChannelStatusEnabled, true)
-			},
-			groups:   []string{"default"},
-			expected: constant.ChannelTypeCodex,
-			found:    true,
-		},
-		{
-			name: "channel id stabilizes exact ties",
-			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeCodex, 10, common.ChannelStatusEnabled, true)
-				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeOpenAI, 10, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeCodex, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeOpenAI, common.ChannelStatusEnabled, true)
 			},
 			groups:   []string{"default"},
 			expected: constant.ChannelTypeOpenAI,
@@ -103,18 +81,18 @@ func TestGetPreferredModelOwnerChannelTypes(t *testing.T) {
 		{
 			name: "group filter excludes other groups",
 			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 1, modelName, "vip", constant.ChannelTypeCodex, 100, common.ChannelStatusEnabled, true)
-				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeOpenAI, 0, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 1, modelName, "vip", constant.ChannelTypeCodex, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeOpenAI, common.ChannelStatusEnabled, true)
 			},
 			groups:   []string{"default"},
 			expected: constant.ChannelTypeOpenAI,
 			found:    true,
 		},
 		{
-			name: "first supporting group wins before channel weight",
+			name: "first supporting group wins",
 			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 1, modelName, "fallback", constant.ChannelTypeCodex, 100, common.ChannelStatusEnabled, true)
-				insertPreferredOwnerCandidate(t, 2, modelName, "preferred", constant.ChannelTypeOpenAI, 0, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 1, modelName, "fallback", constant.ChannelTypeCodex, common.ChannelStatusEnabled, true)
+				insertPreferredOwnerCandidate(t, 2, modelName, "preferred", constant.ChannelTypeOpenAI, common.ChannelStatusEnabled, true)
 			},
 			groups:   []string{"preferred", "fallback"},
 			expected: constant.ChannelTypeOpenAI,
@@ -123,8 +101,8 @@ func TestGetPreferredModelOwnerChannelTypes(t *testing.T) {
 		{
 			name: "disabled candidates are ignored",
 			setup: func(t *testing.T) {
-				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeCodex, 100, common.ChannelStatusEnabled, false)
-				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeOpenAI, 0, common.ChannelStatusManuallyDisabled, true)
+				insertPreferredOwnerCandidate(t, 1, modelName, "default", constant.ChannelTypeCodex, common.ChannelStatusEnabled, false)
+				insertPreferredOwnerCandidate(t, 2, modelName, "default", constant.ChannelTypeOpenAI, common.ChannelStatusManuallyDisabled, true)
 			},
 			groups: []string{"default"},
 			found:  false,

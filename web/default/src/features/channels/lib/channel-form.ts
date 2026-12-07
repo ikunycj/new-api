@@ -144,7 +144,6 @@ export const channelFormSchema = z
         isOptionalModelMapping,
         'Model mapping must be a JSON object with string values'
       ),
-    weight: z.number().optional(),
     test_model: z.string().trim().min(1, ERROR_MESSAGES.REQUIRED_TEST_MODEL),
     auto_ban: z.number().optional(),
     notify_on_status_change: z.boolean(),
@@ -159,6 +158,7 @@ export const channelFormSchema = z
     upstream_max_retries: z.number().int().min(0).max(100).nullable(),
     max_concurrency: z.number().int().min(1).max(10000).nullable(),
     price_multiplier: z.number().finite().min(0).max(1000),
+    price_multiplier_auto_sync: z.boolean(),
     price_multiplier_mode: z.enum(['usd', 'cny']),
     force_priority: z.boolean(),
     force_priority_scope: z.enum(['group', 'cross_group']),
@@ -321,7 +321,6 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   models: '',
   group: [],
   model_mapping: '',
-  weight: 0,
   test_model: '',
   auto_ban: 1,
   notify_on_status_change: false,
@@ -331,11 +330,12 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   probe_stream_enabled: true,
   iq_probe_enabled: true,
   iq_auto_disable_degraded: false,
-  iq_probe_period_minutes: 60,
+  iq_probe_period_minutes: 180,
   iq_probe_sample_count: 3,
   upstream_max_retries: 0,
   max_concurrency: 1000,
   price_multiplier: 1,
+  price_multiplier_auto_sync: true,
   price_multiplier_mode: 'usd',
   force_priority: false,
   force_priority_scope: 'group',
@@ -373,8 +373,8 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   allow_speed: false,
   claude_beta_query: false,
   disable_task_polling_sleep: false,
-  upstream_model_update_check_enabled: false,
-  upstream_model_update_auto_sync_enabled: false,
+  upstream_model_update_check_enabled: true,
+  upstream_model_update_auto_sync_enabled: true,
   upstream_model_update_ignored_models: '',
   advanced_custom: '',
 }
@@ -476,7 +476,6 @@ export function transformChannelToFormDefaults(
     models: channel.models || '',
     group: parseGroups(channel.group || ''),
     model_mapping: channel.model_mapping || '',
-    weight: channel.weight || 0,
     test_model: channel.test_model || '',
     auto_ban: channel.auto_ban ?? 0,
     notify_on_status_change: channel.notify_on_status_change ?? false,
@@ -515,13 +514,14 @@ export function transformChannelToFormDefaults(
       channel.price_multiplier ?? CHANNEL_FORM_DEFAULT_VALUES.price_multiplier,
     price_multiplier_mode:
       channel.price_multiplier_mode === 'cny' ? 'cny' : 'usd',
+    price_multiplier_auto_sync: channel.price_multiplier_auto_sync ?? false,
     force_priority: channel.force_priority ?? false,
     force_priority_scope:
       channel.force_priority_scope === 'cross_group' ? 'cross_group' : 'group',
     status: channel.status,
     status_code_mapping: channel.status_code_mapping || '',
-    tag: channel.tag || '',
-    remark: channel.remark || '',
+    tag: channel.tag_inherited ? '' : channel.tag || '',
+    remark: channel.remark_inherited ? '' : channel.remark || '',
     setting: channel.setting || '',
     param_override: channel.param_override || '',
     header_override: channel.header_override || '',
@@ -694,7 +694,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   return JSON.stringify(settingsObj)
 }
 
-function normalizeBaseUrl(value: string | undefined): string {
+export function normalizeBaseUrl(value: string | undefined): string {
   return String(value || '')
     .trim()
     .replace(/\/+$/, '')
@@ -720,7 +720,6 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     models: formData.models,
     group: formatGroups(formData.group),
     model_mapping: formData.model_mapping || null,
-    weight: formData.weight || null,
     test_model: formData.test_model.trim(),
     auto_ban: formData.auto_ban ?? 0,
     notify_on_status_change: formData.notify_on_status_change,
@@ -735,6 +734,7 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     upstream_max_retries: formData.upstream_max_retries,
     max_concurrency: formData.max_concurrency,
     price_multiplier: formData.price_multiplier,
+    price_multiplier_auto_sync: formData.price_multiplier_auto_sync,
     price_multiplier_mode: formData.price_multiplier_mode,
     force_priority: formData.force_priority,
     force_priority_scope: formData.force_priority_scope,
@@ -783,7 +783,6 @@ export function transformFormDataToUpdatePayload(
     models: formData.models,
     group: formatGroups(formData.group),
     model_mapping: formData.model_mapping || null,
-    weight: formData.weight ?? 0,
     test_model: formData.test_model.trim(),
     auto_ban: formData.auto_ban ?? 0,
     notify_on_status_change: formData.notify_on_status_change,
@@ -797,7 +796,10 @@ export function transformFormDataToUpdatePayload(
     iq_probe_sample_count: formData.iq_probe_sample_count,
     upstream_max_retries: formData.upstream_max_retries,
     max_concurrency: formData.max_concurrency,
-    price_multiplier: formData.price_multiplier,
+    ...(!formData.price_multiplier_auto_sync && {
+      price_multiplier: formData.price_multiplier,
+    }),
+    price_multiplier_auto_sync: formData.price_multiplier_auto_sync,
     price_multiplier_mode: formData.price_multiplier_mode,
     force_priority: formData.force_priority,
     force_priority_scope: formData.force_priority_scope,

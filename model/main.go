@@ -278,6 +278,9 @@ func migrateDB() error {
 	if err := removeLegacyTokenGroupRetryTimesColumn(); err != nil {
 		return err
 	}
+	if err := removeLegacyChannelWeights(); err != nil {
+		return err
+	}
 	if err := removeLegacyChannelProbePolicyColumns(); err != nil {
 		return err
 	}
@@ -300,6 +303,8 @@ func migrateDB() error {
 		&User{},
 		&PasskeyCredential{},
 		&Option{},
+		&PublicSiteFile{},
+		&PublicSiteDocumentImage{},
 		&Redemption{},
 		&Ability{},
 		&Log{},
@@ -369,11 +374,14 @@ func migrateDB() error {
 	if err := removeRetiredOptions(); err != nil {
 		return err
 	}
-	return nil
+	return migratePublicSiteDocuments()
 }
 
 func migrateDBFast() error {
 	if err := removeLegacyTokenGroupRetryTimesColumn(); err != nil {
+		return err
+	}
+	if err := removeLegacyChannelWeights(); err != nil {
 		return err
 	}
 	if err := removeLegacyChannelProbePolicyColumns(); err != nil {
@@ -472,6 +480,9 @@ func migrateDBFast() error {
 			return err
 		}
 	}
+	if err := DB.AutoMigrate(&PublicSiteFile{}, &PublicSiteDocumentImage{}); err != nil {
+		return err
+	}
 	if err := migrateAffiliateCashRewardTopUpIndex(); err != nil {
 		return err
 	}
@@ -485,6 +496,9 @@ func migrateDBFast() error {
 		return err
 	}
 	if err := removeRetiredOptions(); err != nil {
+		return err
+	}
+	if err := migratePublicSiteDocuments(); err != nil {
 		return err
 	}
 	common.SysLog("database migrated")
@@ -768,6 +782,17 @@ func migrateChannelProbePeriod() error {
 		}
 		return nil
 	})
+}
+
+func removeLegacyChannelWeights() error {
+	for _, table := range []string{"channels", "abilities"} {
+		if DB.Migrator().HasColumn(table, "weight") {
+			if err := DB.Exec("ALTER TABLE ? DROP COLUMN IF EXISTS weight", clause.Table{Name: table}).Error; err != nil {
+				return fmt.Errorf("remove legacy %s.weight: %w", table, err)
+			}
+		}
+	}
+	return nil
 }
 
 // removeLegacyChannelProbePolicyColumns 仅删除旧开关，不推导或覆盖统一开关。

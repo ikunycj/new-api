@@ -46,6 +46,17 @@ function channel(overrides: Partial<Channel> = {}): Channel {
 }
 
 describe('channel form API mapping', () => {
+  test('saves inherited notes as empty while preserving an explicit URL', () => {
+    const url = 'https://api.openai.com'
+    const defaults = transformChannelToFormDefaults(
+      channel({ tag: url, remark: url, tag_inherited: true })
+    )
+    defaults.base_url = 'https://example.test'
+    const payload = transformFormDataToUpdatePayload(defaults, 42)
+    assert.equal(payload.tag, '')
+    assert.equal(payload.remark, url)
+  })
+
   test('normalizes an invalid zero probe period and preserves zero routing values', () => {
     const defaults = transformChannelToFormDefaults(
       channel({
@@ -119,7 +130,7 @@ describe('channel form API mapping', () => {
         probe_stream_enabled: true,
         iq_probe_enabled: true,
         iq_auto_disable_degraded: false,
-        iq_probe_period_minutes: 60,
+        iq_probe_period_minutes: 180,
         iq_probe_sample_count: 3,
         upstream_max_retries: 0,
         max_concurrency: 1000,
@@ -137,12 +148,17 @@ describe('channel form API mapping', () => {
       })
     ).channel
     assert.equal(createPayload.auto_ban, 1)
+    assert.equal(createPayload.price_multiplier_auto_sync, true)
     assert.equal(createPayload.auto_probe_enabled, true)
     assert.equal(createPayload.probe_random_delay_enabled, true)
     assert.equal(createPayload.probe_stream_enabled, true)
     assert.equal(createPayload.iq_probe_enabled, true)
     assert.equal(createPayload.iq_auto_disable_degraded, false)
-    assert.equal(createPayload.iq_probe_period_minutes, 60)
+    assert.equal(createPayload.iq_probe_period_minutes, 180)
+    assert.ok(createPayload.settings)
+    const settings = JSON.parse(createPayload.settings)
+    assert.equal(settings.upstream_model_update_check_enabled, true)
+    assert.equal(settings.upstream_model_update_auto_sync_enabled, true)
     assert.equal(createPayload.iq_probe_sample_count, 3)
 
     const defaults = transformChannelToFormDefaults(
@@ -163,7 +179,7 @@ describe('channel form API mapping', () => {
     assert.equal(defaults.probe_stream_enabled, false)
     assert.equal(defaults.iq_probe_enabled, true)
     assert.equal(defaults.iq_auto_disable_degraded, false)
-    assert.equal(defaults.iq_probe_period_minutes, 60)
+    assert.equal(defaults.iq_probe_period_minutes, 180)
     assert.equal(defaults.iq_probe_sample_count, 3)
     assert.equal(defaults.upstream_max_retries, 0)
     assert.equal(defaults.max_concurrency, 1000)

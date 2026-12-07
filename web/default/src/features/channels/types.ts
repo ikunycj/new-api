@@ -42,7 +42,6 @@ export const channelSchema = z.object({
   test_model: z.string().nullish(),
   status: z.number(), // 1: enabled, 2: manual disabled, 3: auto disabled
   name: z.string(),
-  weight: z.number().nullish(),
   created_time: z.number(),
   test_time: z.number(),
   last_test_time: z.number().default(0),
@@ -66,7 +65,7 @@ export const channelSchema = z.object({
   probe_stream_enabled: z.boolean().default(false),
   iq_probe_enabled: z.boolean().default(true),
   iq_auto_disable_degraded: z.boolean().default(false),
-  iq_probe_period_minutes: z.number().default(60),
+  iq_probe_period_minutes: z.number().default(180),
   iq_probe_sample_count: z.number().default(3),
   iq_probe_degraded: z.boolean().optional(),
   iq_test_confidence: z.number().min(0).max(1).default(1),
@@ -78,6 +77,9 @@ export const channelSchema = z.object({
   max_concurrency: z.number().nullish(),
   current_concurrency: z.number().default(0),
   price_multiplier: z.number().default(1),
+  price_multiplier_auto_sync: z.boolean().default(false),
+  price_multiplier_checked_at: z.number().default(0),
+  price_multiplier_sync_error: z.string().default(''),
   price_multiplier_mode: z
     .enum(['usd', 'cny'])
     .or(z.literal(''))
@@ -96,6 +98,8 @@ export const channelSchema = z.object({
   previous_day_average_ttft_ms: z.number().default(0),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
+  tag_inherited: z.boolean().optional(),
+  remark_inherited: z.boolean().optional(),
   setting: z.string().nullish(),
   param_override: z.string().nullish(),
   header_override: z.string().nullish(),
@@ -454,7 +458,6 @@ export interface BatchSetTagParams {
 export interface TagOperationParams {
   tag: string
   new_tag?: string
-  weight?: number
   model_mapping?: string
   models?: string
   groups?: string
@@ -473,7 +476,6 @@ export interface ChannelFormData {
   models: string
   group: string
   model_mapping?: string
-  weight?: number
   test_model?: string
   auto_ban?: number
   auto_probe_enabled?: boolean
@@ -493,6 +495,7 @@ export interface ChannelFormData {
   upstream_max_retries?: number | null
   max_concurrency?: number | null
   price_multiplier?: number
+  price_multiplier_auto_sync?: boolean
   price_multiplier_mode?: 'usd' | 'cny'
   force_priority?: boolean
   force_priority_scope?: 'group' | 'cross_group'

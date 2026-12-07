@@ -16,497 +16,159 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-/* eslint-disable react/no-danger -- Documentation HTML is generated from repository-owned TSX during the build. */
-import { useNavigate } from '@tanstack/react-router'
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useState,
-  type ComponentType,
-  type LazyExoticComponent,
-} from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
-import { PublicLayout } from '@/components/layout/components/public-layout'
 import { Button } from '@/components/ui/button'
-import { getPublicBootstrap } from '@/lib/public-bootstrap'
 
 import {
-  getCachedDocsPage,
-  putCachedDocsPage,
-  type CachedDocsPage,
-} from './docs-cache'
-import { DOCS_LOCALE, type DocsRoutePath } from './docs-config'
+  DocsArticleLink,
+  DocsLayout,
+  type DocsNavigationSection,
+} from './components/docs-shell'
+import { ManagedArticle } from './components/managed-article'
+import { formatManagedArticle } from './components/managed-article-html'
 import {
-  getDocsRouteFromPathname,
-  installDocsVisibilityResume,
-  loadDocsRoute,
-  preloadDocsRoute,
-  startDocsBackgroundWarmup,
-} from './docs-loader'
-import { getPrerenderDocsPayload } from './docs-prerender-state'
+  formatManagedErrorArticle,
+  ManagedErrorSelfCheckSearch,
+} from './components/managed-error-self-check'
+import { buildDocsNavigation, getDocumentTitle } from './docs-navigation'
 import {
-  PRERENDER_SERVER_ADDRESS,
-  PRERENDER_WEBSOCKET_ADDRESS,
-  resolveDocsWebSocketBaseUrl,
-  useDocsBaseUrl,
-} from './hooks/use-docs-base-url'
+  publicDocumentQuery,
+  publicDocumentsQuery,
+  useDocumentDirectoryLocale,
+  type PublicDocument,
+} from './public-documents'
 
-export type { DocsRoutePath } from './docs-config'
-export type { DocsPayload } from './docs-loader'
+const emptyDocuments: PublicDocument[] = []
 
-interface DocsPageState {
-  cacheKey: string
-  error: boolean
-  fileName: string
-  rawHtml: string
-}
-
-let lastVisibleDocsPage: DocsPageState | undefined
-
-function DocsPendingOverlay(props: { error?: boolean; onRetry?: () => void }) {
+function DocsDirectory(props: { groups: DocsNavigationSection[] }) {
   const { t } = useTranslation()
-
+  if (props.groups.length === 0) {
+    return <p className='text-muted-foreground'>{t('No results found')}</p>
+  }
   return (
-    <div className='bg-background/60 absolute inset-0 z-10 flex items-start justify-center pt-3 backdrop-blur-[1px]'>
-      {props.error && props.onRetry ? (
-        <div className='border-border bg-card/95 text-muted-foreground flex items-center gap-3 rounded-md border px-3 py-2 text-sm shadow-sm'>
-          <span>{t('Failed to load')}</span>
-          <Button size='sm' variant='outline' onClick={props.onRetry}>
-            {t('Retry')}
-          </Button>
-        </div>
-      ) : (
-        <div className='bg-primary/70 h-0.5 w-32 animate-pulse rounded-full' />
-      )}
+    <div className='grid gap-5 sm:grid-cols-2'>
+      {props.groups.map((group) => (
+        <section
+          key={group.label}
+          className='border-border bg-card h-fit rounded-lg border px-4 pt-4 pb-3'
+        >
+          <h2 className='mb-2 text-sm font-semibold'>{group.label}</h2>
+          <ul>
+            {group.items.map((item) => (
+              <li key={item.path}>
+                <DocsArticleLink
+                  path={item.path}
+                  className='text-muted-foreground hover:text-foreground hover:bg-muted block rounded-md px-2 py-2 text-sm transition-colors'
+                >
+                  {item.label}
+                </DocsArticleLink>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   )
 }
 
-function DocsLoadingSkeleton(props: { error?: boolean; onRetry?: () => void }) {
-  const { t } = useTranslation()
-
-  if (props.error && props.onRetry) {
-    return (
-      <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
-        <main className='flex min-h-svh items-center justify-center px-4 pt-16'>
-          <div className='flex flex-col items-center gap-3'>
-            <p className='text-muted-foreground text-sm'>
-              {t('Failed to load')}
-            </p>
-            <Button size='sm' onClick={props.onRetry}>
-              {t('Retry')}
-            </Button>
-          </div>
-        </main>
-      </PublicLayout>
-    )
-  }
-
-  return (
-    <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
-      <main
-        aria-busy='true'
-        aria-label={t('Loading...')}
-        className='mx-auto grid w-full max-w-[1400px] grid-cols-1 gap-8 px-4 pt-24 md:grid-cols-[256px_minmax(0,760px)] md:px-6 xl:grid-cols-[256px_minmax(0,760px)_190px] xl:gap-12'
-      >
-        <aside className='hidden md:block'>
-          <div className='border-border bg-card h-96 animate-pulse rounded-lg border p-4' />
-        </aside>
-        <section className='min-w-0 animate-pulse space-y-6'>
-          <div className='bg-muted h-4 w-28 rounded' />
-          <div className='bg-muted h-10 w-2/3 rounded' />
-          <div className='space-y-3'>
-            <div className='bg-muted h-4 w-full rounded' />
-            <div className='bg-muted h-4 w-5/6 rounded' />
-            <div className='bg-muted h-4 w-3/4 rounded' />
-          </div>
-          <div className='bg-muted h-56 w-full rounded-lg' />
-        </section>
-        <aside className='hidden xl:block'>
-          <div className='border-border h-48 animate-pulse border-l pl-5' />
-        </aside>
-      </main>
-    </PublicLayout>
-  )
-}
-
-const developmentDocsLoaders = import.meta.env.DEV
-  ? {
-      '/docs': () =>
-        import('./overview').then((module) => ({
-          default: module.DocsOverview,
-        })),
-      '/docs/quick-start': () =>
-        import('./quick-start').then((module) => ({
-          default: module.DocsQuickStart,
-        })),
-      '/docs/client-models': () =>
-        import('./client-models').then((module) => ({
-          default: module.DocsClientModels,
-        })),
-      '/docs/integrations': () =>
-        import('./integration-guide').then((module) => ({
-          default: module.DocsIntegrationGuide,
-        })),
-      '/docs/api/integration': () =>
-        import('./ai-model-api').then((module) => ({
-          default: module.DocsApiIntegration,
-        })),
-      '/docs/api/text-chat': () =>
-        import('./api-text-chat').then((module) => ({
-          default: module.DocsApiTextChat,
-        })),
-      '/docs/api/multimodal': () =>
-        import('./api-multimodal').then((module) => ({
-          default: module.DocsApiMultimodal,
-        })),
-      '/docs/api/compatibility': () =>
-        import('./api-compatibility').then((module) => ({
-          default: module.DocsApiCompatibility,
-        })),
-      '/docs/model-pricing': () =>
-        import('./model-pricing').then((module) => ({
-          default: module.DocsModelPricing,
-        })),
-      '/docs/referral-rewards': () =>
-        import('./referral-rewards').then((module) => ({
-          default: module.DocsReferralRewards,
-        })),
-      '/docs/error-self-check': () =>
-        import('./error-self-check').then((module) => ({
-          default: module.DocsErrorSelfCheck,
-        })),
-      '/docs/tools/cc-switch': () =>
-        import('./cc-switch-guide').then((module) => ({
-          default: module.DocsCcSwitch,
-        })),
-      '/docs/tools/claude-code': () =>
-        import('./claude-code-guide').then((module) => ({
-          default: module.DocsClaudeCode,
-        })),
-      '/docs/tools/codex': () =>
-        import('./codex-guide').then((module) => ({
-          default: module.DocsCodex,
-        })),
-      '/docs/tools/gemini': () =>
-        import('./gemini-guide').then((module) => ({
-          default: module.DocsGemini,
-        })),
-      '/docs/tools/hermes': () =>
-        import('./hermes-guide').then((module) => ({
-          default: module.DocsHermes,
-        })),
-      '/docs/tools/openclaw': () =>
-        import('./openclaw-guide').then((module) => ({
-          default: module.DocsOpenClaw,
-        })),
-      '/docs/tools/opencode': () =>
-        import('./opencode-guide').then((module) => ({
-          default: module.DocsOpenCode,
-        })),
-    }
-  : undefined
-
-const developmentDocsComponents = new Map<
-  DocsRoutePath,
-  LazyExoticComponent<ComponentType>
->()
-let lastDevelopmentComponent: LazyExoticComponent<ComponentType> | undefined
-
-function LoadedDevelopmentDocs(props: {
-  component: LazyExoticComponent<ComponentType>
+function DocsFeedback(props: {
+  state: 'pending' | 'error' | 'missing'
+  onRetry: () => void
 }) {
-  useEffect(() => {
-    lastDevelopmentComponent = props.component
-  }, [props.component])
-  const Component = props.component
-  return <Component />
-}
-
-function DevelopmentDocsPage(props: { route: DocsRoutePath }) {
-  const loader = developmentDocsLoaders?.[props.route]
-  if (!loader) return null
-
-  let Component = developmentDocsComponents.get(props.route)
-  if (!Component) {
-    Component = lazy(loader)
-    developmentDocsComponents.set(props.route, Component)
-  }
-
-  const PreviousComponent = lastDevelopmentComponent
-  return (
-    <Suspense
-      fallback={
-        PreviousComponent ? (
-          <div className='relative'>
-            <PreviousComponent />
-            <DocsPendingOverlay />
-          </div>
-        ) : (
-          <DocsLoadingSkeleton />
-        )
-      }
-    >
-      <LoadedDevelopmentDocs component={Component} />
-    </Suspense>
-  )
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
-function resolveDocsHtml(rawHtml: string, baseUrl: string): string {
-  return rawHtml
-    .replaceAll(PRERENDER_SERVER_ADDRESS, escapeHtml(baseUrl))
-    .replaceAll(
-      PRERENDER_WEBSOCKET_ADDRESS,
-      escapeHtml(resolveDocsWebSocketBaseUrl(baseUrl))
-    )
-}
-
-function restoreServerAddressMarkers(html: string, baseUrl: string): string {
-  if (!baseUrl) return html
-  return html
-    .replaceAll(escapeHtml(baseUrl), PRERENDER_SERVER_ADDRESS)
-    .replaceAll(
-      escapeHtml(resolveDocsWebSocketBaseUrl(baseUrl)),
-      PRERENDER_WEBSOCKET_ADDRESS
-    )
-}
-
-function getInitialState(route: DocsRoutePath, baseUrl: string): DocsPageState {
-  const cacheKey = `${DOCS_LOCALE}:${route}`
-  const prerenderDocsPayload = getPrerenderDocsPayload()
-  if (
-    prerenderDocsPayload?.route === route &&
-    prerenderDocsPayload.locale === DOCS_LOCALE
-  ) {
-    return {
-      cacheKey,
-      error: false,
-      fileName: prerenderDocsPayload.fileName,
-      rawHtml: prerenderDocsPayload.html,
-    }
-  }
-
-  if (typeof document !== 'undefined') {
-    const bootstrap = getPublicBootstrap()?.docs
-    const host = document.querySelector<HTMLElement>('[data-doc-content-host]')
-    if (bootstrap?.route === route && host?.dataset.docContentHost === route) {
-      return {
-        cacheKey,
-        error: false,
-        fileName: bootstrap.file_name,
-        rawHtml: restoreServerAddressMarkers(host.innerHTML, baseUrl),
-      }
-    }
-  }
-
-  return { cacheKey, error: false, fileName: '', rawHtml: '' }
-}
-
-function CachedDocsPage(props: { route: DocsRoutePath }) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
-  const baseUrl = useDocsBaseUrl()
-  const cacheKey = `${DOCS_LOCALE}:${props.route}`
-  const [retryKey, setRetryKey] = useState(0)
-  const [initialPage] = useState(() => getInitialState(props.route, baseUrl))
-  const [page, setPage] = useState<DocsPageState>(initialPage)
-  const [isLoading, setIsLoading] = useState(!initialPage.rawHtml)
-  const [hasError, setHasError] = useState(false)
-
-  useEffect(() => {
-    let active = true
-
-    const load = async () => {
-      if (!initialPage.rawHtml) setIsLoading(true)
-      setHasError(false)
-      const initial = initialPage.rawHtml ? initialPage : undefined
-      if (initial?.rawHtml && initial.fileName) {
-        await putCachedDocsPage({
-          fileName: initial.fileName,
-          html: initial.rawHtml,
-          key: cacheKey,
-          savedAt: Date.now(),
-        })
-      }
-
-      const cached = await getCachedDocsPage(cacheKey)
-      if (!active) return
-      const initialCachedPage: CachedDocsPage | undefined = initial
-        ? {
-            key: cacheKey,
-            fileName: initial.fileName,
-            html: initial.rawHtml,
-            savedAt: Date.now(),
-          }
-        : undefined
-      const visibleCachedPage = initialCachedPage ?? cached
-      if (visibleCachedPage?.html) {
-        setPage({
-          cacheKey,
-          error: false,
-          fileName: visibleCachedPage.fileName,
-          rawHtml: visibleCachedPage.html,
-        })
-        setIsLoading(false)
-      }
-
-      try {
-        const loaded = await loadDocsRoute(props.route, visibleCachedPage)
-        if (!active) return
-        setPage({
-          cacheKey,
-          error: false,
-          fileName: loaded.fileName,
-          rawHtml: loaded.html,
-        })
-        setIsLoading(false)
-        setHasError(false)
-        startDocsBackgroundWarmup(props.route)
-      } catch {
-        if (!active) return
-        setIsLoading(false)
-        setHasError(true)
-      }
-    }
-
-    void load()
-    return () => {
-      active = false
-    }
-  }, [cacheKey, initialPage, props.route, retryKey])
-
-  useEffect(() => {
-    installDocsVisibilityResume()
-    if (
-      typeof window !== 'undefined' &&
-      page.cacheKey === cacheKey &&
-      page.rawHtml
-    ) {
-      lastVisibleDocsPage = page
-    }
-  }, [cacheKey, page])
-
-  const handleClick = async (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-
-    const copyButton = target.closest<HTMLElement>('[data-doc-copy="true"]')
-    if (copyButton) {
-      event.preventDefault()
-      const code = copyButton
-        .closest('[data-doc-code-block="true"]')
-        ?.querySelector('pre code')?.textContent
-      try {
-        await navigator.clipboard.writeText(code ?? '')
-        toast.success(t('Code copied'))
-      } catch {
-        toast.error(t('Could not copy code'))
-      }
-      return
-    }
-
-    const anchor = target.closest<HTMLAnchorElement>('a[href]')
-    if (anchor?.getAttribute('href')?.startsWith('#')) return
-    if (
-      !anchor ||
-      anchor.target ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
-      return
-    }
-    const url = new URL(anchor.href, window.location.origin)
-    if (
-      url.origin !== window.location.origin ||
-      url.pathname.startsWith('/api/') ||
-      url.pathname.startsWith('/v1/') ||
-      url.pathname.startsWith('/static/')
-    ) {
-      return
-    }
-    const targetRoute = getDocsRouteFromPathname(url.pathname)
-    if (targetRoute && targetRoute !== props.route) {
-      preloadDocsRoute(targetRoute)
-    }
-    event.preventDefault()
-    const search = Object.fromEntries(url.searchParams.entries())
-    await navigate({
-      to: url.pathname as never,
-      ...(Object.keys(search).length > 0 ? { search: search as never } : {}),
-      hash: url.hash,
-    })
-  }
-
-  const handleIntent = (
-    event: React.MouseEvent<HTMLDivElement> | React.FocusEvent<HTMLDivElement>
-  ) => {
-    const target = event.target
-    if (!(target instanceof Element)) return
-    const anchor = target.closest<HTMLAnchorElement>('a[href]')
-    if (!anchor) return
-    const route = getDocsRouteFromPathname(
-      new URL(anchor.href, window.location.origin).pathname
-    )
-    if (route && route !== props.route) preloadDocsRoute(route)
-  }
-
-  const currentPage =
-    page.cacheKey === cacheKey && page.rawHtml ? page : undefined
-  const visiblePage = currentPage ?? lastVisibleDocsPage
-  if (!visiblePage?.rawHtml) {
-    return hasError ? (
-      <DocsLoadingSkeleton
-        error
-        onRetry={() => setRetryKey((value) => value + 1)}
-      />
-    ) : (
-      <DocsLoadingSkeleton />
-    )
-  }
-
-  return (
-    <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
-      <div className='relative'>
-        <div
-          aria-busy={isLoading || hasError}
-          data-doc-content-host={props.route}
-          onClick={(event) => void handleClick(event)}
-          onMouseOver={handleIntent}
-          onFocusCapture={handleIntent}
-          dangerouslySetInnerHTML={{
-            __html: resolveDocsHtml(visiblePage.rawHtml, baseUrl),
-          }}
-        />
-        {(isLoading || hasError) && (
-          <DocsPendingOverlay
-            error={hasError}
-            onRetry={() => setRetryKey((value) => value + 1)}
-          />
-        )}
+  if (props.state === 'error') {
+    return (
+      <div className='flex items-center gap-3'>
+        <p role='alert' className='text-muted-foreground text-sm'>
+          {t('Failed to load')}
+        </p>
+        <Button size='sm' variant='outline' onClick={props.onRetry}>
+          {t('Retry')}
+        </Button>
       </div>
-    </PublicLayout>
+    )
+  }
+  if (props.state === 'missing') {
+    return <p className='text-muted-foreground'>{t('Content not found.')}</p>
+  }
+  return (
+    <div aria-busy='true' aria-label={t('Loading...')} className='space-y-3'>
+      <div className='bg-muted h-4 w-full animate-pulse rounded' />
+      <div className='bg-muted h-4 w-5/6 animate-pulse rounded' />
+      <div className='bg-muted h-4 w-3/4 animate-pulse rounded' />
+    </div>
   )
 }
 
-export function DocsPage(props: { route: DocsRoutePath }) {
-  return import.meta.env.DEV ? (
-    <DevelopmentDocsPage route={props.route} />
-  ) : (
-    <CachedDocsPage route={props.route} />
+export function DocsPage(props: { route: string }) {
+  const { t } = useTranslation()
+  const [errorSearch, setErrorSearch] = useState({ route: '', value: '' })
+  const locale = useDocumentDirectoryLocale()
+  const list = useQuery(publicDocumentsQuery(locale))
+  const page = useQuery(publicDocumentQuery(props.route))
+  const docs = list.data ?? emptyDocuments
+  const isDirectory = props.route === '/docs'
+  const isErrorSelfCheck = props.route === '/docs/error-self-check'
+  const errorSearchValue =
+    errorSearch.route === props.route ? errorSearch.value : ''
+  const groups = useMemo(() => buildDocsNavigation(docs, t('Other')), [docs, t])
+  const copyLabel = t('Copy code')
+  const article = useMemo(
+    () => formatManagedArticle(page.data?.html ?? '', copyLabel),
+    [page.data?.html, copyLabel]
+  )
+  const errorArticle = useMemo(
+    () => formatManagedErrorArticle(page.data?.html ?? '', errorSearchValue),
+    [page.data?.html, errorSearchValue]
+  )
+  const retryPage = () => void page.refetch()
+  const title = page.data
+    ? getDocumentTitle(page.data.name)
+    : t('Documentation')
+
+  return (
+    <DocsLayout
+      currentPath={props.route}
+      title={title}
+      groups={groups}
+      toc={isErrorSelfCheck ? errorArticle.toc : article.toc}
+    >
+      {page.isPending && <DocsFeedback state='pending' onRetry={retryPage} />}
+      {page.isError && <DocsFeedback state='error' onRetry={retryPage} />}
+      {page.data === null && !isDirectory && (
+        <DocsFeedback state='missing' onRetry={retryPage} />
+      )}
+      {article.html && isErrorSelfCheck && (
+        <>
+          <ManagedErrorSelfCheckSearch
+            value={errorSearchValue}
+            onChange={(value) => setErrorSearch({ route: props.route, value })}
+          />
+          {errorArticle.hasResults ? (
+            <ManagedArticle html={errorArticle.html} documents={docs} />
+          ) : (
+            <p
+              role='status'
+              className='border-border bg-muted/20 text-muted-foreground rounded-lg border px-4 py-8 text-center text-sm'
+            >
+              {t('No matching errors found.')}
+            </p>
+          )}
+        </>
+      )}
+      {article.html && !isErrorSelfCheck && (
+        <ManagedArticle html={article.html} documents={docs} />
+      )}
+      {isDirectory && list.isPending && !page.isPending && (
+        <DocsFeedback state='pending' onRetry={() => void list.refetch()} />
+      )}
+      {isDirectory && list.isError && (
+        <DocsFeedback state='error' onRetry={() => void list.refetch()} />
+      )}
+      {isDirectory && list.isSuccess && <DocsDirectory groups={groups} />}
+    </DocsLayout>
   )
 }

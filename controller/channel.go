@@ -103,6 +103,7 @@ func enrichChannelRuntimeMetrics(channels []*model.Channel) {
 			continue
 		}
 		metrics := runtimeMetrics[channel.Id]
+		channel.ResolveNotesForDisplay()
 		channel.LastTestTime = channel.TestTime
 		channel.LastTestIsAuto = false
 		if metrics.LastProbeAt > channel.TestTime {
@@ -228,7 +229,7 @@ func GetAllChannels(c *gin.Context) {
 				continue
 			}
 			var tagChannels []*model.Channel
-			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter).Where("tag = ?", *tag)).
+			err := sortOptions.Apply(model.ChannelsWithTag(buildChannelListQuery(groupFilter, statusFilter, typeFilter), *tag)).
 				Omit("key").
 				Find(&tagChannels).Error
 			if err != nil {
@@ -399,7 +400,7 @@ func SearchChannels(c *gin.Context) {
 		for _, tag := range tags {
 			if tag != nil && *tag != "" {
 				var tagChannels []*model.Channel
-				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1).Where("tag = ?", *tag)).
+				err := sortOptions.Apply(model.ChannelsWithTag(buildChannelListQuery(group, -1, -1), *tag)).
 					Omit("key").
 					Find(&tagChannels).Error
 				if err != nil {
@@ -495,6 +496,10 @@ func SearchChannels(c *gin.Context) {
 		},
 	})
 	return
+}
+
+func GetChannelDefaultBaseURLs(c *gin.Context) {
+	common.ApiSuccess(c, constant.ChannelBaseURLs)
 }
 
 func GetChannel(c *gin.Context) {
@@ -728,6 +733,7 @@ type AddChannelRequest struct {
 	Channel                   *struct {
 		model.Channel
 		ProbeRandomDelayEnabled *bool `json:"probe_random_delay_enabled"`
+		PriceMultiplierAutoSync *bool `json:"price_multiplier_auto_sync"`
 	} `json:"channel"`
 }
 
@@ -763,6 +769,44 @@ func getVertexArrayKeys(keys string) ([]string, error) {
 	return cleanKeys, nil
 }
 
+func applyNewChannelModelUpdateDefaults(channel *model.Channel) error {
+	// Match the channel types with model discovery controls in the channel form.
+	switch channel.Type {
+	case constant.ChannelTypeOpenAI, constant.ChannelTypeOllama, constant.ChannelTypeAnthropic,
+		constant.ChannelTypeAli, constant.ChannelTypeOpenRouter, constant.ChannelTypeTencent,
+		constant.ChannelTypeGemini, constant.ChannelTypeMoonshot, constant.ChannelTypeZhipu_v4,
+		constant.ChannelTypePerplexity, constant.ChannelTypeLingYiWanWu, constant.ChannelTypeCohere,
+		constant.ChannelTypeMiniMax, constant.ChannelTypeSiliconFlow, constant.ChannelTypeMistral,
+		constant.ChannelTypeDeepSeek, constant.ChannelTypeXinference, constant.ChannelTypeXai:
+	default:
+		return nil
+	}
+
+	settings := map[string]json.RawMessage{}
+	if channel.OtherSettings != "" {
+		if err := common.UnmarshalJsonStr(channel.OtherSettings, &settings); err != nil {
+			return err
+		}
+		if settings == nil {
+			settings = make(map[string]json.RawMessage)
+		}
+	}
+	const check = "upstream_model_update_check_enabled"
+	const syncModels = "upstream_model_update_auto_sync_enabled"
+	if _, ok := settings[check]; !ok {
+		settings[check] = json.RawMessage("true")
+	}
+	if _, ok := settings[syncModels]; !ok {
+		settings[syncModels] = settings[check]
+	}
+	data, err := common.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	channel.OtherSettings = string(data)
+	return nil
+}
+
 func AddChannel(c *gin.Context) {
 	addChannelRequest := AddChannelRequest{}
 	err := c.ShouldBindJSON(&addChannelRequest)
@@ -775,6 +819,7 @@ func AddChannel(c *gin.Context) {
 	if input := addChannelRequest.Channel; input != nil {
 		channel = &input.Channel
 		channel.ProbeRandomDelayEnabled = input.ProbeRandomDelayEnabled == nil || *input.ProbeRandomDelayEnabled
+		channel.PriceMultiplierAutoSync = input.PriceMultiplierAutoSync == nil || *input.PriceMultiplierAutoSync
 	}
 
 	// 使用统一的校验函数
@@ -786,7 +831,13 @@ func AddChannel(c *gin.Context) {
 		return
 	}
 
+	if err := applyNewChannelModelUpdateDefaults(channel); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	channel.CreatedTime = common.GetTimestamp()
+	channel.PriceMultiplierCheckedAt = 0
+	channel.PriceMultiplierSyncError = ""
 	keys := make([]string, 0)
 	switch addChannelRequest.Mode {
 	case "multi_to_single":
@@ -919,7 +970,6 @@ func DeleteDisabledChannel(c *gin.Context) {
 type ChannelTag struct {
 	Tag            string  `json:"tag"`
 	NewTag         *string `json:"new_tag"`
-	Weight         *uint   `json:"weight"`
 	ModelMapping   *string `json:"model_mapping"`
 	Models         *string `json:"models"`
 	Groups         *string `json:"groups"`
@@ -1023,7 +1073,7 @@ func EditTagChannels(c *gin.Context) {
 		}
 		channelTag.HeaderOverride = common.GetPointer[string](trimmed)
 	}
-	err = model.EditChannelByTag(channelTag.Tag, channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Groups, channelTag.Weight, channelTag.ParamOverride, channelTag.HeaderOverride)
+	err = model.EditChannelByTag(channelTag.Tag, channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Groups, channelTag.ParamOverride, channelTag.HeaderOverride)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -1240,6 +1290,11 @@ func UpdateChannel(c *gin.Context) {
 		}
 	}
 	updateColumns := channelUpdateColumns(requestData)
+	if _, specified := requestData["price_multiplier_auto_sync"]; specified && channel.PriceMultiplierAutoSync != originChannel.PriceMultiplierAutoSync {
+		channel.PriceMultiplierCheckedAt = 0
+		channel.PriceMultiplierSyncError = ""
+		updateColumns = append(updateColumns, "price_multiplier_checked_at", "price_multiplier_sync_error")
+	}
 	if len(updateColumns) > 0 {
 		err = channel.Update(updateColumns...)
 		if err != nil {
@@ -1277,6 +1332,7 @@ func UpdateChannel(c *gin.Context) {
 	})
 	channel.Key = ""
 	clearChannelInfo(&channel.Channel)
+	channel.ResolveNotesForDisplay()
 	enrichCurrentChannelConcurrency([]*model.Channel{&channel.Channel})
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -1582,6 +1638,8 @@ func CopyChannel(c *gin.Context) {
 	clone.CreatedTime = common.GetTimestamp()
 	clone.Name = origin.Name + suffix
 	clone.TestTime = 0
+	clone.PriceMultiplierCheckedAt = 0
+	clone.PriceMultiplierSyncError = ""
 	clone.ResponseTime = 0
 	if resetBalance {
 		clone.Balance = 0

@@ -40,9 +40,9 @@ import { formatChannelDisplayName } from '@/features/admin-console/channel-displ
 import { getPricingGroups } from '@/features/channels/api'
 import { processChartData } from '@/features/dashboard/lib'
 import type { DashboardMetric, QuotaDataItem } from '@/features/dashboard/types'
-import { formatCompactNumber, formatNumber } from '@/lib/format'
+import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
 import { useThemeRadiusPx } from '@/lib/theme-radius'
-import type { TimeGranularity } from '@/lib/time'
+import { formatChartTime, type TimeGranularity } from '@/lib/time'
 import { VCHART_OPTION } from '@/lib/vchart'
 
 let themeManagerPromise: Promise<
@@ -58,6 +58,11 @@ interface DimensionUsageChartProps {
   metric?: DashboardMetric
   startTimestamp?: number
   endTimestamp?: number
+}
+
+interface UsageTooltipItem {
+  value: string | number
+  datum?: Record<string, unknown>
 }
 
 export function DimensionUsageChart(props: DimensionUsageChartProps) {
@@ -265,12 +270,103 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
     setSelectedModels(models.length > 0 ? models : undefined)
   }, [])
   const spec = useMemo(() => {
-    if (cacheTrendValues.length === 0) return chartData.spec_area
+    const areaTooltip = chartData.spec_area.tooltip
+    if (!areaTooltip) return chartData.spec_area
 
-    const areaData = chartData.spec_area.data?.[0] ?? {
-      id: 'areaData',
-      values: [],
+    const areaData = chartData.spec_area.data[0]
+    const areaModels = new Set(
+      areaData.values.map((datum: { Model: string }) => datum.Model)
+    )
+    const otherLabel = t('Other')
+    const usageByTime = new Map<
+      string,
+      Map<
+        string,
+        { tokens: number; quota: number; cacheInput: number; cacheRead: number }
+      >
+    >()
+    const getUsage = (time: string, model: string) => {
+      const bucket = usageByTime.get(time) ?? new Map()
+      const usage = bucket.get(model) ?? {
+        tokens: 0,
+        quota: 0,
+        cacheInput: 0,
+        cacheRead: 0,
+      }
+      bucket.set(model, usage)
+      usageByTime.set(time, bucket)
+      return usage
     }
+    for (const item of dimensionData) {
+      const time = formatChartTime(item.created_at, props.timeGranularity)
+      const model = item.model_name || otherLabel
+      const tokens = Number(item.token_used) || 0
+      const quota = Number(item.quota) || 0
+      const usage = getUsage(time, model)
+      usage.tokens += tokens
+      usage.quota += quota
+      if (!areaModels.has(model)) {
+        const other = getUsage(time, otherLabel)
+        other.tokens += tokens
+        other.quota += quota
+      }
+    }
+    for (const point of cacheTrendValues) {
+      const model = areaModels.has(point.Model) ? point.Model : otherLabel
+      const usage = getUsage(point.Time, model)
+      usage.cacheInput += point.CacheInputTokens
+      usage.cacheRead += point.CacheReadTokens
+    }
+    const readUsage = (datum: Record<string, unknown>) =>
+      usageByTime.get(String(datum.Time))?.get(String(datum.Model))
+    const formatUsageTokens = (datum: Record<string, unknown>) =>
+      formatNumber(readUsage(datum)?.tokens ?? 0)
+    const formatUsageQuota = (datum: Record<string, unknown>) =>
+      formatQuota(readUsage(datum)?.quota ?? 0)
+    const formatCacheHit = (datum: Record<string, unknown>) => {
+      const usage = readUsage(datum)
+      if (!usage || usage.cacheInput === 0) return '-'
+      const rate = (usage.cacheRead / usage.cacheInput) * 100
+      return `${formatNumber(usage.cacheRead)} Token (${rate.toFixed(2)}%)`
+    }
+    const usageTooltipContent = [
+      { key: 'Token 用量', value: formatUsageTokens, hasShape: false },
+      { key: '消耗', value: formatUsageQuota, hasShape: false },
+    ]
+    const markTitle = {
+      value: (datum: Record<string, unknown>) =>
+        `${datum.Model} · ${datum.Time}`,
+    }
+    const tooltip = {
+      ...areaTooltip,
+      mark: {
+        ...areaTooltip.mark,
+        title: markTitle,
+        content: [
+          ...usageTooltipContent,
+          { key: '缓存命中', value: formatCacheHit, hasShape: false },
+        ],
+      },
+      dimension: {
+        ...areaTooltip.dimension,
+        updateContent: (items: UsageTooltipItem[]) =>
+          areaTooltip.dimension
+            .updateContent(items)
+            .map((item: UsageTooltipItem) => {
+              if (!item.datum) return item
+              const tokens = formatUsageTokens(item.datum)
+              const quota = formatUsageQuota(item.datum)
+              return {
+                ...item,
+                value: `${tokens} Token · 消耗 ${quota} · 缓存命中 ${formatCacheHit(item.datum)}`,
+              }
+            }),
+      },
+    }
+    if (cacheTrendValues.length === 0) {
+      return { ...chartData.spec_area, tooltip }
+    }
+
     const usageSeriesId = 'dimension-usage-series'
     const cacheSeriesId = 'cache-rate-series'
     const areaAxes =
@@ -319,8 +415,11 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
           },
           point: { visible: false },
           tooltip: {
+            dimension: { visible: false },
             mark: {
+              title: markTitle,
               content: [
+                ...usageTooltipContent,
                 {
                   key: 'Token 命中率',
                   value: (datum: Record<string, unknown>) => {
@@ -381,9 +480,16 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
             defaultSelected: effectiveSelectedModels,
           }
         : chartData.spec_area.legends,
-      tooltip: chartData.spec_area.tooltip,
+      tooltip,
     }
-  }, [cacheTrendValues, chartData.spec_area, effectiveSelectedModels])
+  }, [
+    cacheTrendValues,
+    chartData.spec_area,
+    dimensionData,
+    effectiveSelectedModels,
+    props.timeGranularity,
+    t,
+  ])
   let chartContent = themeReady ? (
     <VChart
       key={`${props.dimension}-${props.metric}-${props.timeGranularity}-${props.startTimestamp}-${props.endTimestamp}-${resolvedTheme}`}

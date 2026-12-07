@@ -1,0 +1,324 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Controller, useForm } from 'react-hook-form'
+import { toast } from 'sonner'
+import { z } from 'zod'
+
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
+
+import {
+  maxPublicSiteFilePriority,
+  publicSiteFileErrorMessage,
+  savePublicSiteFile,
+  type PublicSiteFile,
+  type PublicSiteFileFields,
+} from './public-site-files-api'
+import { PublicSiteFileImages } from './public-site-files-images'
+
+const fileSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .regex(/^[^/\\]+\.[^./\\]+$/, '文件名需要带扩展名，例如 guide.md。')
+      .refine(
+        (name) => new TextEncoder().encode(name).length <= 255,
+        '文件名不能超过 255 字节。'
+      ),
+    path: z.string().trim().min(1, '请输入路由。'),
+    content: z
+      .string()
+      .refine(
+        (content) => new TextEncoder().encode(content).length <= 1024 * 1024,
+        '文件内容不能超过 1 MiB。'
+      ),
+    show_in_docs: z.boolean(),
+    category: z.string().trim(),
+    priority: z.string(),
+  })
+  .superRefine((file, ctx) => {
+    if (new TextEncoder().encode(file.category).length > 150) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['category'],
+        message: '目录名称不能超过 150 字节。',
+      })
+    }
+    const priority = Number(file.priority)
+    if (
+      !Number.isInteger(priority) ||
+      priority < 0 ||
+      priority > maxPublicSiteFilePriority
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['priority'],
+        message: '优先级必须为 0 到 2147483647 之间的整数。',
+      })
+    }
+  })
+
+type FileForm = z.infer<typeof fileSchema>
+
+type PublicSiteFileDialogProps = {
+  file?: PublicSiteFile
+  onClose: () => void
+  onSaved: () => Promise<void>
+}
+
+export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
+  const [fileId, setFileId] = useState(props.file?.id)
+  const isDocsHome = props.file?.path === '/docs'
+  const { control, register, handleSubmit, formState } = useForm<FileForm>({
+    resolver: zodResolver(fileSchema),
+    defaultValues: {
+      name: props.file?.name ?? '',
+      path: props.file?.path ?? '',
+      content: props.file?.content ?? '',
+      show_in_docs: props.file?.show_in_docs ?? false,
+      category: props.file?.category ?? '',
+      priority: String(props.file?.priority ?? 0),
+    },
+  })
+  const save = useMutation({
+    mutationFn: (input: { file: PublicSiteFileFields; keepOpen: boolean }) =>
+      savePublicSiteFile({ file: input.file, id: fileId }),
+    onSuccess: async (id, input) => {
+      await props.onSaved()
+      toast.success(fileId === undefined ? '文件已添加' : '文件已更新')
+      if (input.keepOpen) {
+        setFileId(id)
+      } else {
+        props.onClose()
+      }
+    },
+  })
+
+  function submitFile(file: FileForm, keepOpen: boolean) {
+    save.mutate({
+      file: {
+        ...file,
+        path: isDocsHome ? '/docs' : file.path,
+        priority: Number(file.priority),
+      },
+      keepOpen,
+    })
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !save.isPending) props.onClose()
+      }}
+    >
+      <DialogContent
+        className='max-h-[90dvh] overflow-y-auto sm:max-w-2xl'
+        showCloseButton={false}
+      >
+        <DialogHeader>
+          <DialogTitle>
+            {fileId === undefined ? '添加文件' : '编辑文件'}
+          </DialogTitle>
+          <DialogDescription className='sr-only'>
+            设置文件名、公开路由和内容。
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className='flex flex-col gap-4'
+          onSubmit={handleSubmit((file) => submitFile(file, false))}
+        >
+          <FieldGroup className='gap-4'>
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <Field data-invalid={!!formState.errors.name}>
+                <FieldLabel htmlFor='public-site-file-name'>文件名</FieldLabel>
+                <Input
+                  id='public-site-file-name'
+                  placeholder='robots.txt'
+                  disabled={save.isPending}
+                  aria-invalid={!!formState.errors.name}
+                  aria-describedby='public-site-file-name-error'
+                  {...register('name')}
+                />
+                <FieldError
+                  id='public-site-file-name-error'
+                  errors={[formState.errors.name]}
+                />
+              </Field>
+              <Field data-invalid={!!formState.errors.path}>
+                <FieldLabel htmlFor='public-site-file-path'>路由</FieldLabel>
+                <Input
+                  id='public-site-file-path'
+                  placeholder='例如 /robots.txt、/guide 或 /docs/guide'
+                  disabled={save.isPending}
+                  readOnly={isDocsHome}
+                  aria-invalid={!!formState.errors.path}
+                  aria-describedby='public-site-file-path-error'
+                  {...register('path')}
+                />
+                <FieldDescription>
+                  可使用任意未占用的站内路由，是否列入文档目录由单独开关控制。
+                </FieldDescription>
+                <FieldError
+                  id='public-site-file-path-error'
+                  errors={[formState.errors.path]}
+                />
+              </Field>
+            </div>
+            <Field orientation='horizontal'>
+              <FieldLabel htmlFor='public-site-file-show-in-docs'>
+                在文档展示
+              </FieldLabel>
+              <Controller
+                control={control}
+                name='show_in_docs'
+                render={({ field }) => (
+                  <Switch
+                    id='public-site-file-show-in-docs'
+                    checked={field.value}
+                    disabled={save.isPending}
+                    onCheckedChange={field.onChange}
+                  />
+                )}
+              />
+            </Field>
+            <p className='text-muted-foreground text-sm'>
+              关闭后，原路由仍可访问，只是不在文档目录中列出。
+            </p>
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <Field data-invalid={!!formState.errors.category}>
+                <FieldLabel htmlFor='public-site-file-category'>
+                  目录
+                </FieldLabel>
+                <Input
+                  id='public-site-file-category'
+                  disabled={save.isPending}
+                  aria-invalid={!!formState.errors.category}
+                  aria-describedby='public-site-file-category-error'
+                  {...register('category')}
+                />
+                <FieldError
+                  id='public-site-file-category-error'
+                  errors={[formState.errors.category]}
+                />
+              </Field>
+              <Field data-invalid={!!formState.errors.priority}>
+                <FieldLabel htmlFor='public-site-file-priority'>
+                  优先级
+                </FieldLabel>
+                <Input
+                  id='public-site-file-priority'
+                  type='number'
+                  min={0}
+                  max={maxPublicSiteFilePriority}
+                  step={1}
+                  disabled={save.isPending}
+                  aria-invalid={!!formState.errors.priority}
+                  aria-describedby='public-site-file-priority-help public-site-file-priority-error'
+                  {...register('priority')}
+                />
+                <FieldDescription id='public-site-file-priority-help'>
+                  数字越大，所在目录中的排序越靠前。
+                </FieldDescription>
+                <FieldError
+                  id='public-site-file-priority-error'
+                  errors={[formState.errors.priority]}
+                />
+              </Field>
+            </div>
+            <Field data-invalid={!!formState.errors.content}>
+              <FieldLabel htmlFor='public-site-file-content'>内容</FieldLabel>
+              <Textarea
+                id='public-site-file-content'
+                className='min-h-56 font-mono'
+                rows={12}
+                spellCheck={false}
+                disabled={save.isPending}
+                aria-invalid={!!formState.errors.content}
+                aria-describedby='public-site-file-content-error'
+                {...register('content')}
+              />
+              <FieldError
+                id='public-site-file-content-error'
+                errors={[formState.errors.content]}
+              />
+            </Field>
+          </FieldGroup>
+          {fileId === undefined ? (
+            <div className='flex items-center justify-between gap-3'>
+              <h3 className='text-sm font-medium'>文档图片</h3>
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                disabled={save.isPending}
+                onClick={handleSubmit((file) => submitFile(file, true))}
+              >
+                保存后上传
+              </Button>
+            </div>
+          ) : (
+            <PublicSiteFileImages fileId={fileId} disabled={save.isPending} />
+          )}
+          {save.error && (
+            <p className='text-destructive' role='alert'>
+              {publicSiteFileErrorMessage(save.error)}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              disabled={save.isPending}
+              onClick={props.onClose}
+            >
+              取消
+            </Button>
+            <Button type='submit' disabled={save.isPending}>
+              {save.isPending && <Spinner />}
+              保存
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

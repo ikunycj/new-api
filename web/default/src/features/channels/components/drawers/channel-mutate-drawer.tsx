@@ -131,6 +131,7 @@ import {
   fetchModels,
   getAllModels,
   getChannel,
+  getChannelDefaultBaseUrls,
   getChannelKey,
   getPricingGroups,
   getPrefillGroups,
@@ -151,6 +152,7 @@ import {
   CHANNEL_FORM_DEFAULT_VALUES,
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   channelFormSchema,
+  normalizeBaseUrl,
   channelsQueryKeys,
   getAdvancedCustomStats,
   transformChannelToFormDefaults,
@@ -182,6 +184,7 @@ import {
 import { ParamOverrideEditorDialog } from '../dialogs/param-override-editor-dialog'
 import { StatusCodeRiskDialog } from '../dialogs/status-code-risk-dialog'
 import { ModelMappingEditor } from '../model-mapping-editor'
+import { MultiplierSyncButton } from '../multiplier-sync-button'
 import {
   ChannelAdvancedSection,
   ChannelApiAccessSection,
@@ -331,7 +334,6 @@ function hasAdvancedSettingsValues(values: ChannelFormValues): boolean {
     hasConfiguredOverrideValue(values.status_code_mapping) ||
     values.tag?.trim() ||
     values.remark?.trim() ||
-    values.weight ||
     (values.auto_ban ?? CHANNEL_FORM_DEFAULT_VALUES.auto_ban) !==
       CHANNEL_FORM_DEFAULT_VALUES.auto_ban ||
     values.notify_on_status_change ||
@@ -349,6 +351,8 @@ function hasAdvancedSettingsValues(values: ChannelFormValues): boolean {
     values.upstream_max_retries !== 0 ||
     values.max_concurrency !== CHANNEL_FORM_DEFAULT_VALUES.max_concurrency ||
     values.price_multiplier !== 1 ||
+    values.price_multiplier_auto_sync !==
+      CHANNEL_FORM_DEFAULT_VALUES.price_multiplier_auto_sync ||
     values.price_multiplier_mode !== 'usd' ||
     values.force_priority ||
     values.force_priority_scope === 'cross_group' ||
@@ -764,6 +768,14 @@ export function ChannelMutateDrawer({
   const currentType = form.watch('type')
   const currentStatus = form.watch('status')
   const currentBaseUrl = form.watch('base_url')
+  const { data: defaultBaseUrls } = useQuery({
+    queryKey: ['channel-default-base-urls'],
+    queryFn: getChannelDefaultBaseUrls,
+    enabled: open,
+    staleTime: Infinity,
+  })
+  const notesDefault =
+    normalizeBaseUrl(currentBaseUrl) || defaultBaseUrls?.[currentType]
   const currentKey = form.watch('key')
   const currentOther = form.watch('other')
   const currentModels = form.watch('models')
@@ -776,7 +788,6 @@ export function ChannelMutateDrawer({
   )
   const currentSettings = form.watch('settings')
   const currentAdvancedCustom = form.watch('advanced_custom')
-  const currentWeight = form.watch('weight')
   const currentTestModel = form.watch('test_model')
   const currentAutoBan = form.watch('auto_ban')
   const currentNotifyOnStatusChange = form.watch('notify_on_status_change')
@@ -793,6 +804,7 @@ export function ChannelMutateDrawer({
   const currentUpstreamMaxRetries = form.watch('upstream_max_retries')
   const currentMaxConcurrency = form.watch('max_concurrency')
   const currentPriceMultiplier = form.watch('price_multiplier')
+  const autoSyncMultiplier = form.watch('price_multiplier_auto_sync')
   const currentPriceMultiplierMode = form.watch('price_multiplier_mode')
   const currentForcePriority = form.watch('force_priority')
   const currentForcePriorityScope = form.watch('force_priority_scope')
@@ -1066,7 +1078,6 @@ export function ChannelMutateDrawer({
     : 'idle'
   const advancedSummary = advancedHaveErrors ? t('Error') : undefined
   const routingStrategyConfigured = Boolean(
-    currentWeight ||
     currentTestModel?.trim() ||
     (currentAutoBan ?? CHANNEL_FORM_DEFAULT_VALUES.auto_ban) !==
       CHANNEL_FORM_DEFAULT_VALUES.auto_ban ||
@@ -1085,6 +1096,7 @@ export function ChannelMutateDrawer({
     currentUpstreamMaxRetries !== 0 ||
     currentMaxConcurrency !== CHANNEL_FORM_DEFAULT_VALUES.max_concurrency ||
     currentPriceMultiplier !== 1 ||
+    autoSyncMultiplier !== CHANNEL_FORM_DEFAULT_VALUES.price_multiplier_auto_sync ||
     currentPriceMultiplierMode !== 'usd' ||
     currentForcePriority ||
     currentForcePriorityScope === 'cross_group'
@@ -1970,9 +1982,6 @@ export function ChannelMutateDrawer({
               <AlertDescription>
                 {t(
                   'Sensitive channel settings are read-only for your account.'
-                )}{' '}
-                {t(
-                  'You can still edit non-sensitive operations fields such as models, groups, weight, and routing settings.'
                 )}
               </AlertDescription>
             </Alert>
@@ -3706,35 +3715,12 @@ export function ChannelMutateDrawer({
                               icon={<Route className='h-3.5 w-3.5' />}
                               iconTone='info'
                             />
-                            <div className='grid gap-4 sm:grid-cols-2'>
-                              <FormField
-                                control={form.control}
-                                name='weight'
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel>{t('Weight')}</FormLabel>
-                                    <FormControl>
-                                      <Input
-                                        type='number'
-                                        placeholder='0'
-                                        {...field}
-                                        onChange={(e) =>
-                                          field.onChange(Number(e.target.value))
-                                        }
-                                      />
-                                    </FormControl>
-                                    <FormDescription>
-                                      {t(FIELD_DESCRIPTIONS.WEIGHT)}
-                                    </FormDescription>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
-                              />
+                            <div className='grid grid-cols-2 gap-4'>
                               <FormField
                                 control={form.control}
                                 name='test_model'
                                 render={({ field }) => (
-                                  <FormItem>
+                                  <FormItem className='col-span-2'>
                                     <FormLabel className='flex w-full items-center justify-between gap-2'>
                                       <span>测试模型 *</span>
                                       <span className='text-muted-foreground text-xs font-normal tabular-nums'>
@@ -3751,9 +3737,6 @@ export function ChannelMutateDrawer({
                                         {...field}
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      可用性探测和降智探测都使用此模型。
-                                    </FormDescription>
                                     <p className='text-muted-foreground text-xs'>
                                       最近一次指纹测试最高置信度模型：
                                       {iqProbeAt > 0 && iqProbePrediction
@@ -3787,11 +3770,6 @@ export function ChannelMutateDrawer({
                                         }
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      {t(
-                                        FIELD_DESCRIPTIONS.UPSTREAM_MAX_RETRIES
-                                      )}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3819,9 +3797,6 @@ export function ChannelMutateDrawer({
                                         }
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      {t(FIELD_DESCRIPTIONS.MAX_CONCURRENCY)}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3831,15 +3806,28 @@ export function ChannelMutateDrawer({
                                 name='price_multiplier'
                                 render={({ field }) => (
                                   <FormItem>
-                                    <FormLabel>
-                                      {t('Channel price multiplier')}
-                                    </FormLabel>
+                                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                                      <FormLabel>
+                                        {t('Channel price multiplier')}
+                                      </FormLabel>
+                                      <MultiplierSyncButton
+                                        enabled={autoSyncMultiplier}
+                                        onToggle={() =>
+                                          form.setValue(
+                                            'price_multiplier_auto_sync',
+                                            !autoSyncMultiplier,
+                                            { shouldDirty: true }
+                                          )
+                                        }
+                                      />
+                                    </div>
                                     <FormControl>
                                       <Input
                                         type='number'
                                         min={0}
                                         max={1000}
                                         step={0.01}
+                                        disabled={autoSyncMultiplier}
                                         {...field}
                                         onChange={(event) =>
                                           field.onChange(
@@ -3848,9 +3836,6 @@ export function ChannelMutateDrawer({
                                         }
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      {FIELD_DESCRIPTIONS.PRICE_MULTIPLIER}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3893,9 +3878,6 @@ export function ChannelMutateDrawer({
                                         </SelectGroup>
                                       </SelectContent>
                                     </Select>
-                                    <FormDescription>
-                                      {FIELD_DESCRIPTIONS.PRICE_MULTIPLIER_MODE}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3963,11 +3945,6 @@ export function ChannelMutateDrawer({
                                         </SelectGroup>
                                       </SelectContent>
                                     </Select>
-                                    <FormDescription>
-                                      {t(
-                                        FIELD_DESCRIPTIONS.FORCE_PRIORITY_SCOPE
-                                      )}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -4300,7 +4277,11 @@ export function ChannelMutateDrawer({
                                     <FormLabel>{t('Tag')}</FormLabel>
                                     <FormControl>
                                       <Input
-                                        placeholder={t(FIELD_PLACEHOLDERS.TAG)}
+                                        placeholder={
+                                          notesDefault ||
+                                          t(FIELD_PLACEHOLDERS.TAG)
+                                        }
+                                        className='placeholder:text-xs'
                                         {...field}
                                       />
                                     </FormControl>
@@ -4320,9 +4301,11 @@ export function ChannelMutateDrawer({
                                     <FormLabel>{t('Remark')}</FormLabel>
                                     <FormControl>
                                       <Textarea
-                                        placeholder={t(
-                                          FIELD_PLACEHOLDERS.REMARK
-                                        )}
+                                        placeholder={
+                                          notesDefault ||
+                                          t(FIELD_PLACEHOLDERS.REMARK)
+                                        }
+                                        className='placeholder:text-xs'
                                         rows={2}
                                         {...field}
                                       />

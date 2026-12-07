@@ -1,6 +1,6 @@
 # 开发、构建与部署
 
-本文说明当前仓库的开发和发布入口。环境和配置约束以 [AGENTS.md](../../AGENTS.md) 为准；既有服务器发布步骤以 [部署技能](../../.codex/skills/deploy-new-api/SKILL.md) 及其配套脚本为准。
+本文说明当前仓库的开发和发布入口。环境和配置约束以 [AGENTS.md](../../AGENTS.md) 为准；既有服务器发布步骤以 [部署技能](../../.agents/skills/deploy-new-api/SKILL.md) 及其配套脚本为准。
 
 ## 本地开发
 
@@ -49,12 +49,11 @@ AI 协助启动或部署前，应检查应用实际使用的日志库：设置�
 | --- | --- |
 | [`.env.example`](../../.env.example) | 变量参考，不存放真实凭证 |
 | 根目录 `.env` | 本地开发配置，不能作为部署制品 |
-| `deploy/.env` | 原生部署环境配置，与本地 `.env` 独立 |
 | 服务器 `/opt/new-api/.env` | 服务器独立维护，普通发布不得替换 |
 | [docker-compose.dev.yml](../../docker-compose.dev.yml) | 独立容器开发栈，不应用于重建既有服务器数据服务 |
 | [docker-compose.yml](../../docker-compose.yml) | 从当前分支构建 New API，同时启动 PostgreSQL 和 Redis |
 
-任何 `.env` 修改都需要指定环境的逐字段授权；前后只记录文件元数据和 SHA-256 指纹，不输出秘密值或配置 diff。不要在本地、`deploy/` 和服务器配置之间复制、同步或互相覆盖。`SESSION_SECRET` 与 `CRYPTO_SECRET` 应按环境稳定维护。
+任何 `.env` 修改都需要指定环境的逐字段授权；前后只记录文件元数据和 SHA-256 指纹，不输出秘密值或配置 diff。不要在本地和服务器配置之间复制、同步或互相覆盖。`SESSION_SECRET` 与 `CRYPTO_SECRET` 应按环境稳定维护。
 
 ## 全新部署
 
@@ -66,7 +65,7 @@ AI 协助启动或部署前，应检查应用实际使用的日志库：设置�
 
 ## 既有服务器发布
 
-先明确目标主机、目标分支及当前授权范围，再读取 [部署流程](../../.codex/skills/deploy-new-api/references/deployment-playbook.md) 和 [环境拓扑](../../.codex/skills/deploy-new-api/references/production-topology.md)。拓扑文件中的历史地址和容器名必须在发布前核实，不能直接作为当前状态。
+先明确目标主机、目标分支及当前授权范围，再读取 [部署流程](../../.agents/skills/deploy-new-api/references/deployment-playbook.md) 和 [环境拓扑](../../.agents/skills/deploy-new-api/references/production-topology.md)。拓扑文件中的历史地址和容器名必须在发布前核实，不能直接作为当前状态。
 
 1. 核实实时 DNS、SSH 目标、应用和数据服务归属；未经授权不得修改 `alltokenapi.com` DNS。
 2. 检查工作区并保留无关修改，按部署技能核对指定目标分支的本地、已获取远端和实时远端 SHA。

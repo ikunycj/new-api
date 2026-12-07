@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /* eslint-disable react-refresh/only-export-components */
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
   AlertTriangle,
@@ -27,13 +27,12 @@ import {
   Shuffle,
   SlidersHorizontal,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
-import { ConfirmDialog } from '@/components/confirm-dialog'
 import { BadgeListCell } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
-import { ProviderBadge } from '@/components/provider-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
 import { TruncatedText } from '@/components/truncated-text'
@@ -51,13 +50,16 @@ import {
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
+import dayjs from 'dayjs'
 import { formatTimestampToDate } from '@/lib/format'
-import { truncateText } from '@/lib/utils'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { updateChannel } from '../api'
 import { CHANNEL_STATUS_CONFIG, MODEL_FETCHABLE_TYPES } from '../constants'
 import {
   formatRelativeTime,
+  channelsQueryKeys,
   formatResponseTime,
   getChannelTypeIcon,
   getChannelTypeLabel,
@@ -67,7 +69,6 @@ import {
   parseGroupsList,
   parseChannelSettings,
   handleUpdateChannelField,
-  handleUpdateTagField,
   isTagAggregateRow,
   type TagRow,
 } from '../lib'
@@ -78,6 +79,7 @@ import type { Channel } from '../types'
 import { useChannels } from './channels-provider'
 import { DataTableRowActions } from './data-table-row-actions'
 import { DataTableTagRowActions } from './data-table-tag-row-actions'
+import { MultiplierSyncButton } from './multiplier-sync-button'
 import { NumericSpinnerInput } from './numeric-spinner-input'
 import { TestModelEditor } from './test-model-editor'
 
@@ -97,6 +99,101 @@ function parseIonetMeta(otherInfo: string | null | undefined): null | {
     return null
   }
   return null
+}
+
+function ChannelNameDetails({ channel }: { channel: Channel }) {
+  const { t } = useTranslation()
+  const typeName = t(getChannelTypeLabel(channel.type))
+  const isMultiKey = isMultiKeyChannel(channel)
+  const multiKeyMode = channel.channel_info?.multi_key_mode ?? 'random'
+  const MultiKeyModeIcon = multiKeyMode === 'random' ? Shuffle : ListOrdered
+  const multiKeyTooltip =
+    multiKeyMode === 'random'
+      ? t('Multi-key: Random rotation')
+      : t('Multi-key: Polling rotation')
+
+  const ionetMeta = parseIonetMeta(channel.other_info)
+  const isIonet = ionetMeta?.source === 'ionet'
+  const deploymentId =
+    typeof ionetMeta?.deployment_id === 'string'
+      ? ionetMeta?.deployment_id
+      : undefined
+
+  return (
+    <div className='text-muted-foreground flex max-w-full min-w-0 items-center gap-2 text-xs'>
+      <span className='flex max-w-full shrink-0 items-center gap-1' title={typeName}>
+        <span className='shrink-0' aria-hidden>
+          {getLobeIcon(`${getChannelTypeIcon(channel.type)}.Color`, 14)}
+        </span>
+        <span className='truncate text-xs!'>{typeName}</span>
+      </span>
+      {channel.remark && (
+        <TruncatedText
+          text={channel.remark}
+          maxWidth='max-w-full'
+          className='text-xs! [&>div]:text-xs!'
+        />
+      )}
+      {isMultiKey && (
+        <TooltipProvider delay={100}>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span className='border-border bg-muted text-primary inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border' />
+              }
+            >
+              <MultiKeyModeIcon className='h-3 w-3' />
+            </TooltipTrigger>
+            <TooltipContent side='top'>{multiKeyTooltip}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+      {isIonet && (
+        <TooltipProvider delay={100}>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  className='flex cursor-pointer items-center gap-1.5 text-xs font-medium'
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (!deploymentId) {
+                      return
+                    }
+                    const targetUrl = `/models/deployments?dFilter=${encodeURIComponent(String(deploymentId))}`
+                    window.open(targetUrl, '_blank', 'noopener')
+                  }}
+                />
+              }
+            >
+              <StatusBadge
+                label='IO.NET'
+                variant='purple'
+                size='sm'
+                copyable={false}
+                className='cursor-pointer'
+              />
+            </TooltipTrigger>
+            <TooltipContent side='top'>
+              <div className='max-w-xs space-y-1'>
+                <div className='text-xs'>
+                  {t('From IO.NET deployment')}
+                </div>
+                {deploymentId && (
+                  <div className='text-muted-foreground font-mono text-xs'>
+                    {t('Deployment ID')}: {deploymentId}
+                  </div>
+                )}
+                <div className='text-muted-foreground text-xs'>
+                  {t('Click to open deployment')}
+                </div>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+    </div>
+  )
 }
 
 function getProbeSuccessRateVariant(rate: number): StatusBadgeProps['variant'] {
@@ -179,91 +276,76 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
   )
 }
 
-/**
- * Weight cell component with inline editing
- */
-function WeightCell({ channel }: { channel: Channel }) {
-  const { t } = useTranslation()
+function PriceMultiplierCell({
+  channel,
+  canWrite,
+}: {
+  channel: Channel
+  canWrite: boolean
+}) {
   const queryClient = useQueryClient()
-  const isTagRow = isTagAggregateRow(channel)
-  const weight = channel.weight
-  const [confirmOpen, setConfirmOpen] = useState(false)
-  const [pendingValue, setPendingValue] = useState<number | null>(null)
-
-  // Tag row - editable with confirmation for all tag channels
-  if (isTagRow) {
-    const tag = channel.tag || ''
-    const channelCount = channel.children?.length || 0
-
-    return (
-      <>
-        <NumericSpinnerInput
-          value={weight ?? 0}
-          onChange={(value) => {
-            setPendingValue(value)
-            setConfirmOpen(true)
-          }}
-          min={0}
-        />
-        <ConfirmDialog
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          title={t('Confirm Batch Update')}
-          desc={t(
-            'This will update the weight to {{value}} for all {{count}} channel(s) with tag "{{tag}}". Continue?',
-            { value: pendingValue, count: channelCount, tag }
-          )}
-          confirmText={t('Update')}
-          handleConfirm={() => {
-            if (pendingValue !== null) {
-              handleUpdateTagField(tag, 'weight', pendingValue, queryClient)
-            }
-            setConfirmOpen(false)
-          }}
-        />
-      </>
-    )
-  }
-
-  // Regular channel row - editable
-  return (
-    <NumericSpinnerInput
-      value={weight ?? 0}
-      onChange={(value) => {
-        handleUpdateChannelField(channel.id, 'weight', value, queryClient)
-      }}
-      min={0}
-    />
-  )
-}
-
-/**
- * Inline price multiplier editor. The effective default is 1 when a channel
- * has no positive multiplier, matching the backend's pricing behavior.
- */
-function PriceMultiplierCell({ channel }: { channel: Channel }) {
-  const queryClient = useQueryClient()
+  const toggle = useMutation({
+    mutationFn: async () => {
+      const result = await updateChannel(channel.id, {
+        price_multiplier_auto_sync: !channel.price_multiplier_auto_sync,
+      })
+      if (!result.success) {
+        throw new Error(result.message || '更新渠道倍率同步设置失败')
+      }
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: channelsQueryKeys.all }),
+    onError: (error) => toast.error(error.message),
+  })
 
   if (isTagAggregateRow(channel)) {
     return <span className='text-muted-foreground text-xs'>-</span>
   }
 
+  const syncError = channel.price_multiplier_sync_error
+  let syncStatus = '等待首次同步'
+  if (syncError) {
+    syncStatus = '未取得上游倍率'
+  } else if (channel.price_multiplier_checked_at) {
+    syncStatus = dayjs.unix(channel.price_multiplier_checked_at).format('MM-DD HH:mm:ss')
+  }
+
   return (
-    <NumericSpinnerInput
-      value={getDisplayPriceMultiplier(channel)}
-      min={0}
-      max={1000}
-      step={0.01}
-      precision={2}
-      onChange={(value) => {
-        handleUpdateChannelField(
-          channel.id,
-          'price_multiplier',
-          value,
-          queryClient
-        )
-      }}
-    />
+    <div className='grid gap-1'>
+      <div className='flex w-max items-center gap-1'>
+        <span className='text-sm tabular-nums'>
+          {getDisplayPriceMultiplier(channel)}×
+        </span>
+        {canWrite && (
+          <MultiplierSyncButton
+            enabled={channel.price_multiplier_auto_sync}
+            disabled={toggle.isPending}
+            onToggle={() => toggle.mutate()}
+          />
+        )}
+      </div>
+      {channel.price_multiplier_auto_sync && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  tabIndex={0}
+                  className='text-muted-foreground min-w-0 cursor-help truncate text-xs [contain:inline-size]'
+                />
+              }
+            >
+              {syncStatus}
+            </TooltipTrigger>
+            <TooltipContent>
+              <p className='whitespace-pre-wrap [overflow-wrap:anywhere]'>
+                {syncError || syncStatus}
+              </p>
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
+    </div>
   )
 }
 
@@ -309,7 +391,7 @@ function ConcurrencyCell({ channel }: { channel: Channel }) {
       ? channel.max_concurrency
       : CHANNEL_FORM_DEFAULT_VALUES.max_concurrency
   return (
-    <div className='flex min-w-[118px] items-center gap-2'>
+    <div className='flex items-center gap-1'>
       <NumericSpinnerInput
         value={maximum}
         min={1}
@@ -487,7 +569,7 @@ export function useChannelsColumns(
           const id = row.getValue('id') as number
           return <TableId value={sensitiveVisible ? id : SENSITIVE_MASK} />
         },
-        size: 80,
+        size: 56,
       },
       // Name column
       {
@@ -577,163 +659,13 @@ export function useChannelsColumns(
                   )}
                   <UpstreamUpdateTags channel={channel} />
                 </div>
-                {channel.remark && (
-                  <TooltipProvider delay={200}>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span className='text-muted-foreground text-xs' />
-                        }
-                      >
-                        {truncateText(channel.remark, 40)}
-                      </TooltipTrigger>
-                      <TooltipContent side='bottom' className='max-w-xs'>
-                        {channel.remark}
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
-                )}
+                <ChannelNameDetails channel={channel} />
               </div>
             </div>
           )
         },
         size: 260,
         minSize: 200,
-      },
-
-      // Type column
-      {
-        accessorKey: 'type',
-        header: t('Type'),
-        cell: ({ row }) => {
-          const isTagRow = isTagAggregateRow(row.original)
-
-          if (isTagRow) {
-            return (
-              <StatusBadge
-                label={t('Tag Aggregate')}
-                variant='blue'
-                size='sm'
-                copyable={false}
-                className='-ml-1.5'
-              />
-            )
-          }
-
-          const type = row.getValue('type') as number
-          const typeNameKey = getChannelTypeLabel(type)
-          const typeName = t(typeNameKey)
-          const iconName = getChannelTypeIcon(type)
-          const channel = row.original as Channel
-          const isMultiKey = isMultiKeyChannel(channel)
-          const multiKeyMode = channel.channel_info?.multi_key_mode ?? 'random'
-          const MultiKeyModeIcon =
-            multiKeyMode === 'random' ? Shuffle : ListOrdered
-          const multiKeyTooltip =
-            multiKeyMode === 'random'
-              ? t('Multi-key: Random rotation')
-              : t('Multi-key: Polling rotation')
-
-          const ionetMeta = parseIonetMeta(channel.other_info)
-          const isIonet = ionetMeta?.source === 'ionet'
-          const deploymentId =
-            typeof ionetMeta?.deployment_id === 'string'
-              ? ionetMeta?.deployment_id
-              : undefined
-
-          return (
-            <div className='flex max-w-full min-w-0 items-center gap-2 overflow-hidden'>
-              {isMultiKey && (
-                <TooltipProvider delay={100}>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <span className='border-border bg-muted text-primary inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border' />
-                      }
-                    >
-                      <MultiKeyModeIcon className='h-3 w-3' />
-                    </TooltipTrigger>
-                    <TooltipContent side='top'>
-                      {multiKeyTooltip}
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              )}
-              <TooltipProvider delay={300}>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <div className='max-w-full min-w-0 overflow-hidden' />
-                    }
-                  >
-                    <ProviderBadge
-                      iconKey={`${iconName}.Color`}
-                      iconSize={18}
-                      label={typeName}
-                      colorText={false}
-                      copyable={false}
-                      showDot={false}
-                      className='max-w-full min-w-0 overflow-hidden'
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent side='top'>{typeName}</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-              {isIonet && (
-                <TooltipProvider delay={100}>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <span
-                          className='flex cursor-pointer items-center gap-1.5 text-xs font-medium'
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            if (!deploymentId) {
-                              return
-                            }
-                            const targetUrl = `/models/deployments?dFilter=${encodeURIComponent(String(deploymentId))}`
-                            window.open(targetUrl, '_blank', 'noopener')
-                          }}
-                        />
-                      }
-                    >
-                      <StatusBadge
-                        label='IO.NET'
-                        variant='purple'
-                        size='sm'
-                        copyable={false}
-                        className='cursor-pointer'
-                      />
-                    </TooltipTrigger>
-                    <TooltipContent side='top'>
-                      <div className='max-w-xs space-y-1'>
-                        <div className='text-xs'>
-                          {t('From IO.NET deployment')}
-                        </div>
-                        {deploymentId && (
-                          <div className='text-muted-foreground font-mono text-xs'>
-                            {t('Deployment ID')}: {deploymentId}
-                          </div>
-                        )}
-                        <div className='text-muted-foreground text-xs'>
-                          {t('Click to open deployment')}
-                        </div>
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              )}
-            </div>
-          )
-        },
-        filterFn: (row, id, value) => {
-          if (!value || value.length === 0 || value.includes('all')) {
-            return true
-          }
-          return value.includes(String(row.getValue(id)))
-        },
-        size: 220,
-        enableSorting: false,
       },
 
       // Status column
@@ -867,108 +799,14 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
-      // Models column
-      {
-        accessorKey: 'models',
-        header: t('Models'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const models = row.getValue('models') as string
-          const modelArray = parseModelsList(models)
-          return (
-            <BadgeListCell
-              items={modelArray.map((model) => (
-                <StatusBadge
-                  key={model}
-                  label={model}
-                  autoColor={model}
-                  size='sm'
-                  className='font-mono'
-                />
-              ))}
-            />
-          )
-        },
-        size: 200,
-        enableSorting: false,
-      },
-
-      // Group column
-      {
-        accessorKey: 'group',
-        header: t('Groups'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const group = row.getValue('group') as string
-          const groupArray = parseGroupsList(group)
-          return (
-            <BadgeListCell
-              items={groupArray.map((g) => (
-                <GroupBadge
-                  key={g}
-                  group={g}
-                  // Keep the internal key in the data model while showing the
-                  // administrator-configured label in the channel table.
-                  label={sensitiveVisible ? groupLabels?.[g] : SENSITIVE_MASK}
-                  size='sm'
-                />
-              ))}
-            />
-          )
-        },
-        filterFn: (row, id, value) => {
-          if (!value || value.length === 0 || value.includes('all')) {
-            return true
-          }
-          const group = row.getValue(id) as string
-          const groupArray = parseGroupsList(group)
-          return groupArray.some((g) => value.includes(g))
-        },
-        size: 150,
-        enableSorting: false,
-      },
-
-      // Tag column
-      {
-        accessorKey: 'tag',
-        header: t('Tag'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const tag = row.getValue('tag') as string | null
-          if (!tag) {
-            return <span className='text-muted-foreground text-xs'>-</span>
-          }
-
-          return (
-            <StatusBadge
-              label={tag}
-              autoColor={tag}
-              size='sm'
-              className='-ml-1.5'
-            />
-          )
-        },
-        size: 120,
-        enableSorting: false,
-      },
-
-      // Weight column
-      {
-        accessorKey: 'weight',
-        header: t('Weight'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => <WeightCell channel={row.original} />,
-        size: 90,
-        enableSorting: false,
-      },
-
       // Price multiplier column
       {
         accessorKey: 'price_multiplier',
         header: t('Channel price multiplier'),
         meta: { mobileHidden: true },
-        cell: ({ row }) => <PriceMultiplierCell channel={row.original} />,
-        size: 118,
+        cell: ({ row }) => (
+          <PriceMultiplierCell channel={row.original} canWrite={canWrite} />
+        ),
         enableSorting: false,
       },
 
@@ -989,24 +827,6 @@ export function useChannelsColumns(
           )
         },
         size: 110,
-        enableSorting: false,
-      },
-
-      // Estimated upstream acquisition cost in CNY, independent of wallet currency.
-      {
-        accessorKey: 'daily_cost_cny',
-        header: '日成本 / 总成本（¥）',
-        cell: ({ row }) => <ChannelCostCell channel={row.original} />,
-        size: 180,
-        enableSorting: false,
-      },
-
-      // Today's and lifetime token volume from consume logs
-      {
-        accessorKey: 'daily_tokens',
-        header: `${t('Daily Usage')} / ${t('Total Usage')}`,
-        cell: ({ row }) => <ChannelTokenUsageCell channel={row.original} />,
-        size: 175,
         enableSorting: false,
       },
 
@@ -1064,6 +884,70 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
+      // Response Time column
+      {
+        accessorKey: 'response_time',
+        header: t('Response'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => {
+          const responseTime = row.getValue('response_time') as number
+          const config = getResponseTimeConfig(responseTime)
+
+          return (
+            <StatusBadge
+              label={formatResponseTime(responseTime, t)}
+              variant={config.variant}
+              size='sm'
+              copyable={false}
+              className='-ml-1.5 shrink-0'
+            />
+          )
+        },
+        size: 100,
+        enableSorting: false,
+      },
+
+      // Test model column
+      {
+        accessorKey: 'test_model',
+        header: t('Test Model'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => {
+          if (isTagAggregateRow(row.original)) {
+            return <span className='text-muted-foreground text-xs'>-</span>
+          }
+          return (
+            <TestModelEditor
+              key={row.original.id}
+              channel={row.original}
+              canWrite={canWrite}
+            />
+          )
+        },
+        size: 236,
+        minSize: 220,
+        enableSorting: false,
+      },
+
+      // Upstream retry limit column
+      {
+        accessorKey: 'upstream_max_retries',
+        header: t('Retry Times'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => <UpstreamMaxRetriesCell channel={row.original} />,
+        size: 92,
+        enableSorting: false,
+      },
+
+      {
+        accessorKey: 'max_concurrency',
+        header: '并发',
+        meta: { mobileHidden: true },
+        cell: ({ row }) => <ConcurrencyCell channel={row.original} />,
+        size: 120,
+        enableSorting: false,
+      },
+
       // Test Time column
       {
         accessorKey: 'test_time',
@@ -1114,67 +998,121 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
-      // Test model column
+      // Estimated upstream acquisition cost in CNY, independent of wallet currency.
       {
-        accessorKey: 'test_model',
-        header: t('Test Model'),
+        accessorKey: 'daily_cost_cny',
+        header: '日成本 / 总成本（¥）',
+        cell: ({ row }) => <ChannelCostCell channel={row.original} />,
+        size: 180,
+        enableSorting: false,
+      },
+
+      // Today's and lifetime token volume from consume logs
+      {
+        accessorKey: 'daily_tokens',
+        header: `${t('Daily Usage')} / ${t('Total Usage')}`,
+        cell: ({ row }) => <ChannelTokenUsageCell channel={row.original} />,
+        size: 175,
+        enableSorting: false,
+      },
+
+      // Group column
+      {
+        accessorKey: 'group',
+        header: t('Groups'),
         meta: { mobileHidden: true },
         cell: ({ row }) => {
-          if (isTagAggregateRow(row.original)) {
-            return <span className='text-muted-foreground text-xs'>-</span>
+          const group = row.getValue('group') as string
+          const groupArray = parseGroupsList(group)
+          return (
+            <BadgeListCell
+              items={groupArray.map((g) => (
+                <GroupBadge
+                  key={g}
+                  group={g}
+                  // Keep the internal key in the data model while showing the
+                  // administrator-configured label in the channel table.
+                  label={sensitiveVisible ? groupLabels?.[g] : SENSITIVE_MASK}
+                  size='sm'
+                />
+              ))}
+            />
+          )
+        },
+        filterFn: (row, id, value) => {
+          if (!value || value.length === 0 || value.includes('all')) {
+            return true
           }
-          return (
-            <TestModelEditor
-              key={row.original.id}
-              channel={row.original}
-              canWrite={canWrite}
-            />
-          )
+          const group = row.getValue(id) as string
+          const groupArray = parseGroupsList(group)
+          return groupArray.some((g) => value.includes(g))
         },
-        size: 264,
-        minSize: 248,
-        enableSorting: false,
-      },
-
-      // Upstream retry limit column
-      {
-        accessorKey: 'upstream_max_retries',
-        header: t('Retry Times'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => <UpstreamMaxRetriesCell channel={row.original} />,
-        size: 125,
+        size: 150,
         enableSorting: false,
       },
 
       {
-        accessorKey: 'max_concurrency',
-        header: '并发',
-        meta: { mobileHidden: true },
-        cell: ({ row }) => <ConcurrencyCell channel={row.original} />,
-        size: 170,
-        enableSorting: false,
-      },
-
-      // Response Time column
-      {
-        accessorKey: 'response_time',
-        header: t('Response'),
+        accessorKey: 'tag',
+        header: t('Tag'),
         meta: { mobileHidden: true },
         cell: ({ row }) => {
-          const responseTime = row.getValue('response_time') as number
-          const config = getResponseTimeConfig(responseTime)
-
-          return (
-            <StatusBadge
-              label={formatResponseTime(responseTime, t)}
-              variant={config.variant}
-              size='sm'
-              copyable={false}
-              className='-ml-1.5 shrink-0'
-            />
+          const tag = row.original.tag
+          return tag ? (
+            <StatusBadge label={tag} autoColor={tag} size='sm' />
+          ) : (
+            <span className='text-muted-foreground'>-</span>
           )
         },
-        size: 100,
+        size: 150,
+        enableSorting: false,
+      },
+
+      // Models column
+      {
+        accessorKey: 'models',
+        header: t('Models'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => {
+          const models = row.getValue('models') as string
+          const modelArray = parseModelsList(models)
+          const first = modelArray[0]
+          if (!first) return <span className='text-muted-foreground'>-</span>
+          return (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <div
+                      tabIndex={0}
+                      className='flex w-fit max-w-full cursor-help items-center gap-1 font-mono text-xs'
+                    />
+                  }
+                >
+                  <StatusBadge
+                    label={first}
+                    autoColor={first}
+                    title={undefined}
+                    className='max-w-[calc(17ch+0.75rem)]'
+                  />
+                  {modelArray.length > 1 && (
+                    <span className='text-muted-foreground shrink-0'>
+                      ... {modelArray.length - 1}
+                    </span>
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side='top'>
+                  <div className='max-h-64 overflow-y-auto font-mono text-sm whitespace-normal [overflow-wrap:anywhere]'>
+                    {modelArray.map((model) => (
+                      <div key={model}>{model}</div>
+                    ))}
+                  </div>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )
+        },
+        size: 232,
+        maxSize: 232,
         enableSorting: false,
       },
 

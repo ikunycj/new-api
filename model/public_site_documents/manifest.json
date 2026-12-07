@@ -1,0 +1,128 @@
+[
+  {
+    "source": "introduction.md",
+    "name": "AI 使用指南.md",
+    "path": "/docs",
+    "category": "概览",
+    "priority": 18
+  },
+  {
+    "source": "quick-start.md",
+    "name": "快速开始.md",
+    "path": "/docs/quick-start",
+    "category": "概览",
+    "priority": 17
+  },
+  {
+    "source": "client-models.md",
+    "name": "客户端配置多厂商模型.md",
+    "path": "/docs/client-models",
+    "category": "概览",
+    "priority": 16
+  },
+  {
+    "source": "model-pricing.md",
+    "name": "模型定价.md",
+    "path": "/docs/model-pricing",
+    "category": "概览",
+    "priority": 15
+  },
+  {
+    "source": "referral-rewards.md",
+    "name": "推荐奖励.md",
+    "path": "/docs/referral-rewards",
+    "category": "概览",
+    "priority": 14
+  },
+  {
+    "source": "error-self-check.md",
+    "name": "错误自查指南.md",
+    "path": "/docs/error-self-check",
+    "category": "概览",
+    "priority": 13
+  },
+  {
+    "source": "integration-guide.md",
+    "name": "集成指南.md",
+    "path": "/docs/integrations",
+    "category": "工具使用与接入",
+    "priority": 12
+  },
+  {
+    "source": "cc-switch.md",
+    "name": "CC Switch.md",
+    "path": "/docs/tools/cc-switch",
+    "category": "工具使用与接入",
+    "priority": 11
+  },
+  {
+    "source": "codex.md",
+    "name": "ChatGPT保姆级安装教程.md",
+    "path": "/docs/tools/codex",
+    "category": "工具使用与接入",
+    "priority": 10
+  },
+  {
+    "source": "claude-code.md",
+    "name": "Claude Code.md",
+    "path": "/docs/tools/claude-code",
+    "category": "工具使用与接入",
+    "priority": 9
+  },
+  {
+    "source": "openclaw.md",
+    "name": "OpenClaw.md",
+    "path": "/docs/tools/openclaw",
+    "category": "工具使用与接入",
+    "priority": 8
+  },
+  {
+    "source": "hermes.md",
+    "name": "Hermes Agent.md",
+    "path": "/docs/tools/hermes",
+    "category": "工具使用与接入",
+    "priority": 7
+  },
+  {
+    "source": "opencode.md",
+    "name": "OpenCode.md",
+    "path": "/docs/tools/opencode",
+    "category": "工具使用与接入",
+    "priority": 6
+  },
+  {
+    "source": "gemini.md",
+    "name": "Gemini CLI.md",
+    "path": "/docs/tools/gemini",
+    "category": "工具使用与接入",
+    "priority": 5
+  },
+  {
+    "source": "api-integration.md",
+    "name": "API 模型接口.md",
+    "path": "/docs/api/integration",
+    "category": "API 集成",
+    "priority": 4
+  },
+  {
+    "source": "api-text-chat.md",
+    "name": "文本与对话.md",
+    "path": "/docs/api/text-chat",
+    "category": "API 集成",
+    "priority": 3
+  },
+  {
+    "source": "api-multimodal.md",
+    "name": "多模态接口.md",
+    "path": "/docs/api/multimodal",
+    "category": "API 集成",
+    "priority": 2
+  },
+  {
+    "source": "api-compatibility.md",
+    "name": "接口选择与兼容性.md",
+    "path": "/docs/api/compatibility",
+    "category": "API 集成",
+    "priority": 1
+  }
+]
