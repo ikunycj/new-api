@@ -1,3 +1,4 @@
+import { AnnouncementDialog } from '@/components/announcement-dialog'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -17,10 +18,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { LanguageSwitcher } from '@/components/language-switcher'
-import { NotificationPopover } from '@/components/notification-popover'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
-import { useNotifications } from '@/hooks/use-notifications'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
@@ -100,9 +99,6 @@ export function AppHeader({
   const dynamicLinks = useTopNavLinks()
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
-  // Notifications hook
-  const notifications = useNotifications()
-
   return (
     <Header>
       <SystemBrand variant='inline' />
@@ -118,21 +114,8 @@ export function AppHeader({
               <TopNav links={links} />
             </div>
           )}
+          {showNotifications && <AnnouncementDialog compactInHeader />}
           {showSearch && <Search compactInHeader />}
-          {showNotifications && (
-            <NotificationPopover
-              compactInHeader
-              open={notifications.popoverOpen}
-              onOpenChange={notifications.setPopoverOpen}
-              unreadCount={notifications.unreadCount}
-              activeTab={notifications.activeTab}
-              onTabChange={notifications.setActiveTab}
-              notice={notifications.notice}
-              announcements={notifications.announcements}
-              noticeLoading={notifications.noticeLoading}
-              announcementsLoading={notifications.announcementsLoading}
-            />
-          )}
           <LanguageSwitcher />
           {showProfileDropdown && <ProfileDropdown />}
         </div>

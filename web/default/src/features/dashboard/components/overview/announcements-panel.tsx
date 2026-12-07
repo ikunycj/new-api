@@ -25,7 +25,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
 import { getPreviewText } from '@/features/dashboard/lib'
 import type { AnnouncementItem } from '@/features/dashboard/types'
-import { getAnnouncementColorClass } from '@/lib/colors'
+import { announcementCardColors, getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -75,7 +75,7 @@ export function AnnouncementsPanel() {
       contentClassName='p-0'
     >
       <ScrollArea className='h-72'>
-        <div>
+        <div className='grid gap-2 p-3'>
           {list.map((item: AnnouncementItem, idx: number) => {
             const key = item.id ?? `announcement-${idx}`
             return (
@@ -84,8 +84,9 @@ export function AnnouncementsPanel() {
                 type='button'
                 onClick={() => handleAnnouncementClick(item)}
                 className={cn(
-                  'group hover:bg-muted/40 w-full px-3 py-3 text-left transition-colors sm:px-5 sm:py-3.5',
-                  idx < list.length - 1 && 'border-border/60 border-b'
+                  'group border-border/50 hover:border-border w-full rounded-lg border p-3 text-left transition-colors',
+                  announcementCardColors[item.type ?? 'default'] ??
+                    announcementCardColors.default
                 )}
               >
                 <div className='flex items-start gap-2.5'>

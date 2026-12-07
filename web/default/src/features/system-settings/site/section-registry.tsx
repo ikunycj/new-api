@@ -1,3 +1,4 @@
+import { AnnouncementsSection } from '../content/announcements-section'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -24,7 +25,6 @@ import {
   serializeSidebarModulesAdmin,
 } from '../maintenance/config'
 import { HeaderNavigationSection } from '../maintenance/header-navigation-section'
-import { NoticeSection } from '../maintenance/notice-section'
 import { SidebarModulesSection } from '../maintenance/sidebar-modules-section'
 import type { SiteSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
@@ -60,12 +60,11 @@ const SITE_SECTIONS = [
   },
   {
     id: 'notice',
-    titleKey: 'System Notice',
+    titleKey: 'Announcements',
     build: (settings: SiteSettings) => (
-      <NoticeSection
-        defaultValue={settings.Notice ?? ''}
-        announcements={settings['console_setting.announcements']}
-        announcementsEnabled={settings['console_setting.announcements_enabled']}
+      <AnnouncementsSection
+        data={settings['console_setting.announcements']}
+        enabled={settings['console_setting.announcements_enabled']}
       />
     ),
   },

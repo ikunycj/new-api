@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useAnnouncementClock } from '@/hooks/use-announcement-clock'
 import { useStatus } from '@/hooks/use-status'
 
 import type { AnnouncementItem, ApiInfoItem, FAQItem } from '../types'
@@ -45,10 +46,18 @@ export function useApiInfo() {
  * Get announcements list
  */
 export function useAnnouncements() {
-  return useStatusData<AnnouncementItem>(
-    'announcements_enabled',
-    'announcements'
-  )
+  const { status, loading, fetched } = useStatus({
+    refreshAfterHydration: true,
+    refetchInterval: 60_000,
+  })
+  const announcements = (status?.announcements ?? []) as AnnouncementItem[]
+  const now = useAnnouncementClock(announcements)
+  const items = status?.announcements_enabled
+    ? announcements.filter(
+        (item) => !item.expiresAt || Date.parse(item.expiresAt) > now
+      )
+    : []
+  return { items, loading, fetched }
 }
 
 /**

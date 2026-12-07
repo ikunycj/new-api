@@ -4593,6 +4593,7 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  'Pinned announcements',
   'Immediately available',
   'Available now',
   'Unlocks in {{count}} days',
@@ -4842,6 +4843,34 @@ for (const [locale, value] of Object.entries({
 })) {
   newKeys[locale] ??= {}
   newKeys[locale][noPaymentMethodsForCurrency] = value
+}
+
+for (const [locale, [acknowledge, otherAnnouncements]] of Object.entries({
+  en: ['Mark as read and close', 'Other announcements'],
+  zh: ['已阅读，关闭', '其他公告'],
+  'zh-TW': ['已閱讀，關閉', '其他公告'],
+  fr: ['Marquer comme lu et fermer', 'Autres annonces'],
+  ja: ['既読にして閉じる', 'その他のお知らせ'],
+  ru: ['Отметить как прочитанное и закрыть', 'Другие объявления'],
+  vi: ['Đánh dấu đã đọc và đóng', 'Thông báo khác'],
+})) {
+  newKeys[locale] ??= {}
+  newKeys[locale]['Mark as read and close'] = acknowledge
+  newKeys[locale]['Other announcements'] = otherAnnouncements
+}
+
+for (const [locale, [title, optionalLength]] of Object.entries({
+  en: ['Title', 'Optional, up to 100 characters.'],
+  zh: ['标题', '选填，最多 100 个字符。'],
+  'zh-TW': ['標題', '選填，最多 100 個字元。'],
+  fr: ['Titre', 'Facultatif, 100 caractères maximum.'],
+  ja: ['タイトル', '任意、100文字まで。'],
+  ru: ['Заголовок', 'Необязательно, до 100 символов.'],
+  vi: ['Tiêu đề', 'Không bắt buộc, tối đa 100 ký tự.'],
+})) {
+  newKeys[locale] ??= {}
+  newKeys[locale].Title = title
+  newKeys[locale]['Optional, up to 100 characters.'] = optionalLength
 }
 
 const onlyKeysArgIndex = process.argv.indexOf('--only')

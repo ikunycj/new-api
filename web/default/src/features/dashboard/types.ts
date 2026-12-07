@@ -250,9 +250,12 @@ export interface ProcessedUserChartData {
 // ============================================================================
 
 export interface AnnouncementItem {
-  id?: number
+  id?: number | string
   content: string
   publishDate?: string
+  expiresAt?: string
+  pinned?: boolean
+  silent?: boolean
   type?: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
   extra?: string
 }

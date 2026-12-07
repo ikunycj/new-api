@@ -120,7 +120,6 @@ export type SystemTaskListResponse = {
 }
 
 export type SiteSettings = {
-  Notice: string
   'console_setting.announcements': string
   'console_setting.announcements_enabled': boolean
   SystemName: string

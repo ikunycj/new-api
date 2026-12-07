@@ -227,8 +227,23 @@ func validateAnnouncements(announcementsStr string) error {
 		if !ok || publishDateStr == "" {
 			return fmt.Errorf("第%d个公告的发布日期不能为空", i+1)
 		}
-		if _, err := time.Parse(time.RFC3339, publishDateStr); err != nil {
+		published, err := time.Parse(time.RFC3339, publishDateStr)
+		if err != nil {
 			return fmt.Errorf("第%d个公告的发布日期格式错误", i+1)
+		}
+		if value, exists := ann["expiresAt"]; exists {
+			date, _ := value.(string)
+			expires, err := time.Parse(time.RFC3339, date)
+			if err != nil || !expires.After(published) {
+				return fmt.Errorf("第%d个公告的下架时间必须晚于发布时间", i+1)
+			}
+		}
+		for _, field := range []string{"pinned", "silent", "withdrawn"} {
+			if value, exists := ann[field]; exists {
+				if _, ok := value.(bool); !ok {
+					return fmt.Errorf("第%d个公告的%s必须是布尔值", i+1, field)
+				}
+			}
 		}
 		if t, exists := ann["type"]; exists {
 			if typeStr, ok := t.(string); ok {
@@ -289,10 +304,25 @@ func getPublishTime(item map[string]interface{}) time.Time {
 
 func GetAnnouncements() []map[string]interface{} {
 	list := getJSONList(GetConsoleSetting().Announcements)
-	sort.SliceStable(list, func(i, j int) bool {
-		return getPublishTime(list[i]).After(getPublishTime(list[j]))
+	now := time.Now()
+	published := list[:0]
+	for _, item := range list {
+		withdrawn, _ := item["withdrawn"].(bool)
+		if withdrawn || getPublishTime(item).After(now) {
+			continue
+		}
+		if date, ok := item["expiresAt"].(string); ok {
+			expiry, err := time.Parse(time.RFC3339, date)
+			if err == nil && !expiry.After(now) {
+				continue
+			}
+		}
+		published = append(published, item)
+	}
+	sort.SliceStable(published, func(i, j int) bool {
+		return getPublishTime(published[i]).After(getPublishTime(published[j]))
 	})
-	return list
+	return published
 }
 
 func GetFAQ() []map[string]interface{} {

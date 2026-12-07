@@ -17,15 +17,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Bell } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { AnnouncementDialog } from '@/components/announcement-dialog'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useHydrated } from '@/hooks/use-hydrated'
-import { useNotifications } from '@/hooks/use-notifications'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { getPublicBootstrap } from '@/lib/public-bootstrap'
@@ -40,11 +40,6 @@ const AUTH_PROMPT_SECONDS = 5
 
 const Dialog = lazy(() =>
   import('@/components/dialog').then((module) => ({ default: module.Dialog }))
-)
-const NotificationPopover = lazy(() =>
-  import('@/components/notification-popover').then((module) => ({
-    default: module.NotificationPopover,
-  }))
 )
 const ProfileDropdown = lazy(() =>
   import('@/components/profile-dropdown').then((module) => ({
@@ -94,6 +89,7 @@ export function PublicHeader(props: PublicHeaderProps) {
     useState(AUTH_PROMPT_SECONDS)
   const { auth } = useAuthStore()
   const hydrated = useHydrated()
+  const mobile = useMediaQuery('(max-width: 639px)')
   const systemConfig = useSystemConfig()
   const bootstrapBrand = getPublicBootstrap()?.status
   const initialBrand =
@@ -114,7 +110,6 @@ export function PublicHeader(props: PublicHeaderProps) {
       }
     : systemConfig
   const dynamicLinks = useTopNavLinks()
-  const notifications = useNotifications()
   const routerState = useRouterState()
   const pathname = routerState.location.pathname
 
@@ -227,27 +222,6 @@ export function PublicHeader(props: PublicHeaderProps) {
   }
   if (loading) authContent = <Skeleton className='h-8 w-20 rounded-lg' />
 
-  const notificationButton = (
-    <Button
-      type='button'
-      variant='ghost'
-      size='sm'
-      className='relative h-9 px-2'
-      aria-label={t('Announcements')}
-      onClick={() => notifications.openPopover()}
-    >
-      <span className='flex items-center gap-1.5 px-1 text-xs font-medium'>
-        <Bell className='size-4' />
-        {t('Announcements')}
-      </span>
-      {notifications.unreadCount > 0 ? (
-        <span className='bg-destructive text-destructive-foreground absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums'>
-          {notifications.unreadCount > 99 ? '99+' : notifications.unreadCount}
-        </span>
-      ) : null}
-    </Button>
-  )
-
   return (
     <>
       <header className='pointer-events-none fixed inset-x-0 top-0 z-50'>
@@ -320,30 +294,12 @@ export function PublicHeader(props: PublicHeaderProps) {
                 )
               })}
 
-              {(showLanguageSwitcher || showNotifications) && (
+              {showNotifications && !mobile && <AnnouncementDialog />}
+
+              {showLanguageSwitcher && (
                 <div className='bg-border/40 mx-2 h-4 w-px' />
               )}
-
               {showLanguageSwitcher && <LanguageSwitcher />}
-              {showNotifications &&
-                (notifications.popoverOpen ? (
-                  <Suspense fallback={notificationButton}>
-                    <NotificationPopover
-                      open={notifications.popoverOpen}
-                      onOpenChange={notifications.setPopoverOpen}
-                      unreadCount={notifications.unreadCount}
-                      activeTab={notifications.activeTab}
-                      onTabChange={notifications.setActiveTab}
-                      notice={notifications.notice}
-                      announcements={notifications.announcements}
-                      noticeLoading={notifications.noticeLoading}
-                      announcementsLoading={notifications.announcementsLoading}
-                    />
-                  </Suspense>
-                ) : (
-                  notificationButton
-                ))}
-
               {showAuthButtons && (
                 <>
                   <div className='bg-border/40 mx-1 h-4 w-px' />
@@ -356,6 +312,9 @@ export function PublicHeader(props: PublicHeaderProps) {
 
             {/* Mobile: compact actions + hamburger */}
             <div className='flex items-center gap-2 sm:hidden'>
+              {showNotifications && mobile && (
+                <AnnouncementDialog compactInHeader />
+              )}
               {showAuthButtons && !loading && isAuthenticated && (
                 <Suspense
                   fallback={<Skeleton className='size-6 rounded-full' />}
