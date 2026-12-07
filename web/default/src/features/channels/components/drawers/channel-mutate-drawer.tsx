@@ -3715,12 +3715,12 @@ export function ChannelMutateDrawer({
                               icon={<Route className='h-3.5 w-3.5' />}
                               iconTone='info'
                             />
-                            <div className='grid gap-4 sm:grid-cols-2'>
+                            <div className='grid grid-cols-2 gap-4'>
                               <FormField
                                 control={form.control}
                                 name='test_model'
                                 render={({ field }) => (
-                                  <FormItem>
+                                  <FormItem className='col-span-2'>
                                     <FormLabel className='flex w-full items-center justify-between gap-2'>
                                       <span>测试模型 *</span>
                                       <span className='text-muted-foreground text-xs font-normal tabular-nums'>
@@ -3737,9 +3737,6 @@ export function ChannelMutateDrawer({
                                         {...field}
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      可用性探测和降智探测都使用此模型。
-                                    </FormDescription>
                                     <p className='text-muted-foreground text-xs'>
                                       最近一次指纹测试最高置信度模型：
                                       {iqProbeAt > 0 && iqProbePrediction
@@ -3773,11 +3770,6 @@ export function ChannelMutateDrawer({
                                         }
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      {t(
-                                        FIELD_DESCRIPTIONS.UPSTREAM_MAX_RETRIES
-                                      )}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3805,9 +3797,6 @@ export function ChannelMutateDrawer({
                                         }
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      {t(FIELD_DESCRIPTIONS.MAX_CONCURRENCY)}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3847,9 +3836,6 @@ export function ChannelMutateDrawer({
                                         }
                                       />
                                     </FormControl>
-                                    <FormDescription>
-                                      {FIELD_DESCRIPTIONS.PRICE_MULTIPLIER}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3892,9 +3878,6 @@ export function ChannelMutateDrawer({
                                         </SelectGroup>
                                       </SelectContent>
                                     </Select>
-                                    <FormDescription>
-                                      {FIELD_DESCRIPTIONS.PRICE_MULTIPLIER_MODE}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}
@@ -3962,11 +3945,6 @@ export function ChannelMutateDrawer({
                                         </SelectGroup>
                                       </SelectContent>
                                     </Select>
-                                    <FormDescription>
-                                      {t(
-                                        FIELD_DESCRIPTIONS.FORCE_PRIORITY_SCOPE
-                                      )}
-                                    </FormDescription>
                                     <FormMessage />
                                   </FormItem>
                                 )}

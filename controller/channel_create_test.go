@@ -40,14 +40,16 @@ func TestAddChannelDefaultsPostgres(t *testing.T) {
 	t.Cleanup(func() { model.DB, model.LOG_DB, common.RedisEnabled = previousDB, previousLogDB, previousRedis })
 
 	for _, tc := range []struct {
-		name        string
-		field       string
-		randomDelay bool
-		autoSync    bool
-		tag         string
-		remark      string
+		name               string
+		field              string
+		randomDelay        bool
+		autoSync           bool
+		tag                string
+		remark             string
+		disableModelChecks bool
 	}{
 		{name: "omitted", randomDelay: true, autoSync: true},
+		{name: "custom probe settings", field: `,"iq_probe_period_minutes":60,"settings":"{\"upstream_model_update_check_enabled\":false}"`, randomDelay: true, autoSync: true, disableModelChecks: true},
 		{name: "inherit both", field: `,"base_url":"https://gateway.test"`, randomDelay: true, autoSync: true, tag: "https://gateway.test", remark: "https://gateway.test"},
 		{name: "explicit tag", field: `,"base_url":"https://gateway.test","tag":"primary","remark":" "`, randomDelay: true, autoSync: true, tag: "primary", remark: "https://gateway.test"},
 		{name: "explicit remark", field: `,"base_url":"https://gateway.test","tag":" ","remark":"internal"`, randomDelay: true, autoSync: true, tag: "https://gateway.test", remark: "internal"},
@@ -72,6 +74,14 @@ func TestAddChannelDefaultsPostgres(t *testing.T) {
 			require.NoError(t, db.Where("name = ?", tc.name).First(&stored).Error)
 			assert.Equal(t, tc.randomDelay, stored.ProbeRandomDelayEnabled)
 			assert.Equal(t, tc.autoSync, stored.PriceMultiplierAutoSync)
+			settings := stored.GetOtherSettings()
+			assert.Equal(t, !tc.disableModelChecks, settings.UpstreamModelUpdateCheckEnabled)
+			assert.Equal(t, !tc.disableModelChecks, settings.UpstreamModelUpdateAutoSyncEnabled)
+			if tc.disableModelChecks {
+				assert.Equal(t, 60, stored.IQProbePeriodMinutes)
+			} else {
+				assert.Equal(t, 180, stored.IQProbePeriodMinutes)
+			}
 			stored.ResolveNotesForDisplay()
 			if tc.tag == "" {
 				assert.Equal(t, "https://api.openai.com", *stored.Tag)

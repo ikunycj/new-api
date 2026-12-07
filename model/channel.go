@@ -100,7 +100,7 @@ type Channel struct {
 
 const (
 	DefaultChannelProbePeriodMinutes    = 5
-	DefaultChannelIQProbePeriodMinutes  = 60
+	DefaultChannelIQProbePeriodMinutes  = 180
 	DefaultChannelIQProbeEngine         = "fingerprint"
 	DefaultChannelIQProbeSampleCount    = 3
 	DefaultChannelUpstreamMaxRetries    = 0

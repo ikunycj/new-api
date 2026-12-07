@@ -769,6 +769,44 @@ func getVertexArrayKeys(keys string) ([]string, error) {
 	return cleanKeys, nil
 }
 
+func applyNewChannelModelUpdateDefaults(channel *model.Channel) error {
+	// Match the channel types with model discovery controls in the channel form.
+	switch channel.Type {
+	case constant.ChannelTypeOpenAI, constant.ChannelTypeOllama, constant.ChannelTypeAnthropic,
+		constant.ChannelTypeAli, constant.ChannelTypeOpenRouter, constant.ChannelTypeTencent,
+		constant.ChannelTypeGemini, constant.ChannelTypeMoonshot, constant.ChannelTypeZhipu_v4,
+		constant.ChannelTypePerplexity, constant.ChannelTypeLingYiWanWu, constant.ChannelTypeCohere,
+		constant.ChannelTypeMiniMax, constant.ChannelTypeSiliconFlow, constant.ChannelTypeMistral,
+		constant.ChannelTypeDeepSeek, constant.ChannelTypeXinference, constant.ChannelTypeXai:
+	default:
+		return nil
+	}
+
+	settings := map[string]json.RawMessage{}
+	if channel.OtherSettings != "" {
+		if err := common.UnmarshalJsonStr(channel.OtherSettings, &settings); err != nil {
+			return err
+		}
+		if settings == nil {
+			settings = make(map[string]json.RawMessage)
+		}
+	}
+	const check = "upstream_model_update_check_enabled"
+	const syncModels = "upstream_model_update_auto_sync_enabled"
+	if _, ok := settings[check]; !ok {
+		settings[check] = json.RawMessage("true")
+	}
+	if _, ok := settings[syncModels]; !ok {
+		settings[syncModels] = settings[check]
+	}
+	data, err := common.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	channel.OtherSettings = string(data)
+	return nil
+}
+
 func AddChannel(c *gin.Context) {
 	addChannelRequest := AddChannelRequest{}
 	err := c.ShouldBindJSON(&addChannelRequest)
@@ -793,6 +831,10 @@ func AddChannel(c *gin.Context) {
 		return
 	}
 
+	if err := applyNewChannelModelUpdateDefaults(channel); err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	channel.CreatedTime = common.GetTimestamp()
 	channel.PriceMultiplierCheckedAt = 0
 	channel.PriceMultiplierSyncError = ""

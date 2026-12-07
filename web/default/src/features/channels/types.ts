@@ -65,7 +65,7 @@ export const channelSchema = z.object({
   probe_stream_enabled: z.boolean().default(false),
   iq_probe_enabled: z.boolean().default(true),
   iq_auto_disable_degraded: z.boolean().default(false),
-  iq_probe_period_minutes: z.number().default(60),
+  iq_probe_period_minutes: z.number().default(180),
   iq_probe_sample_count: z.number().default(3),
   iq_probe_degraded: z.boolean().optional(),
   iq_test_confidence: z.number().min(0).max(1).default(1),
