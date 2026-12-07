@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -333,7 +332,7 @@ func UpdateCachedChannelTestTTFT(channelID int, ttftMs float64) {
 	channelTestTTFTVersions[channelID]++
 }
 
-// GetRandomSatisfiedChannelExcluding selects a weighted channel while
+// GetRandomSatisfiedChannelExcluding selects an eligible channel while
 // excluding channels already attempted for this request.
 func GetRandomSatisfiedChannelExcluding(group string, model string, retry int, requestPath string, excluded map[int]struct{}) (*Channel, error) {
 	channels, err := GetEligibleChannels(group, model, requestPath, excluded)
@@ -343,32 +342,7 @@ func GetRandomSatisfiedChannelExcluding(group string, model string, retry int, r
 	if len(channels) == 0 {
 		return nil, nil
 	}
-	if len(channels) == 1 {
-		return channels[0], nil
-	}
-
-	// Dynamic routing consumes the full candidate set; this helper only applies
-	// weighted selection.
-	targetChannels := channels
-	var sumWeight int
-	for _, channel := range targetChannels {
-		sumWeight += channel.GetWeight() + 10
-	}
-	if sumWeight <= 0 {
-		return nil, errors.New("channel weight is invalid")
-	}
-
-	randomWeight := rand.Intn(sumWeight)
-
-	// Find a channel based on its weight
-	for _, channel := range targetChannels {
-		randomWeight -= channel.GetWeight() + 10
-		if randomWeight < 0 {
-			return channel, nil
-		}
-	}
-	// return null if no channel is not found
-	return nil, errors.New("channel not found")
+	return channels[rand.Intn(len(channels))], nil
 }
 
 // HasSatisfiedChannelExcluding reports whether at least one eligible channel

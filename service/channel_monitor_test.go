@@ -85,7 +85,6 @@ func validChannelMonitorInput() ChannelMonitorInput {
 
 func seedChannelMonitorCandidate(t *testing.T) *model.Channel {
 	t.Helper()
-	weight := uint(100)
 	channel := &model.Channel{
 		Id:     93001,
 		Name:   "Monitor candidate",
@@ -93,7 +92,6 @@ func seedChannelMonitorCandidate(t *testing.T) *model.Channel {
 		Status: common.ChannelStatusEnabled,
 		Models: "gpt-test",
 		Group:  channelMonitorTestPricingGroup,
-		Weight: &weight,
 	}
 	require.NoError(t, model.DB.Create(channel).Error)
 	require.NoError(t, model.DB.Create(&model.Ability{
@@ -101,14 +99,12 @@ func seedChannelMonitorCandidate(t *testing.T) *model.Channel {
 		Model:     "gpt-test",
 		ChannelId: channel.Id,
 		Enabled:   true,
-		Weight:    weight,
 	}).Error)
 	return channel
 }
 
 func seedAdditionalChannelMonitorCandidate(t *testing.T, id int) *model.Channel {
 	t.Helper()
-	weight := uint(100)
 	channel := &model.Channel{
 		Id:     id,
 		Name:   "Additional monitor candidate",
@@ -116,7 +112,6 @@ func seedAdditionalChannelMonitorCandidate(t *testing.T, id int) *model.Channel 
 		Status: common.ChannelStatusEnabled,
 		Models: "gpt-test",
 		Group:  channelMonitorTestPricingGroup,
-		Weight: &weight,
 	}
 	require.NoError(t, model.DB.Create(channel).Error)
 	require.NoError(t, model.DB.Create(&model.Ability{
@@ -124,7 +119,6 @@ func seedAdditionalChannelMonitorCandidate(t *testing.T, id int) *model.Channel 
 		Model:     "gpt-test",
 		ChannelId: channel.Id,
 		Enabled:   true,
-		Weight:    weight,
 	}).Error)
 	return channel
 }

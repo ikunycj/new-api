@@ -42,7 +42,6 @@ export const channelSchema = z.object({
   test_model: z.string().nullish(),
   status: z.number(), // 1: enabled, 2: manual disabled, 3: auto disabled
   name: z.string(),
-  weight: z.number().nullish(),
   created_time: z.number(),
   test_time: z.number(),
   last_test_time: z.number().default(0),
@@ -454,7 +453,6 @@ export interface BatchSetTagParams {
 export interface TagOperationParams {
   tag: string
   new_tag?: string
-  weight?: number
   model_mapping?: string
   models?: string
   groups?: string
@@ -473,7 +471,6 @@ export interface ChannelFormData {
   models: string
   group: string
   model_mapping?: string
-  weight?: number
   test_model?: string
   auto_ban?: number
   auto_probe_enabled?: boolean

@@ -31,7 +31,6 @@ type Channel struct {
 	TestModel          *string `json:"test_model"`
 	Status             int     `json:"status" gorm:"default:1"`
 	Name               string  `json:"name" gorm:"index"`
-	Weight             *uint   `json:"weight" gorm:"default:0"`
 	CreatedTime        int64   `json:"created_time" gorm:"bigint"`
 	TestTime           int64   `json:"test_time" gorm:"bigint"`
 	LastTestTime       int64   `json:"last_test_time" gorm:"-"`
@@ -773,13 +772,6 @@ func BatchDeleteChannels(ids []int) error {
 	})
 }
 
-func (channel *Channel) GetWeight() int {
-	if channel.Weight == nil {
-		return 0
-	}
-	return int(*channel.Weight)
-}
-
 func (channel *Channel) GetBaseURL() string {
 	if channel.BaseURL == nil {
 		return ""
@@ -1193,7 +1185,7 @@ func DisableChannelByTag(tag string) error {
 	return err
 }
 
-func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *string, group *string, weight *uint, paramOverride *string, headerOverride *string) error {
+func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *string, group *string, paramOverride *string, headerOverride *string) error {
 	updateData := Channel{}
 	shouldReCreateAbilities := false
 	// 如果 newTag 不为空且不等于 tag，则更新 tag
@@ -1211,9 +1203,6 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 		shouldReCreateAbilities = true
 		updateData.Group = *group
 		updateData.NormalizeGroups()
-	}
-	if weight != nil {
-		updateData.Weight = weight
 	}
 	if paramOverride != nil {
 		updateData.ParamOverride = paramOverride
@@ -1246,17 +1235,10 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 			return nil
 		}
 
-		abilityUpdates := make(map[string]any, 2)
-		if newTag != nil {
-			abilityUpdates["tag"] = *newTag
-		}
-		if weight != nil {
-			abilityUpdates["weight"] = *weight
-		}
-		if len(abilityUpdates) == 0 {
+		if newTag == nil {
 			return nil
 		}
-		return tx.Model(&Ability{}).Where("channel_id IN ?", channelIds).Updates(abilityUpdates).Error
+		return tx.Model(&Ability{}).Where("channel_id IN ?", channelIds).Update("tag", *newTag).Error
 	})
 }
 

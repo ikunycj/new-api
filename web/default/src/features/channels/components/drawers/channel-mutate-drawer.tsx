@@ -331,7 +331,6 @@ function hasAdvancedSettingsValues(values: ChannelFormValues): boolean {
     hasConfiguredOverrideValue(values.status_code_mapping) ||
     values.tag?.trim() ||
     values.remark?.trim() ||
-    values.weight ||
     (values.auto_ban ?? CHANNEL_FORM_DEFAULT_VALUES.auto_ban) !==
       CHANNEL_FORM_DEFAULT_VALUES.auto_ban ||
     values.notify_on_status_change ||
@@ -776,7 +775,6 @@ export function ChannelMutateDrawer({
   )
   const currentSettings = form.watch('settings')
   const currentAdvancedCustom = form.watch('advanced_custom')
-  const currentWeight = form.watch('weight')
   const currentTestModel = form.watch('test_model')
   const currentAutoBan = form.watch('auto_ban')
   const currentNotifyOnStatusChange = form.watch('notify_on_status_change')
@@ -1066,7 +1064,6 @@ export function ChannelMutateDrawer({
     : 'idle'
   const advancedSummary = advancedHaveErrors ? t('Error') : undefined
   const routingStrategyConfigured = Boolean(
-    currentWeight ||
     currentTestModel?.trim() ||
     (currentAutoBan ?? CHANNEL_FORM_DEFAULT_VALUES.auto_ban) !==
       CHANNEL_FORM_DEFAULT_VALUES.auto_ban ||
@@ -1970,9 +1967,6 @@ export function ChannelMutateDrawer({
               <AlertDescription>
                 {t(
                   'Sensitive channel settings are read-only for your account.'
-                )}{' '}
-                {t(
-                  'You can still edit non-sensitive operations fields such as models, groups, weight, and routing settings.'
                 )}
               </AlertDescription>
             </Alert>
@@ -3707,29 +3701,6 @@ export function ChannelMutateDrawer({
                               iconTone='info'
                             />
                             <div className='grid gap-4 sm:grid-cols-2'>
-                              <FormField
-                                control={form.control}
-                                name='weight'
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel>{t('Weight')}</FormLabel>
-                                    <FormControl>
-                                      <Input
-                                        type='number'
-                                        placeholder='0'
-                                        {...field}
-                                        onChange={(e) =>
-                                          field.onChange(Number(e.target.value))
-                                        }
-                                      />
-                                    </FormControl>
-                                    <FormDescription>
-                                      {t(FIELD_DESCRIPTIONS.WEIGHT)}
-                                    </FormDescription>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
-                              />
                               <FormField
                                 control={form.control}
                                 name='test_model'

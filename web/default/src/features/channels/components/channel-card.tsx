@@ -63,7 +63,7 @@ function ChannelMetric({
  * Bespoke channel card for the card view. Reuses every column's existing cell
  * renderer via `flexRender`, so the table's information and interactions are
  * preserved: row selection, provider/multi-key/IO.NET type badge, id,
- * name/remark + warning icons, status (with tooltips), groups, inline weight
+ * name/remark + warning icons, status (with tooltips), groups
  * and price multiplier spinners, channel cost/usage, response/test
  * times, previous-day probe rate, tag
  * expand-collapse, and the per-row (or per-tag) actions menu.
@@ -107,7 +107,6 @@ function ChannelCardComponent({
   const nameCell = renderCell('name')
   const statusCell = renderCell('status')
   const actionsCell = renderCell('actions')
-  const weightCell = renderCell('weight')
   const costCell = renderCell('daily_cost_cny')
   const tokenUsageCell = renderCell('daily_tokens')
   const responseCell = renderCell('response_time')
@@ -182,7 +181,6 @@ function ChannelCardComponent({
             <ChannelMetric label={fieldLabels.daily_tokens}>
               {tokenUsageCell}
             </ChannelMetric>
-            <ChannelMetric label={t('Weight')}>{weightCell}</ChannelMetric>
             <ChannelMetric label={fieldLabels.response_time}>
               {responseCell}
             </ChannelMetric>

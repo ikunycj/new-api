@@ -29,16 +29,15 @@ func setupChannelRoute(t *testing.T) []model.Channel {
 	for _, table := range []string{"billing_group_channels", "billing_group_routes", "abilities", "channels"} {
 		require.NoError(t, model.DB.Exec("DELETE FROM "+table).Error)
 	}
-	weight := uint(100)
 	channelRetries := 1
 	channelNoRetries := 0
 	channels := []model.Channel{
-		{Id: 92001, Name: "Claude Pro", Key: "pro", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "claude", Weight: &weight, UpstreamMaxRetries: &channelRetries},
-		{Id: 92002, Name: "Claude Official", Key: "official", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "claude", Weight: &weight, UpstreamMaxRetries: &channelNoRetries},
+		{Id: 92001, Name: "Claude Pro", Key: "pro", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "claude", UpstreamMaxRetries: &channelRetries},
+		{Id: 92002, Name: "Claude Official", Key: "official", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "claude", UpstreamMaxRetries: &channelNoRetries},
 	}
 	require.NoError(t, model.DB.Create(&channels).Error)
 	for _, channel := range channels {
-		require.NoError(t, model.DB.Create(&model.Ability{Group: "claude", Model: "claude-test", ChannelId: channel.Id, Enabled: true, Weight: weight}).Error)
+		require.NoError(t, model.DB.Create(&model.Ability{Group: "claude", Model: "claude-test", ChannelId: channel.Id, Enabled: true}).Error)
 	}
 	route := model.BillingGroupRoute{Id: 81, BillingGroup: "claude", Name: "Claude", Enabled: true}
 	require.NoError(t, model.DB.Create(&route).Error)
@@ -145,13 +144,11 @@ func TestRuntimeRoutingRejectsDisabledPricingGroup(t *testing.T) {
 	require.NotNil(t, channel)
 	assert.Equal(t, "claude", group)
 
-	weight := uint(100)
 	require.NoError(t, model.DB.Create(&model.Ability{
 		Group:     "active",
 		Model:     "claude-test",
 		ChannelId: channels[0].Id,
 		Enabled:   true,
-		Weight:    weight,
 	}).Error)
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"claude":1,"active":1}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"claude":false,"active":true}`))
@@ -181,7 +178,6 @@ func TestPricingGroupModelAllowlistControlsSelectionAndRetry(t *testing.T) {
 		Model:     "claude-test",
 		ChannelId: channels[0].Id,
 		Enabled:   true,
-		Weight:    100,
 	}).Error)
 	model.InitChannelCache()
 
@@ -209,7 +205,6 @@ func TestPricingGroupModelAllowlistControlsSelectionAndRetry(t *testing.T) {
 
 func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 	channels := setupChannelRoute(t)
-	weight := uint(100)
 	cheaperChannel := model.Channel{
 		Id:                  92003,
 		Name:                "Economy",
@@ -217,7 +212,6 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 		Status:              common.ChannelStatusEnabled,
 		Models:              "claude-test",
 		Group:               "economy",
-		Weight:              &weight,
 		PriceMultiplier:     0.1,
 		PriceMultiplierMode: model.ChannelPriceMultiplierModeUSD,
 	}
@@ -227,7 +221,6 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 		Model:     "claude-test",
 		ChannelId: cheaperChannel.Id,
 		Enabled:   true,
-		Weight:    weight,
 	}).Error)
 	model.InitChannelCache()
 
@@ -265,7 +258,6 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 
 func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 	channels := setupChannelRoute(t)
-	weight := uint(100)
 	economyChannel := model.Channel{
 		Id:     92003,
 		Name:   "Economy",
@@ -273,7 +265,6 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 		Status: common.ChannelStatusEnabled,
 		Models: "claude-test",
 		Group:  "economy",
-		Weight: &weight,
 	}
 	require.NoError(t, model.DB.Create(&economyChannel).Error)
 	require.NoError(t, model.DB.Create(&model.Ability{
@@ -281,7 +272,6 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 		Model:     "claude-test",
 		ChannelId: economyChannel.Id,
 		Enabled:   true,
-		Weight:    weight,
 	}).Error)
 	economyRoute := model.BillingGroupRoute{
 		Id:           82,
@@ -394,12 +384,10 @@ func TestConfiguredRouteUsesWeightWithinEqualPriority(t *testing.T) {
 	assert.Equal(t, channels[1].Id, selected.Id)
 }
 
-func TestUnconfiguredRouteUsesChannelWeightWithinEqualRank(t *testing.T) {
+func TestUnconfiguredRouteUsesEqualBaseWeights(t *testing.T) {
 	channels := setupChannelRoute(t)
 	require.NoError(t, model.DB.Exec("DELETE FROM billing_group_channels").Error)
 	require.NoError(t, model.DB.Exec("DELETE FROM billing_group_routes").Error)
-	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[0].Id).Update("weight", 0).Error)
-	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[1].Id).Update("weight", 90).Error)
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
@@ -933,7 +921,7 @@ func TestDynamicRoutingZeroConfidenceOnlyExcludesChannelInMatchingGroup(t *testi
 		"other_info": `{"iq_probe_at":123,"iq_probe_model_confidences":{"test-model":0}}`,
 	}).Error)
 	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[1].Id).Update("test_model", testModel).Error)
-	require.NoError(t, model.DB.Create(&model.Ability{Group: "balanced", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true, Weight: 100}).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "balanced", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true}).Error)
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
@@ -1105,10 +1093,8 @@ func TestForcedZeroWeightRemainsEmergencyCandidate(t *testing.T) {
 }
 
 func TestWeightedDynamicCandidateIndexBoundaries(t *testing.T) {
-	zeroWeight := uint(0)
-	ninetyWeight := uint(90)
-	channelOne := &model.Channel{Id: 1, Weight: &zeroWeight}
-	channelTwo := &model.Channel{Id: 2, Weight: &ninetyWeight}
+	channelOne := &model.Channel{Id: 1}
+	channelTwo := &model.Channel{Id: 2}
 
 	tests := []struct {
 		name       string
@@ -1162,12 +1148,9 @@ func TestWeightedDynamicCandidateIndexBoundaries(t *testing.T) {
 }
 
 func TestRankDynamicCandidatesWeightsOnlyBestEquivalentSet(t *testing.T) {
-	zeroWeight := uint(0)
-	ninetyWeight := uint(90)
-	highWeight := uint(1000)
-	first := &model.Channel{Id: 1, Weight: &zeroWeight, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	second := &model.Channel{Id: 2, Weight: &ninetyWeight, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	worse := &model.Channel{Id: 3, Weight: &highWeight, PriceMultiplier: 2, PreviousDayProbeSuccessRate: 90}
+	first := &model.Channel{Id: 1, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
+	second := &model.Channel{Id: 2, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
+	worse := &model.Channel{Id: 3, PriceMultiplier: 2, PreviousDayProbeSuccessRate: 90}
 	draws := 0
 	param := &RetryParam{randomIntn: func(total int) int {
 		draws++
@@ -1187,10 +1170,8 @@ func TestRankDynamicCandidatesWeightsOnlyBestEquivalentSet(t *testing.T) {
 }
 
 func TestRankDynamicCandidatesKeepsConcreteRetryFirst(t *testing.T) {
-	zeroWeight := uint(0)
-	ninetyWeight := uint(90)
-	first := &model.Channel{Id: 1, Weight: &zeroWeight, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	second := &model.Channel{Id: 2, Weight: &ninetyWeight, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
+	first := &model.Channel{Id: 1, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
+	second := &model.Channel{Id: 2, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
 	param := &RetryParam{
 		concreteAttempted: true,
 		currentChannelID:  1,

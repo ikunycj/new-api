@@ -45,7 +45,6 @@ var channelUpstreamModelUpdateSelectFields = []string{
 	"setting",
 	"other",
 	"group",
-	"weight",
 	"tag",
 	"channel_info",
 	"header_override",

@@ -259,34 +259,29 @@ func TestEditChannelByTagOnlyUpdatesOriginallyMatchedChannels(t *testing.T) {
 	setupChannelUpdateTestDB(t)
 	oldTag := "old"
 	newTag := "new"
-	zeroWeight := uint(0)
 	require.NoError(t, DB.Create(&[]Channel{
-		{Id: 95004, Tag: &oldTag, Models: "model-old", Group: "pricing-a", Status: common.ChannelStatusEnabled, Weight: common.GetPointer(uint(10))},
-		{Id: 95005, Tag: &newTag, Models: "model-existing", Group: "pricing-a", Status: common.ChannelStatusEnabled, Weight: common.GetPointer(uint(20))},
+		{Id: 95004, Tag: &oldTag, Models: "model-old", Group: "pricing-a", Status: common.ChannelStatusEnabled},
+		{Id: 95005, Tag: &newTag, Models: "model-existing", Group: "pricing-a", Status: common.ChannelStatusEnabled},
 	}).Error)
 	require.NoError(t, DB.Create(&[]Ability{
-		{Group: "pricing-a", Model: "model-old", ChannelId: 95004, Enabled: true, Weight: 10, Tag: &oldTag},
-		{Group: "pricing-a", Model: "model-existing", ChannelId: 95005, Enabled: true, Weight: 20, Tag: &newTag},
+		{Group: "pricing-a", Model: "model-old", ChannelId: 95004, Enabled: true, Tag: &oldTag},
+		{Group: "pricing-a", Model: "model-existing", ChannelId: 95005, Enabled: true, Tag: &newTag},
 	}).Error)
 
 	models := "model-updated"
-	require.NoError(t, EditChannelByTag(oldTag, &newTag, nil, &models, nil, &zeroWeight, nil, nil))
+	require.NoError(t, EditChannelByTag(oldTag, &newTag, nil, &models, nil, nil, nil))
 
 	var updated Channel
 	require.NoError(t, DB.First(&updated, 95004).Error)
 	assert.Equal(t, newTag, *updated.Tag)
 	assert.Equal(t, models, updated.Models)
-	require.NotNil(t, updated.Weight)
-	assert.Zero(t, *updated.Weight)
 	var updatedAbilities []Ability
 	require.NoError(t, DB.Where("channel_id = ?", updated.Id).Find(&updatedAbilities).Error)
 	require.Len(t, updatedAbilities, 1)
 	assert.Equal(t, models, updatedAbilities[0].Model)
-	assert.Zero(t, updatedAbilities[0].Weight)
 
 	var existingAbilities []Ability
 	require.NoError(t, DB.Where("channel_id = ?", 95005).Find(&existingAbilities).Error)
 	require.Len(t, existingAbilities, 1)
 	assert.Equal(t, "model-existing", existingAbilities[0].Model)
-	assert.Equal(t, uint(20), existingAbilities[0].Weight)
 }

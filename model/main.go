@@ -278,6 +278,9 @@ func migrateDB() error {
 	if err := removeLegacyTokenGroupRetryTimesColumn(); err != nil {
 		return err
 	}
+	if err := removeLegacyChannelWeights(); err != nil {
+		return err
+	}
 	if err := removeLegacyChannelProbePolicyColumns(); err != nil {
 		return err
 	}
@@ -376,6 +379,9 @@ func migrateDB() error {
 
 func migrateDBFast() error {
 	if err := removeLegacyTokenGroupRetryTimesColumn(); err != nil {
+		return err
+	}
+	if err := removeLegacyChannelWeights(); err != nil {
 		return err
 	}
 	if err := removeLegacyChannelProbePolicyColumns(); err != nil {
@@ -776,6 +782,17 @@ func migrateChannelProbePeriod() error {
 		}
 		return nil
 	})
+}
+
+func removeLegacyChannelWeights() error {
+	for _, table := range []string{"channels", "abilities"} {
+		if DB.Migrator().HasColumn(table, "weight") {
+			if err := DB.Exec("ALTER TABLE ? DROP COLUMN IF EXISTS weight", clause.Table{Name: table}).Error; err != nil {
+				return fmt.Errorf("remove legacy %s.weight: %w", table, err)
+			}
+		}
+	}
+	return nil
 }
 
 // removeLegacyChannelProbePolicyColumns 仅删除旧开关，不推导或覆盖统一开关。

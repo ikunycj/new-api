@@ -493,17 +493,6 @@ export function formatQuota(quota: number): string {
 }
 
 // ============================================================================
-// Weight Utilities
-// ============================================================================
-
-export function getWeightDisplay(weight: number | null | undefined): string {
-  if (weight === null || weight === undefined) {
-    return '0'
-  }
-  return String(weight)
-}
-
-// ============================================================================
 // Validation Utilities
 // ============================================================================
 
@@ -654,7 +643,6 @@ export function aggregateChannelsByTag(
         daily_cost_cny: 0,
         total_cost_cny: 0,
         response_time: 0,
-        weight: -1 as unknown as number | null,
         balance: 0,
         test_time: 0,
         last_test_time: 0,
@@ -723,12 +711,6 @@ export function aggregateChannelsByTag(
       tagRow.last_test_ttft_ms = channel.last_test_ttft_ms
     }
 
-    // Aggregate weight (same value or null if different)
-    if (tagRow.weight === -1) {
-      tagRow.weight = channel.weight
-    } else if (tagRow.weight !== channel.weight) {
-      tagRow.weight = null
-    }
 
     // Aggregate group (concatenate and deduplicate)
     if (tagRow.group === '') {
