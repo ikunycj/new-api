@@ -84,26 +84,42 @@ func enrichCurrentChannelConcurrency(channels []*model.Channel) {
 }
 
 func enrichChannelRuntimeMetrics(channels []*model.Channel) {
+	prepareChannelListRows(channels)
+	ids := channelListIDs(channels)
+	runtimeMetrics, err := model.GetChannelRuntimeMetrics(ids, time.Now())
+	if err != nil {
+		common.SysLog("failed to load channel runtime metrics: " + err.Error())
+	}
+	applyChannelRuntimeMetrics(channels, runtimeMetrics)
+}
+
+func prepareChannelListRows(channels []*model.Channel) {
 	model.EnrichChannelIQProbeMetrics(channels)
 	for _, channel := range channels {
 		clearChannelInfo(channel)
+		if channel != nil {
+			channel.ResolveNotesForDisplay()
+		}
 	}
+	enrichCurrentChannelConcurrency(channels)
+}
+
+func channelListIDs(channels []*model.Channel) []int {
 	ids := make([]int, 0, len(channels))
 	for _, channel := range channels {
 		if channel != nil && channel.Id > 0 {
 			ids = append(ids, channel.Id)
 		}
 	}
-	runtimeMetrics, err := model.GetChannelRuntimeMetrics(ids, time.Now())
-	if err != nil {
-		common.SysLog("failed to load channel runtime metrics: " + err.Error())
-	}
+	return ids
+}
+
+func applyChannelRuntimeMetrics(channels []*model.Channel, runtimeMetrics map[int]model.ChannelRuntimeMetrics) {
 	for _, channel := range channels {
 		if channel == nil {
 			continue
 		}
 		metrics := runtimeMetrics[channel.Id]
-		channel.ResolveNotesForDisplay()
 		channel.LastTestTime = channel.TestTime
 		channel.LastTestIsAuto = false
 		if metrics.LastProbeAt > channel.TestTime {
@@ -125,7 +141,6 @@ func enrichChannelRuntimeMetrics(channels []*model.Channel) {
 			channel.TotalCostCNY = channel.EstimateCostCNY(metrics.Usage.TotalBaseCostUSD, metrics.Usage.TotalBaseCostCNY)
 		}
 	}
-	enrichCurrentChannelConcurrency(channels)
 }
 
 func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
@@ -160,8 +175,23 @@ func loadChannelPriorityReference(group string, modelName string) ([]*model.Chan
 	if err != nil {
 		return nil, err
 	}
-	enrichChannelRuntimeMetrics(channels)
+	ranking, err := model.GetChannelRankingMetrics(channelListIDs(channels), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	applyChannelRankingMetrics(channels, ranking)
 	return channels, nil
+}
+
+func applyChannelRankingMetrics(channels []*model.Channel, ranking map[int]model.ChannelRuntimeMetrics) {
+	model.EnrichChannelIQProbeMetrics(channels)
+	for _, ch := range channels {
+		m := ranking[ch.Id]
+		ch.LastTestTTFTMs = m.LastTestTTFTMs
+		ch.PreviousDayProbeSuccessRate = m.PreviousDayProbeSuccessRate
+		ch.PreviousDayProbeSampleCount = m.PreviousDayProbeSampleCount
+		ch.PreviousDayAverageTTFTMs = m.PreviousDayAverageTTFTMs
+	}
 }
 
 func channelPageSlice(channels []*model.Channel, page int, pageSize int) []*model.Channel {
@@ -198,8 +228,9 @@ func GetAllChannels(c *gin.Context) {
 		}
 	}
 	prioritySort := sortOptions.SortBy == "priority" && groupFilter != ""
+	basic := c.Query("view") == "basic"
 	var priorityReference []*model.Channel
-	if groupFilter != "" {
+	if groupFilter != "" && (!basic || prioritySort) {
 		var err error
 		priorityReference, err = loadChannelPriorityReference(groupFilter, "")
 		if err != nil {
@@ -265,8 +296,12 @@ func GetAllChannels(c *gin.Context) {
 		service.SortChannelsByPriority(channelData, priorityReference, groupFilter, sortOptions.SortOrder != "asc")
 		channelData = channelPageSlice(channelData, pageInfo.GetPage(), pageInfo.GetPageSize())
 	}
-	enrichChannelRuntimeMetrics(channelData)
-	if !prioritySort && groupFilter != "" {
+	if basic {
+		prepareChannelListRows(channelData)
+	} else {
+		enrichChannelRuntimeMetrics(channelData)
+	}
+	if !prioritySort && len(priorityReference) > 0 {
 		service.CalculateChannelPriorityScores(channelData, priorityReference, groupFilter)
 	}
 
@@ -376,9 +411,10 @@ func SearchChannels(c *gin.Context) {
 	idSort, _ := strconv.ParseBool(c.Query("id_sort"))
 	sortOptions := model.NewChannelSortOptions(c.Query("sort_by"), c.Query("sort_order"), idSort)
 	prioritySort := sortOptions.SortBy == "priority" && groupFilter != ""
+	basic := c.Query("view") == "basic"
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
 	var priorityReference []*model.Channel
-	if groupFilter != "" {
+	if groupFilter != "" && (!basic || prioritySort) {
 		var err error
 		priorityReference, err = loadChannelPriorityReference(groupFilter, modelKeyword)
 		if err != nil {
@@ -481,8 +517,12 @@ func SearchChannels(c *gin.Context) {
 		service.SortChannelsByPriority(channelData, priorityReference, groupFilter, sortOptions.SortOrder != "asc")
 	}
 	pagedData := channelPageSlice(channelData, page, pageSize)
-	enrichChannelRuntimeMetrics(pagedData)
-	if !prioritySort && groupFilter != "" {
+	if basic {
+		prepareChannelListRows(pagedData)
+	} else {
+		enrichChannelRuntimeMetrics(pagedData)
+	}
+	if !prioritySort && len(priorityReference) > 0 {
 		service.CalculateChannelPriorityScores(pagedData, priorityReference, groupFilter)
 	}
 

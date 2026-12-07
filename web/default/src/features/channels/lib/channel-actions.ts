@@ -40,7 +40,7 @@ import {
   updateChannelBalance,
 } from '../api'
 import { CHANNEL_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
-import type { ChannelTestResponse, CopyChannelParams } from '../types'
+import type { Channel, ChannelTestResponse, CopyChannelParams, SearchChannelsResponse } from '../types'
 
 // ============================================================================
 // Query Keys
@@ -54,6 +54,38 @@ export const channelsQueryKeys = {
   iqTests: (id: number) => [...channelsQueryKeys.all, id, 'iq-tests'] as const,
   details: () => [...channelsQueryKeys.all, 'detail'] as const,
   detail: (id: number) => [...channelsQueryKeys.details(), id] as const,
+}
+
+/** Merge only confirmed fields so list-only metrics survive a partial edit. */
+export async function updateCachedChannelFields(
+  queryClient: QueryClient,
+  id: number,
+  fields: Partial<Pick<Channel,
+    'upstream_max_retries' | 'max_concurrency' | 'price_multiplier_auto_sync' |
+    'price_multiplier_checked_at' | 'price_multiplier_sync_error'
+  >>
+) {
+  const lists = {
+    queryKey: channelsQueryKeys.lists(),
+    predicate: (query: { state: { data: unknown } }) =>
+      (query.state.data as SearchChannelsResponse | undefined)?.data?.items.some(
+        (item) => item.id === id
+      ) === true,
+  }
+  await queryClient.cancelQueries(lists)
+  queryClient.setQueriesData<SearchChannelsResponse>(lists, (page) => {
+    if (!page?.data) return page
+    return {
+      ...page,
+      data: {
+        ...page.data,
+        items: page.data.items.map((item) =>
+          item.id === id ? { ...item, ...fields } : item
+        ),
+      },
+    }
+  })
+  await queryClient.invalidateQueries({ queryKey: channelsQueryKeys.detail(id) })
 }
 
 function getChannelTestResponseTime(
@@ -236,7 +268,13 @@ export async function handleUpdateChannelField(
           value,
         })
       )
-      queryClient?.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+      if (queryClient && response.data && fieldName !== 'price_multiplier') {
+        await updateCachedChannelFields(queryClient, id, {
+          [fieldName]: response.data[fieldName],
+        })
+      } else {
+        queryClient?.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+      }
       onSuccess?.()
     } else {
       toast.error(response.message || i18next.t(ERROR_MESSAGES.UPDATE_FAILED))

@@ -20,10 +20,33 @@ func GetChannelRuntimeMetrics(channelIDs []int, now time.Time) (map[int]ChannelR
 }
 
 func loadChannelRuntimeMetrics(channelIDs []int, now time.Time) (map[int]ChannelRuntimeMetrics, error) {
+	result, err := GetChannelRankingMetrics(channelIDs, now)
+	if err != nil {
+		return nil, err
+	}
+	return CompleteChannelRuntimeMetrics(channelIDs, now, result)
+}
+
+// CompleteChannelRuntimeMetrics adds page-only statistics to existing ranking data.
+func CompleteChannelRuntimeMetrics(channelIDs []int, now time.Time, result map[int]ChannelRuntimeMetrics) (map[int]ChannelRuntimeMetrics, error) {
 	probeTimes, err := GetLastChannelProbeTimes(channelIDs)
 	if err != nil {
 		return nil, err
 	}
+	usage, err := GetChannelUsageAt(channelIDs, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range channelIDs {
+		metrics := result[id]
+		metrics.LastProbeAt = probeTimes[id]
+		metrics.Usage = usage[id]
+		result[id] = metrics
+	}
+	return result, nil
+}
+
+func GetChannelRankingMetrics(channelIDs []int, now time.Time) (map[int]ChannelRuntimeMetrics, error) {
 	ttfts, err := GetLatestChannelTestTTFTs(channelIDs)
 	if err != nil {
 		return nil, err
@@ -36,20 +59,13 @@ func loadChannelRuntimeMetrics(channelIDs []int, now time.Time) (map[int]Channel
 	if err != nil {
 		return nil, err
 	}
-	usage, err := GetChannelUsageAt(channelIDs, now)
-	if err != nil {
-		return nil, err
-	}
-
 	result := make(map[int]ChannelRuntimeMetrics, len(channelIDs))
 	for _, id := range channelIDs {
 		result[id] = ChannelRuntimeMetrics{
-			LastProbeAt:                 probeTimes[id],
 			LastTestTTFTMs:              ttfts[id],
 			PreviousDayProbeSuccessRate: rates[id],
 			PreviousDayProbeSampleCount: samples[id],
 			PreviousDayAverageTTFTMs:    averages[id],
-			Usage:                       usage[id],
 		}
 	}
 	return result, nil

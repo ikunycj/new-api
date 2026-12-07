@@ -114,7 +114,15 @@ export const channelSchema = z.object({
   settings: z.string().default('{}'), // other_settings JSON
 })
 
-export type Channel = z.infer<typeof channelSchema>
+export type Channel = z.infer<typeof channelSchema> & {
+  runtimeMetricsState?: 'loading' | 'error'
+}
+
+export type ChannelPageMetrics = Pick<Channel,
+  'last_test_time' | 'last_test_is_auto' | 'last_test_ttft_ms' |
+  'previous_day_probe_success_rate' | 'previous_day_average_ttft_ms' |
+  'daily_tokens' | 'total_tokens' | 'daily_cost_cny' | 'total_cost_cny' | 'priority_score'
+>
 
 // ============================================================================
 // Channel Settings Types
@@ -396,6 +404,7 @@ export type ChannelSortBy =
 export type ChannelSortOrder = 'asc' | 'desc'
 
 export interface GetChannelsParams {
+  view?: 'basic'
   p?: number
   page_size?: number
   status?: string // 'enabled', 'disabled', or empty for all
@@ -408,6 +417,7 @@ export interface GetChannelsParams {
 }
 
 export interface SearchChannelsParams {
+  view?: 'basic'
   keyword?: string
   group?: string
   model?: string

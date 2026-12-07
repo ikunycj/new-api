@@ -48,8 +48,9 @@ import {
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { useAuthStore } from '@/stores/auth-store'
 
-import { getChannels, searchChannels, getPricingGroups } from '../api'
+import { getChannels, searchChannels, getPricingGroups, getChannelPageMetrics } from '../api'
 import {
   DEFAULT_PAGE_SIZE,
   CHANNEL_STATUS,
@@ -108,6 +109,7 @@ function isDisabledChannelRow(channel: Channel) {
 
 export function ChannelsTable() {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const {
     enableTagMode,
     idSort,
@@ -258,8 +260,9 @@ export function ChannelsTable() {
 
   // Fetch channels data
   // eslint-disable-next-line @tanstack/query/exhaustive-deps
-  const { data, isLoading, isFetching } = useQuery({
+  const { data, isLoading, isPlaceholderData } = useQuery({
     queryKey: channelsQueryKeys.list({
+      userId,
       keyword: globalFilter,
       model: modelFilter,
       group:
@@ -281,8 +284,11 @@ export function ChannelsTable() {
       page_size: pagination.pageSize,
     }),
     queryFn: async () => {
+      // Only a network read creates a new metrics snapshot. Inline edits keep it.
+      const snapshot = Date.now()
       if (shouldSearch) {
-        return searchChannels({
+        const result = await searchChannels({
+          view: 'basic',
           keyword: globalFilter,
           model: modelFilter,
           group:
@@ -303,8 +309,10 @@ export function ChannelsTable() {
           p: pagination.pageIndex + 1,
           page_size: pagination.pageSize,
         })
+        return { ...result, snapshot }
       } else {
-        return getChannels({
+        const result = await getChannels({
+          view: 'basic',
           group:
             groupFilter.length > 0 && !groupFilter.includes('all')
               ? groupFilter[0]
@@ -323,33 +331,54 @@ export function ChannelsTable() {
           p: pagination.pageIndex + 1,
           page_size: pagination.pageSize,
         })
+        return { ...result, snapshot }
       }
     },
     placeholderData: (previousData) => previousData,
-    staleTime: Infinity,
-    gcTime: 0,
-    refetchOnMount: 'always',
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    refetchInterval: (query) =>
-      query.state.data?.data?.items.some(
-        (channel) => channel.price_multiplier_auto_sync
-      )
-        ? 60_000
-        : false,
+    refetchInterval: (query) => {
+      const items = query.state.data?.data?.items ?? []
+      let nextCheck = Infinity
+      for (const channel of items) {
+        if (channel.price_multiplier_auto_sync) {
+          nextCheck = Math.min(nextCheck, (channel.price_multiplier_checked_at + 3600) * 1000)
+        }
+      }
+      if (nextCheck === Infinity) return false
+      return Math.max(60_000, nextCheck - Date.now())
+    },
     refetchIntervalInBackground: false,
   })
 
-  // Apply tag aggregation if tag mode is enabled
+  const pageIds = useMemo(() => data?.data?.items.map((row) => row.id) ?? [], [data])
+  const metricsGroup = prioritySort ? '' : selectedGroup
+  const metrics = useQuery({
+    queryKey: ['channels', 'page-metrics', userId, pageIds, metricsGroup, modelFilter, data?.snapshot],
+    queryFn: ({ signal }) => getChannelPageMetrics(pageIds, metricsGroup, modelFilter, signal),
+    enabled: pageIds.length > 0 && !isPlaceholderData,
+    staleTime: Infinity,
+    gcTime: 5 * 60_000,
+    refetchInterval: false,
+    retry: false,
+  })
+
   const channels = useMemo(() => {
-    const rawChannels = data?.data?.items || []
+    const rawChannels = (data?.data?.items ?? []).map((channel): Channel => {
+      const values = metrics.data?.[channel.id]
+      if (values) return { ...channel, ...values }
+      return { ...channel, runtimeMetricsState: metrics.isError || metrics.data ? 'error' : 'loading' }
+    })
 
     if (enableTagMode && rawChannels.length > 0) {
       return aggregateChannelsByTag(rawChannels)
     }
 
     return rawChannels
-  }, [data, enableTagMode])
+  }, [data, enableTagMode, metrics.data, metrics.isError])
 
   const totalCount = data?.data?.total || 0
   const typeCounts = data?.data?.type_counts
@@ -463,7 +492,7 @@ export function ChannelsTable() {
       table={table}
       columns={columns}
       isLoading={isLoading}
-      isFetching={isFetching}
+      isFetching={isPlaceholderData}
       emptyTitle={t('No Channels Found')}
       emptyDescription={t(
         'No channels available. Create your first channel to get started.'
