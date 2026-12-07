@@ -96,7 +96,7 @@ export function TestModelEditor({
     <div className='flex w-full min-w-0 flex-col gap-1 text-start [contain:inline-size]'>
       <div className='flex min-w-0 items-center gap-1.5'>
         {canWrite ? (
-          <form className='min-w-0 flex-1' onSubmit={save}>
+          <form className='w-44 min-w-0' onSubmit={save}>
             <Input
               aria-label={label}
               aria-describedby={`${listId}-confidence`}
@@ -113,7 +113,7 @@ export function TestModelEditor({
                 }
               }}
               disabled={saving}
-              className='h-7 rounded-md px-2 font-mono text-xs'
+              className='h-7 rounded-md p-1 font-mono text-xs'
             />
             <datalist id={listId}>
               {parseModelsList(channel.models).map((model) => (

@@ -77,6 +77,9 @@ export const channelSchema = z.object({
   max_concurrency: z.number().nullish(),
   current_concurrency: z.number().default(0),
   price_multiplier: z.number().default(1),
+  price_multiplier_auto_sync: z.boolean().default(false),
+  price_multiplier_checked_at: z.number().default(0),
+  price_multiplier_sync_error: z.string().default(''),
   price_multiplier_mode: z
     .enum(['usd', 'cny'])
     .or(z.literal(''))
@@ -95,6 +98,8 @@ export const channelSchema = z.object({
   previous_day_average_ttft_ms: z.number().default(0),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
+  tag_inherited: z.boolean().optional(),
+  remark_inherited: z.boolean().optional(),
   setting: z.string().nullish(),
   param_override: z.string().nullish(),
   header_override: z.string().nullish(),
@@ -490,6 +495,7 @@ export interface ChannelFormData {
   upstream_max_retries?: number | null
   max_concurrency?: number | null
   price_multiplier?: number
+  price_multiplier_auto_sync?: boolean
   price_multiplier_mode?: 'usd' | 'cny'
   force_priority?: boolean
   force_priority_scope?: 'group' | 'cross_group'

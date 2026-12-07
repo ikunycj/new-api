@@ -103,6 +103,7 @@ func enrichChannelRuntimeMetrics(channels []*model.Channel) {
 			continue
 		}
 		metrics := runtimeMetrics[channel.Id]
+		channel.ResolveNotesForDisplay()
 		channel.LastTestTime = channel.TestTime
 		channel.LastTestIsAuto = false
 		if metrics.LastProbeAt > channel.TestTime {
@@ -228,7 +229,7 @@ func GetAllChannels(c *gin.Context) {
 				continue
 			}
 			var tagChannels []*model.Channel
-			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter).Where("tag = ?", *tag)).
+			err := sortOptions.Apply(model.ChannelsWithTag(buildChannelListQuery(groupFilter, statusFilter, typeFilter), *tag)).
 				Omit("key").
 				Find(&tagChannels).Error
 			if err != nil {
@@ -399,7 +400,7 @@ func SearchChannels(c *gin.Context) {
 		for _, tag := range tags {
 			if tag != nil && *tag != "" {
 				var tagChannels []*model.Channel
-				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1).Where("tag = ?", *tag)).
+				err := sortOptions.Apply(model.ChannelsWithTag(buildChannelListQuery(group, -1, -1), *tag)).
 					Omit("key").
 					Find(&tagChannels).Error
 				if err != nil {
@@ -495,6 +496,10 @@ func SearchChannels(c *gin.Context) {
 		},
 	})
 	return
+}
+
+func GetChannelDefaultBaseURLs(c *gin.Context) {
+	common.ApiSuccess(c, constant.ChannelBaseURLs)
 }
 
 func GetChannel(c *gin.Context) {
@@ -728,6 +733,7 @@ type AddChannelRequest struct {
 	Channel                   *struct {
 		model.Channel
 		ProbeRandomDelayEnabled *bool `json:"probe_random_delay_enabled"`
+		PriceMultiplierAutoSync *bool `json:"price_multiplier_auto_sync"`
 	} `json:"channel"`
 }
 
@@ -775,6 +781,7 @@ func AddChannel(c *gin.Context) {
 	if input := addChannelRequest.Channel; input != nil {
 		channel = &input.Channel
 		channel.ProbeRandomDelayEnabled = input.ProbeRandomDelayEnabled == nil || *input.ProbeRandomDelayEnabled
+		channel.PriceMultiplierAutoSync = input.PriceMultiplierAutoSync == nil || *input.PriceMultiplierAutoSync
 	}
 
 	// 使用统一的校验函数
@@ -787,6 +794,8 @@ func AddChannel(c *gin.Context) {
 	}
 
 	channel.CreatedTime = common.GetTimestamp()
+	channel.PriceMultiplierCheckedAt = 0
+	channel.PriceMultiplierSyncError = ""
 	keys := make([]string, 0)
 	switch addChannelRequest.Mode {
 	case "multi_to_single":
@@ -1239,6 +1248,11 @@ func UpdateChannel(c *gin.Context) {
 		}
 	}
 	updateColumns := channelUpdateColumns(requestData)
+	if _, specified := requestData["price_multiplier_auto_sync"]; specified && channel.PriceMultiplierAutoSync != originChannel.PriceMultiplierAutoSync {
+		channel.PriceMultiplierCheckedAt = 0
+		channel.PriceMultiplierSyncError = ""
+		updateColumns = append(updateColumns, "price_multiplier_checked_at", "price_multiplier_sync_error")
+	}
 	if len(updateColumns) > 0 {
 		err = channel.Update(updateColumns...)
 		if err != nil {
@@ -1276,6 +1290,7 @@ func UpdateChannel(c *gin.Context) {
 	})
 	channel.Key = ""
 	clearChannelInfo(&channel.Channel)
+	channel.ResolveNotesForDisplay()
 	enrichCurrentChannelConcurrency([]*model.Channel{&channel.Channel})
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -1581,6 +1596,8 @@ func CopyChannel(c *gin.Context) {
 	clone.CreatedTime = common.GetTimestamp()
 	clone.Name = origin.Name + suffix
 	clone.TestTime = 0
+	clone.PriceMultiplierCheckedAt = 0
+	clone.PriceMultiplierSyncError = ""
 	clone.ResponseTime = 0
 	if resetBalance {
 		clone.Balance = 0

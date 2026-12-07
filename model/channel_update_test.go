@@ -256,7 +256,7 @@ func TestUpdateChannelStatusRestoresMemoryCacheMembership(t *testing.T) {
 }
 
 func TestEditChannelByTagOnlyUpdatesOriginallyMatchedChannels(t *testing.T) {
-	setupChannelUpdateTestDB(t)
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{})
 	oldTag := "old"
 	newTag := "new"
 	require.NoError(t, DB.Create(&[]Channel{
@@ -284,4 +284,48 @@ func TestEditChannelByTagOnlyUpdatesOriginallyMatchedChannels(t *testing.T) {
 	require.NoError(t, DB.Where("channel_id = ?", 95005).Find(&existingAbilities).Error)
 	require.Len(t, existingAbilities, 1)
 	assert.Equal(t, "model-existing", existingAbilities[0].Model)
+}
+
+func TestInheritedChannelNotesAndTagGroups(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{})
+	const builtin = "https://api.openai.com"
+	const custom = "https://example.test/proxy"
+	channels := []Channel{
+		{Id: 1, Type: 1, Name: "test", Group: "default", Models: "m"},
+		{Id: 2, Type: 1, Name: "test", Tag: common.GetPointer("\t"), BaseURL: common.GetPointer(custom)},
+		{Id: 3, Type: 8, Name: "test", Tag: common.GetPointer(custom), Remark: common.GetPointer("manual")},
+		{Id: 4, Type: 8, Name: "test"},
+	}
+	require.NoError(t, DB.Create(&channels).Error)
+	tags, err := GetPaginatedTags(0, 10)
+	require.NoError(t, err)
+	require.Len(t, tags, 2)
+	assert.Equal(t, builtin, *tags[0])
+	assert.Equal(t, custom, *tags[1])
+	count, err := CountAllTags()
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, count)
+	search, err := SearchTags("test", "", "", false)
+	require.NoError(t, err)
+	assert.Equal(t, tags, search)
+	members, err := GetChannelsByTag(custom, false, false)
+	require.NoError(t, err)
+	require.Len(t, members, 2)
+	for _, ch := range members {
+		ch.ResolveNotesForDisplay()
+		assert.Equal(t, custom, *ch.Tag)
+		if ch.Id == 2 {
+			assert.True(t, ch.TagInherited)
+			assert.Equal(t, custom, *ch.Remark)
+		} else {
+			assert.False(t, ch.TagInherited)
+			assert.Equal(t, "manual", *ch.Remark)
+		}
+	}
+	ch := Channel{Id: 1, BaseURL: common.GetPointer(custom)}
+	require.NoError(t, ch.Update("base_url"))
+	ch.ResolveNotesForDisplay()
+	assert.Equal(t, custom, *ch.Tag)
+	assert.Equal(t, custom, *ch.Remark)
+	assert.True(t, ch.TagInherited && ch.RemarkInherited)
 }

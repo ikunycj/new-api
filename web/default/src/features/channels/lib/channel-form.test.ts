@@ -46,6 +46,17 @@ function channel(overrides: Partial<Channel> = {}): Channel {
 }
 
 describe('channel form API mapping', () => {
+  test('saves inherited notes as empty while preserving an explicit URL', () => {
+    const url = 'https://api.openai.com'
+    const defaults = transformChannelToFormDefaults(
+      channel({ tag: url, remark: url, tag_inherited: true })
+    )
+    defaults.base_url = 'https://example.test'
+    const payload = transformFormDataToUpdatePayload(defaults, 42)
+    assert.equal(payload.tag, '')
+    assert.equal(payload.remark, url)
+  })
+
   test('normalizes an invalid zero probe period and preserves zero routing values', () => {
     const defaults = transformChannelToFormDefaults(
       channel({
@@ -137,6 +148,7 @@ describe('channel form API mapping', () => {
       })
     ).channel
     assert.equal(createPayload.auto_ban, 1)
+    assert.equal(createPayload.price_multiplier_auto_sync, true)
     assert.equal(createPayload.auto_probe_enabled, true)
     assert.equal(createPayload.probe_random_delay_enabled, true)
     assert.equal(createPayload.probe_stream_enabled, true)

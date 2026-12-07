@@ -89,6 +89,12 @@ export async function getChannels(
   return res.data
 }
 
+export async function getChannelDefaultBaseUrls(): Promise<string[]> {
+  const res = await api.get('/api/channel/default_base_urls')
+  if (!res.data.success) throw new Error(res.data.message)
+  return res.data.data
+}
+
 /**
  * Search channels with filters
  */

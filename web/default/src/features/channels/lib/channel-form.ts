@@ -158,6 +158,7 @@ export const channelFormSchema = z
     upstream_max_retries: z.number().int().min(0).max(100).nullable(),
     max_concurrency: z.number().int().min(1).max(10000).nullable(),
     price_multiplier: z.number().finite().min(0).max(1000),
+    price_multiplier_auto_sync: z.boolean(),
     price_multiplier_mode: z.enum(['usd', 'cny']),
     force_priority: z.boolean(),
     force_priority_scope: z.enum(['group', 'cross_group']),
@@ -334,6 +335,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   upstream_max_retries: 0,
   max_concurrency: 1000,
   price_multiplier: 1,
+  price_multiplier_auto_sync: true,
   price_multiplier_mode: 'usd',
   force_priority: false,
   force_priority_scope: 'group',
@@ -512,13 +514,14 @@ export function transformChannelToFormDefaults(
       channel.price_multiplier ?? CHANNEL_FORM_DEFAULT_VALUES.price_multiplier,
     price_multiplier_mode:
       channel.price_multiplier_mode === 'cny' ? 'cny' : 'usd',
+    price_multiplier_auto_sync: channel.price_multiplier_auto_sync ?? false,
     force_priority: channel.force_priority ?? false,
     force_priority_scope:
       channel.force_priority_scope === 'cross_group' ? 'cross_group' : 'group',
     status: channel.status,
     status_code_mapping: channel.status_code_mapping || '',
-    tag: channel.tag || '',
-    remark: channel.remark || '',
+    tag: channel.tag_inherited ? '' : channel.tag || '',
+    remark: channel.remark_inherited ? '' : channel.remark || '',
     setting: channel.setting || '',
     param_override: channel.param_override || '',
     header_override: channel.header_override || '',
@@ -691,7 +694,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   return JSON.stringify(settingsObj)
 }
 
-function normalizeBaseUrl(value: string | undefined): string {
+export function normalizeBaseUrl(value: string | undefined): string {
   return String(value || '')
     .trim()
     .replace(/\/+$/, '')
@@ -731,6 +734,7 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     upstream_max_retries: formData.upstream_max_retries,
     max_concurrency: formData.max_concurrency,
     price_multiplier: formData.price_multiplier,
+    price_multiplier_auto_sync: formData.price_multiplier_auto_sync,
     price_multiplier_mode: formData.price_multiplier_mode,
     force_priority: formData.force_priority,
     force_priority_scope: formData.force_priority_scope,
@@ -792,7 +796,10 @@ export function transformFormDataToUpdatePayload(
     iq_probe_sample_count: formData.iq_probe_sample_count,
     upstream_max_retries: formData.upstream_max_retries,
     max_concurrency: formData.max_concurrency,
-    price_multiplier: formData.price_multiplier,
+    ...(!formData.price_multiplier_auto_sync && {
+      price_multiplier: formData.price_multiplier,
+    }),
+    price_multiplier_auto_sync: formData.price_multiplier_auto_sync,
     price_multiplier_mode: formData.price_multiplier_mode,
     force_priority: formData.force_priority,
     force_priority_scope: formData.force_priority_scope,

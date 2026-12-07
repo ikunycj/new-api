@@ -334,7 +334,8 @@ func UpdateAbilityStatus(channelId int, status bool) error {
 }
 
 func UpdateAbilityStatusByTag(tag string, status bool) error {
-	return DB.Model(&Ability{}).Where("tag = ?", tag).Select("enabled").Update("enabled", status).Error
+	channels := ChannelsWithTag(DB.Model(&Channel{}), tag).Select("id")
+	return DB.Model(&Ability{}).Where("channel_id IN (?)", channels).Update("enabled", status).Error
 }
 
 var fixLock = sync.Mutex{}

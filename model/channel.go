@@ -67,6 +67,9 @@ type Channel struct {
 	MaxConcurrency              *int               `json:"max_concurrency"`
 	CurrentConcurrency          int                `json:"current_concurrency" gorm:"-"`
 	PriceMultiplier             float64            `json:"price_multiplier"`
+	PriceMultiplierAutoSync     bool               `json:"price_multiplier_auto_sync" gorm:"not null;default:false"`
+	PriceMultiplierCheckedAt    int64              `json:"price_multiplier_checked_at" gorm:"not null;default:0"`
+	PriceMultiplierSyncError    string             `json:"price_multiplier_sync_error" gorm:"not null;default:''"`
 	PriceMultiplierMode         string             `json:"price_multiplier_mode" gorm:"type:varchar(16)"`
 	DailyTokens                 int64              `json:"daily_tokens" gorm:"-"`
 	TotalTokens                 int64              `json:"total_tokens" gorm:"-"`
@@ -80,6 +83,8 @@ type Channel struct {
 	PriorityScore               *float64           `json:"priority_score,omitempty" gorm:"-"`
 	OtherInfo                   string             `json:"other_info"`
 	Tag                         *string            `json:"tag" gorm:"index"`
+	TagInherited                bool               `json:"tag_inherited,omitempty" gorm:"-"`
+	RemarkInherited             bool               `json:"remark_inherited,omitempty" gorm:"-"`
 	Setting                     *string            `json:"setting" gorm:"type:text"` // 渠道额外设置
 	ParamOverride               *string            `json:"param_override" gorm:"type:text"`
 	HeaderOverride              *string            `json:"header_override" gorm:"type:text"`
@@ -494,10 +499,33 @@ func (channel *Channel) SetOtherInfo(otherInfo map[string]interface{}) error {
 }
 
 func (channel *Channel) GetTag() string {
-	if channel.Tag == nil {
-		return ""
+	if channel.Tag != nil && strings.TrimSpace(*channel.Tag) != "" {
+		return *channel.Tag
 	}
-	return *channel.Tag
+	return channel.notesBaseURL()
+}
+
+func (channel *Channel) notesBaseURL() string {
+	if channel.BaseURL != nil && strings.TrimSpace(*channel.BaseURL) != "" {
+		return strings.TrimSpace(*channel.BaseURL)
+	}
+	if channel.Type >= 0 && channel.Type < len(constant.ChannelBaseURLs) {
+		return constant.ChannelBaseURLs[channel.Type]
+	}
+	return ""
+}
+
+// ResolveNotesForDisplay projects empty overrides for the admin API only.
+func (channel *Channel) ResolveNotesForDisplay() {
+	baseURL := channel.notesBaseURL()
+	channel.TagInherited = channel.Tag == nil || strings.TrimSpace(*channel.Tag) == ""
+	if channel.TagInherited {
+		channel.Tag = &baseURL
+	}
+	channel.RemarkInherited = channel.Remark == nil || strings.TrimSpace(*channel.Remark) == ""
+	if channel.RemarkInherited {
+		channel.Remark = &baseURL
+	}
 }
 
 func (channel *Channel) SetTag(tag string) {
@@ -667,10 +695,22 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 	return channels, err
 }
 
+// Resolve the tag before filtering, counting or paginating, including for rows
+// that predate URL inheritance. PostgreSQL arrays start at one; channel types at zero.
+func effectiveChannelTag() clause.Expr {
+	return gorm.Expr(`COALESCE(CASE WHEN tag ~ '[^[:space:]]' THEN tag END,
+		NULLIF(regexp_replace(base_url, '^[[:space:]]+|[[:space:]]+$', '', 'g'), ''),
+		NULLIF((string_to_array(?, chr(10)))[type + 1], ''))`, strings.Join(constant.ChannelBaseURLs, "\n"))
+}
+
+func ChannelsWithTag(query *gorm.DB, tag string) *gorm.DB {
+	return query.Where("(?) = ?", effectiveChannelTag(), tag)
+}
+
 func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
 	var channels []*Channel
 	order := resolveChannelSortOptions(idSort, sortOptions)
-	query := order.Apply(DB.Where("tag = ?", tag))
+	query := order.Apply(ChannelsWithTag(DB, tag))
 	if !selectAll {
 		query = query.Omit("key")
 	}
@@ -1168,7 +1208,7 @@ func UpdateChannelStatus(channelId int, usingKey string, status int, reason stri
 }
 
 func EnableChannelByTag(tag string) error {
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Update("status", common.ChannelStatusEnabled).Error
+	err := ChannelsWithTag(DB.Model(&Channel{}), tag).Update("status", common.ChannelStatusEnabled).Error
 	if err != nil {
 		return err
 	}
@@ -1177,7 +1217,7 @@ func EnableChannelByTag(tag string) error {
 }
 
 func DisableChannelByTag(tag string) error {
-	err := DB.Model(&Channel{}).Where("tag = ?", tag).Update("status", common.ChannelStatusManuallyDisabled).Error
+	err := ChannelsWithTag(DB.Model(&Channel{}), tag).Update("status", common.ChannelStatusManuallyDisabled).Error
 	if err != nil {
 		return err
 	}
@@ -1213,7 +1253,7 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var channelIds []int
-		if err := tx.Model(&Channel{}).Where("tag = ?", tag).Pluck("id", &channelIds).Error; err != nil {
+		if err := ChannelsWithTag(tx.Model(&Channel{}), tag).Pluck("id", &channelIds).Error; err != nil {
 			return err
 		}
 		if len(channelIds) == 0 {
@@ -1293,10 +1333,8 @@ func GetPaginatedTags(offset int, limit int) ([]*string, error) {
 
 func GetPaginatedChannelTags(query *gorm.DB, offset int, limit int) ([]*string, error) {
 	var tags []*string
-	err := query.
-		Select("DISTINCT tag").
-		Where("tag is not null AND tag != ''").
-		Order(clause.OrderByColumn{Column: clause.Column{Name: "tag"}}).
+	err := distinctChannelTags(query).
+		Order("tag").
 		Offset(offset).
 		Limit(limit).
 		Find(&tags).Error
@@ -1318,8 +1356,6 @@ func SearchTags(keyword string, group string, model string, idSort bool) ([]*str
 		baseURLCol = `"base_url"`
 	}
 
-	order := "id desc"
-
 	// 构造基础查询
 	baseQuery := DB.Model(&Channel{}).Omit("key")
 
@@ -1328,14 +1364,7 @@ func SearchTags(keyword string, group string, model string, idSort bool) ([]*str
 	args := []any{common.String2Int(keyword), "%" + keyword + "%", keyword, "%" + keyword + "%", "%" + model + "%"}
 	baseQuery = ApplyChannelGroupFilter(baseQuery.Where(whereClause, args...), group)
 
-	subQuery := baseQuery.
-		Select("tag").
-		Where("tag != ''").
-		Order(order)
-
-	err := DB.Table("(?) as sub", subQuery).
-		Select("DISTINCT tag").
-		Find(&tags).Error
+	err := distinctChannelTags(baseQuery).Order("tag").Find(&tags).Error
 
 	if err != nil {
 		return nil, err
@@ -1475,8 +1504,13 @@ func CountAllTags() (int64, error) {
 
 func CountChannelTags(query *gorm.DB) (int64, error) {
 	var total int64
-	err := query.Where("tag is not null AND tag != ''").Distinct("tag").Count(&total).Error
+	err := distinctChannelTags(query).Count(&total).Error
 	return total, err
+}
+
+func distinctChannelTags(query *gorm.DB) *gorm.DB {
+	resolved := query.Select("? AS tag", effectiveChannelTag())
+	return DB.Table("(?) AS resolved_channels", resolved).Where("tag IS NOT NULL").Distinct("tag")
 }
 
 // Get channels of specified type with pagination

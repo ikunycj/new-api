@@ -131,6 +131,7 @@ import {
   fetchModels,
   getAllModels,
   getChannel,
+  getChannelDefaultBaseUrls,
   getChannelKey,
   getPricingGroups,
   getPrefillGroups,
@@ -151,6 +152,7 @@ import {
   CHANNEL_FORM_DEFAULT_VALUES,
   CHANNEL_TYPE_ADVANCED_CUSTOM,
   channelFormSchema,
+  normalizeBaseUrl,
   channelsQueryKeys,
   getAdvancedCustomStats,
   transformChannelToFormDefaults,
@@ -182,6 +184,7 @@ import {
 import { ParamOverrideEditorDialog } from '../dialogs/param-override-editor-dialog'
 import { StatusCodeRiskDialog } from '../dialogs/status-code-risk-dialog'
 import { ModelMappingEditor } from '../model-mapping-editor'
+import { MultiplierSyncButton } from '../multiplier-sync-button'
 import {
   ChannelAdvancedSection,
   ChannelApiAccessSection,
@@ -348,6 +351,8 @@ function hasAdvancedSettingsValues(values: ChannelFormValues): boolean {
     values.upstream_max_retries !== 0 ||
     values.max_concurrency !== CHANNEL_FORM_DEFAULT_VALUES.max_concurrency ||
     values.price_multiplier !== 1 ||
+    values.price_multiplier_auto_sync !==
+      CHANNEL_FORM_DEFAULT_VALUES.price_multiplier_auto_sync ||
     values.price_multiplier_mode !== 'usd' ||
     values.force_priority ||
     values.force_priority_scope === 'cross_group' ||
@@ -763,6 +768,14 @@ export function ChannelMutateDrawer({
   const currentType = form.watch('type')
   const currentStatus = form.watch('status')
   const currentBaseUrl = form.watch('base_url')
+  const { data: defaultBaseUrls } = useQuery({
+    queryKey: ['channel-default-base-urls'],
+    queryFn: getChannelDefaultBaseUrls,
+    enabled: open,
+    staleTime: Infinity,
+  })
+  const notesDefault =
+    normalizeBaseUrl(currentBaseUrl) || defaultBaseUrls?.[currentType]
   const currentKey = form.watch('key')
   const currentOther = form.watch('other')
   const currentModels = form.watch('models')
@@ -791,6 +804,7 @@ export function ChannelMutateDrawer({
   const currentUpstreamMaxRetries = form.watch('upstream_max_retries')
   const currentMaxConcurrency = form.watch('max_concurrency')
   const currentPriceMultiplier = form.watch('price_multiplier')
+  const autoSyncMultiplier = form.watch('price_multiplier_auto_sync')
   const currentPriceMultiplierMode = form.watch('price_multiplier_mode')
   const currentForcePriority = form.watch('force_priority')
   const currentForcePriorityScope = form.watch('force_priority_scope')
@@ -1082,6 +1096,7 @@ export function ChannelMutateDrawer({
     currentUpstreamMaxRetries !== 0 ||
     currentMaxConcurrency !== CHANNEL_FORM_DEFAULT_VALUES.max_concurrency ||
     currentPriceMultiplier !== 1 ||
+    autoSyncMultiplier !== CHANNEL_FORM_DEFAULT_VALUES.price_multiplier_auto_sync ||
     currentPriceMultiplierMode !== 'usd' ||
     currentForcePriority ||
     currentForcePriorityScope === 'cross_group'
@@ -3802,15 +3817,28 @@ export function ChannelMutateDrawer({
                                 name='price_multiplier'
                                 render={({ field }) => (
                                   <FormItem>
-                                    <FormLabel>
-                                      {t('Channel price multiplier')}
-                                    </FormLabel>
+                                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                                      <FormLabel>
+                                        {t('Channel price multiplier')}
+                                      </FormLabel>
+                                      <MultiplierSyncButton
+                                        enabled={autoSyncMultiplier}
+                                        onToggle={() =>
+                                          form.setValue(
+                                            'price_multiplier_auto_sync',
+                                            !autoSyncMultiplier,
+                                            { shouldDirty: true }
+                                          )
+                                        }
+                                      />
+                                    </div>
                                     <FormControl>
                                       <Input
                                         type='number'
                                         min={0}
                                         max={1000}
                                         step={0.01}
+                                        disabled={autoSyncMultiplier}
                                         {...field}
                                         onChange={(event) =>
                                           field.onChange(
@@ -4271,7 +4299,11 @@ export function ChannelMutateDrawer({
                                     <FormLabel>{t('Tag')}</FormLabel>
                                     <FormControl>
                                       <Input
-                                        placeholder={t(FIELD_PLACEHOLDERS.TAG)}
+                                        placeholder={
+                                          notesDefault ||
+                                          t(FIELD_PLACEHOLDERS.TAG)
+                                        }
+                                        className='placeholder:text-xs'
                                         {...field}
                                       />
                                     </FormControl>
@@ -4291,9 +4323,11 @@ export function ChannelMutateDrawer({
                                     <FormLabel>{t('Remark')}</FormLabel>
                                     <FormControl>
                                       <Textarea
-                                        placeholder={t(
-                                          FIELD_PLACEHOLDERS.REMARK
-                                        )}
+                                        placeholder={
+                                          notesDefault ||
+                                          t(FIELD_PLACEHOLDERS.REMARK)
+                                        }
+                                        className='placeholder:text-xs'
                                         rows={2}
                                         {...field}
                                       />

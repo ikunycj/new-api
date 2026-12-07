@@ -150,7 +150,8 @@ export function ChannelsTable() {
           return stored === 'enabled' || stored === 'disabled' ? [stored] : []
         },
       },
-      { columnId: 'type', searchKey: 'type', type: 'array' },
+      // The type filter belongs to the combined name column.
+      { columnId: 'name', searchKey: 'type', type: 'array' },
       { columnId: 'group', searchKey: 'group', type: 'array' },
       { columnId: 'model', searchKey: 'model', type: 'string' },
     ],
@@ -176,7 +177,7 @@ export function ChannelsTable() {
   const statusFilter =
     (columnFilters.find((f) => f.id === 'status')?.value as string[]) || []
   const typeFilter = useMemo(
-    () => (columnFilters.find((f) => f.id === 'type')?.value as string[]) || [],
+    () => (columnFilters.find((f) => f.id === 'name')?.value as string[]) || [],
     [columnFilters]
   )
   const groupFilter =
@@ -330,7 +331,12 @@ export function ChannelsTable() {
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    refetchInterval: false,
+    refetchInterval: (query) =>
+      query.state.data?.data?.items.some(
+        (channel) => channel.price_multiplier_auto_sync
+      )
+        ? 60_000
+        : false,
     refetchIntervalInBackground: false,
   })
 
@@ -362,7 +368,6 @@ export function ChannelsTable() {
     sorting,
     initialColumnVisibility: {
       models: false,
-      tag: false,
     },
     columnVisibilityStorageKey: CHANNELS_COLUMN_VISIBILITY_STORAGE_KEY,
     columnSizingStorageKey: isMobile
@@ -472,8 +477,17 @@ export function ChannelsTable() {
       cardGridClassName='grid grid-cols-1 gap-2 sm:gap-3 lg:grid-cols-3'
       applyHeaderSize
       getColumnClassName={(columnId, part) => {
+        if (columnId === 'price_multiplier') {
+          return part === 'cell' ? 'w-px py-1.5' : 'w-px'
+        }
+        if (columnId === 'upstream_max_retries' || columnId === 'max_concurrency') {
+          return part === 'cell' ? 'px-1 py-1.5' : 'px-1'
+        }
+        if (columnId === 'models') {
+          return part === 'cell' ? 'w-px max-w-58 py-1.5' : 'w-px max-w-58'
+        }
+        if (columnId === 'test_model' && part === 'header') return 'min-w-60'
         if (part === 'cell') return 'py-1.5'
-        if (columnId === 'test_model') return 'min-w-[248px]'
       }}
       toolbarProps={{
         searchPlaceholder: t('Filter by name, ID, or key...'),
@@ -500,7 +514,7 @@ export function ChannelsTable() {
             singleSelect: true,
           },
           {
-            columnId: 'type',
+            columnId: 'name',
             title: t('Type'),
             options: typeFilterOptions,
             singleSelect: true,

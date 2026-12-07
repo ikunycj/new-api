@@ -37,6 +37,7 @@ var channelPersistedUpdateFields = []struct {
 	{jsonName: "upstream_max_retries", column: "upstream_max_retries"},
 	{jsonName: "max_concurrency", column: "max_concurrency"},
 	{jsonName: "price_multiplier", column: "price_multiplier"},
+	{jsonName: "price_multiplier_auto_sync", column: "price_multiplier_auto_sync"},
 	{jsonName: "price_multiplier_mode", column: "price_multiplier_mode"},
 	{jsonName: "force_priority", column: "force_priority"},
 	{jsonName: "force_priority_scope", column: "force_priority_scope"},
@@ -168,6 +169,10 @@ var channelOperationalFields = map[string]struct{}{
 // channelReadOnlyFields lists server-managed/accounting fields that the general
 // channel edit endpoint must ignore even if a client sends them.
 var channelReadOnlyFields = map[string]struct{}{
+	"tag_inherited":                   {},
+	"remark_inherited":                {},
+	"price_multiplier_checked_at":     {},
+	"price_multiplier_sync_error":     {},
 	"created_time":                    {},
 	"test_time":                       {},
 	"last_test_time":                  {},
@@ -263,6 +268,7 @@ var channelNonSensitiveFields = map[string]struct{}{
 	"upstream_max_retries":       {},
 	"max_concurrency":            {},
 	"price_multiplier":           {},
+	"price_multiplier_auto_sync": {},
 	"price_multiplier_mode":      {},
 	"force_priority":             {},
 	"force_priority_scope":       {},

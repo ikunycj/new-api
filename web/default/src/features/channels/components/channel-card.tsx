@@ -103,7 +103,6 @@ function ChannelCardComponent({
   }
 
   const selectCell = renderCell('select')
-  const typeCell = renderCell('type')
   const nameCell = renderCell('name')
   const statusCell = renderCell('status')
   const actionsCell = renderCell('actions')
@@ -136,13 +135,19 @@ function ChannelCardComponent({
         data-state={isSelected ? 'selected' : undefined}
         className='flex flex-col gap-2'
       >
-        {/* Row 1: selection + type, with status badge + actions menu */}
-        <div className='flex items-center justify-between gap-2'>
+        <div className='flex items-start justify-between gap-2'>
           <div className='flex min-w-0 flex-1 items-center gap-2'>
             {!isTagRow && selectCell && (
               <span className='shrink-0'>{selectCell}</span>
             )}
-            <div className='min-w-0 overflow-hidden'>{typeCell}</div>
+            <div className='min-w-0 text-sm leading-tight'>
+              {!isTagRow && (
+                <div className='text-muted-foreground text-[11px] font-medium select-none'>
+                  #{sensitiveVisible ? row.original.id : SENSITIVE_MASK}
+                </div>
+              )}
+              {nameCell}
+            </div>
           </div>
           <div className='flex shrink-0 items-center gap-1.5'>
             {showStatusBadge && statusCell}
@@ -150,17 +155,7 @@ function ChannelCardComponent({
           </div>
         </div>
 
-        {/* Name and compact label/value metrics share the same reading order. */}
         <div className='flex min-w-0 flex-col gap-2 overflow-hidden'>
-          <div className='min-w-0 text-sm leading-tight'>
-            {!isTagRow && (
-              <div className='text-muted-foreground text-[11px] font-medium select-none'>
-                #{sensitiveVisible ? row.original.id : SENSITIVE_MASK}
-              </div>
-            )}
-            {nameCell}
-          </div>
-
           <ChannelMetric label={fieldLabels.test_model}>
             {testModelCell}
           </ChannelMetric>
@@ -199,8 +194,10 @@ function ChannelCardComponent({
           </div>
         </div>
 
-        {/* Last row: groups span the full width and reuse the table renderer. */}
         <div className='-mt-0.5 min-w-0'>{groupCell}</div>
+        {!isTagRow && row.original.tag && (
+          <ChannelMetric label={t('Tag')}>{renderCell('tag')}</ChannelMetric>
+        )}
       </div>
     </ChannelRowActionsLayoutContext.Provider>
   )
