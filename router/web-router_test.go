@@ -221,3 +221,18 @@ func TestWebSiteThemeAppliesConfiguredAppearanceBeforeScriptsRun(t *testing.T) {
 	assert.Contains(t, page, `<html dir="rtl" data-theme-mode="dark" class="dark" lang="fr">`)
 	assert.Contains(t, page, `<body data-theme-font="serif" data-theme-content-layout="centered" data-theme-preset="anthropic" data-theme-radius="none" data-theme-scale="lg">`)
 }
+
+func TestWebCustomPaletteAppliesForActivePresetOnly(t *testing.T) {
+	const light = `{"primary":"#172839","secondary":"#aaaabb","background":"#ffffff","foreground":"#000000","border":"#aabbcc","success":"#123456","warning":"#456789","destructive":"#990000","info":"#00aaaa"}`
+	const dark = `{"primary":"#ABCDEF","secondary":"#bbbbbb","background":"#000000","foreground":"#ffffff","border":"#334455","success":"#123456","warning":"#456789","destructive":"#dd0000","info":"#00bbbb"}`
+	theme, err := system_setting.ParseSiteThemeCustomization(`{"preset":"custom","customColors":{"light":` + light + `,"dark":` + dark + `}}`)
+	require.NoError(t, err)
+	const doc = `<!doctype html><html><body></body></html>`
+	page := applySiteThemeToHTML(doc, theme)
+	assert.Contains(t, page, `data-theme-preset="custom"`)
+	assert.Contains(t, page, "--custom-light-primary:#172839;")
+	assert.Contains(t, page, "--custom-dark-primary:#ABCDEF;")
+	assert.Contains(t, page, "--custom-dark-info:#00bbbb;")
+	theme.Preset = "ikun-love"
+	assert.NotContains(t, applySiteThemeToHTML(doc, theme), "--custom-")
+}

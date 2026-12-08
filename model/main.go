@@ -359,6 +359,9 @@ func migrateDB() error {
 	if err != nil {
 		return err
 	}
+	if err := backfillAffiliateAgentRoles(); err != nil {
+		return err
+	}
 	if err := migrateAffiliateCashRewardTopUpIndex(); err != nil {
 		return err
 	}
@@ -481,6 +484,9 @@ func migrateDBFast() error {
 		}
 	}
 	if err := DB.AutoMigrate(&PublicSiteFile{}, &PublicSiteDocumentImage{}); err != nil {
+		return err
+	}
+	if err := backfillAffiliateAgentRoles(); err != nil {
 		return err
 	}
 	if err := migrateAffiliateCashRewardTopUpIndex(); err != nil {

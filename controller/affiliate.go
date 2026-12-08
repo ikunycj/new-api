@@ -57,6 +57,22 @@ func GetAffiliateSummary(c *gin.Context) {
 	common.ApiSuccess(c, summary)
 }
 
+func GetAgentInvitedUsers(c *gin.Context) {
+	page := common.GetPageQuery(c)
+	if page.Page < 1 || page.PageSize < 1 {
+		common.ApiError(c, model.ErrAffiliateRuleInvalid)
+		return
+	}
+	items, total, err := model.GetAgentInvitedUsers(c.GetInt("id"), c.Query("keyword"), page.GetStartIdx(), page.GetPageSize())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	page.SetTotal(int(total))
+	page.SetItems(items)
+	common.ApiSuccess(c, page)
+}
+
 func GetAffiliateInviteeTopUps(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	startAt, _ := strconv.ParseInt(c.Query("start_at"), 10, 64)

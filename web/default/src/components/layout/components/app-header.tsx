@@ -20,6 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
+import { ThemeSwitch } from '@/components/theme-switch'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
@@ -117,6 +118,7 @@ export function AppHeader({
           {showNotifications && <AnnouncementDialog compactInHeader />}
           {showSearch && <Search compactInHeader />}
           <LanguageSwitcher />
+          <ThemeSwitch />
           {showProfileDropdown && <ProfileDropdown />}
         </div>
       )}

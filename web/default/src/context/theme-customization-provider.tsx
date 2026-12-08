@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { createContext, useContext, useEffect, useMemo } from 'react'
 
 import {
+  CUSTOM_COLOR_KEYS,
   DEFAULT_THEME_CUSTOMIZATION,
   resolveThemeFont,
   type ThemeCustomization,
@@ -39,7 +40,8 @@ export function ThemeCustomizationProvider(props: {
   customization: ThemeCustomization
 }) {
   const { customization } = props
-  const { preset, font, radius, scale, contentLayout } = customization
+  const { preset, customColors, font, radius, scale, contentLayout } =
+    customization
 
   useEffect(() => {
     const attributes = {
@@ -58,6 +60,19 @@ export function ThemeCustomizationProvider(props: {
       }
     }
   }, [preset, font, radius, scale, contentLayout])
+
+  useEffect(() => {
+    for (const mode of ['light', 'dark'] as const) {
+      for (const key of CUSTOM_COLOR_KEYS) {
+        const property = `--custom-${mode}-${key}`
+        if (preset === 'custom' && customColors) {
+          document.body.style.setProperty(property, customColors[mode][key])
+        } else {
+          document.body.style.removeProperty(property)
+        }
+      }
+    }
+  }, [preset, customColors])
 
   const value = useMemo(
     () => ({ defaults: DEFAULT_THEME_CUSTOMIZATION, customization }),

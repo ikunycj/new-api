@@ -32,6 +32,7 @@ type SettingsFormOptions<T extends FieldValues> = UseFormProps<T> & {
     changedFields: Record<string, unknown>
   ) => Promise<void | false>
   compareValues?: (a: unknown, b: unknown) => boolean
+  keepDirtyValuesOnRefresh?: boolean
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -189,6 +190,7 @@ export function useSettingsForm<T extends FieldValues>({
   onSubmit,
   compareValues,
   defaultValues,
+  keepDirtyValuesOnRefresh = false,
   ...formOptions
 }: SettingsFormOptions<T>) {
   const expandedDefaults = useMemo(
@@ -222,8 +224,10 @@ export function useSettingsForm<T extends FieldValues>({
     baselineRef.current = flattened
     defaultValuesRef.current = expandedDefaults as T
     serializedDefaultsRef.current = serialized
-    form.reset(expandedDefaults as T)
-  }, [expandedDefaults, form])
+    form.reset(expandedDefaults as T, {
+      keepDirtyValues: keepDirtyValuesOnRefresh,
+    })
+  }, [expandedDefaults, form, keepDirtyValuesOnRefresh])
 
   const defaultCompare = (a: unknown, b: unknown): boolean => {
     if (a === b) return true

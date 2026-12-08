@@ -16,7 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Shield, User as UserIcon, Users } from 'lucide-react'
+import { Network, Shield, User as UserIcon, Users } from 'lucide-react'
+
+import { ROLE } from '@/lib/roles'
 
 import type { User } from './types'
 
@@ -67,9 +69,10 @@ export const getUserStatusOptions = (t: (key: string) => string) => [
 // ============================================================================
 
 export const USER_ROLE = {
-  USER: 1,
-  ADMIN: 10,
-  ROOT: 100,
+  USER: ROLE.USER,
+  AGENT: ROLE.AGENT,
+  ADMIN: ROLE.ADMIN,
+  ROOT: ROLE.SUPER_ADMIN,
 } as const
 
 export const USER_ROLES = {
@@ -83,6 +86,11 @@ export const USER_ROLES = {
     value: USER_ROLE.ADMIN,
     icon: Users,
   },
+  [USER_ROLE.AGENT]: {
+    labelKey: 'Affiliate agent',
+    value: USER_ROLE.AGENT,
+    icon: Network,
+  },
   [USER_ROLE.ROOT]: {
     labelKey: 'Root',
     value: USER_ROLE.ROOT,
@@ -92,6 +100,7 @@ export const USER_ROLES = {
 
 export const getUserRoleOptions = (t: (key: string) => string) => [
   { label: t('User'), value: String(USER_ROLE.USER), icon: UserIcon },
+  { label: t('Affiliate agent'), value: String(USER_ROLE.AGENT), icon: Network },
   { label: t('Admin'), value: String(USER_ROLE.ADMIN), icon: Users },
   { label: t('Root'), value: String(USER_ROLE.ROOT), icon: Shield },
 ]

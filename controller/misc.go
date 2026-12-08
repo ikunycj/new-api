@@ -53,7 +53,11 @@ func GetStatus(c *gin.Context) {
 	}
 
 	cs := console_setting.GetConsoleSetting()
-	siteTheme := model.GetSiteThemeCustomization()
+	site, err := model.SiteValuesForHost(c.Request.Host)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
 
@@ -76,12 +80,12 @@ func GetStatus(c *gin.Context) {
 		"linuxdo_minimum_trust_level": common.LinuxDOMinimumTrustLevel,
 		"telegram_oauth":              common.TelegramOAuthEnabled,
 		"telegram_bot_name":           common.TelegramBotName,
-		"system_name":                 common.SystemName,
+		"system_name":                 site.SystemName,
 		"default_model_order":         defaultModelOrder,
-		"logo":                        common.Logo,
-		"footer_html":                 common.Footer,
-		"customer_service":            common.OptionMap["CustomerService"],
-		"site_theme_customization":    siteTheme,
+		"logo":                        site.Logo,
+		"footer_html":                 site.Footer,
+		"customer_service":            site.CustomerService,
+		"site_theme_customization":    site.SiteThemeCustomization,
 		"wechat_qrcode":               common.WeChatAccountQRCodeImageURL,
 		"wechat_login":                common.WeChatAuthEnabled,
 		"server_address":              system_setting.ServerAddress,
@@ -195,14 +199,12 @@ func GetNotice(c *gin.Context) {
 }
 
 func GetAbout(c *gin.Context) {
-	common.OptionMapRWMutex.RLock()
-	defer common.OptionMapRWMutex.RUnlock()
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    common.OptionMap["About"],
-	})
-	return
+	site, err := model.SiteValuesForHost(c.Request.Host)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, site.About)
 }
 
 func GetUserAgreement(c *gin.Context) {
@@ -235,14 +237,12 @@ func GetMidjourney(c *gin.Context) {
 }
 
 func GetHomePageContent(c *gin.Context) {
-	common.OptionMapRWMutex.RLock()
-	defer common.OptionMapRWMutex.RUnlock()
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    common.OptionMap["HomePageContent"],
-	})
-	return
+	site, err := model.SiteValuesForHost(c.Request.Host)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, site.HomePageContent)
 }
 
 func SendEmailVerification(c *gin.Context) {

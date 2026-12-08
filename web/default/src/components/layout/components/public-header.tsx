@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { AnnouncementDialog } from '@/components/announcement-dialog'
 import { LanguageSwitcher } from '@/components/language-switcher'
+import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useHydrated } from '@/hooks/use-hydrated'
@@ -56,6 +57,7 @@ export interface PublicHeaderProps {
   navLinks?: TopNavLink[]
   mobileLinks?: TopNavLink[]
   navContent?: React.ReactNode
+  showThemeSwitch?: boolean
   showLanguageSwitcher?: boolean
   logo?: React.ReactNode
   siteName?: string
@@ -71,6 +73,7 @@ export interface PublicHeaderProps {
 export function PublicHeader(props: PublicHeaderProps) {
   const {
     navLinks = defaultTopNavLinks,
+    showThemeSwitch = true,
     showLanguageSwitcher = true,
     logo: customLogo,
     siteName: customSiteName,
@@ -296,10 +299,11 @@ export function PublicHeader(props: PublicHeaderProps) {
 
               {showNotifications && !mobile && <AnnouncementDialog />}
 
-              {showLanguageSwitcher && (
+              {(showLanguageSwitcher || showThemeSwitch) && (
                 <div className='bg-border/40 mx-2 h-4 w-px' />
               )}
               {showLanguageSwitcher && <LanguageSwitcher />}
+              {showThemeSwitch && <ThemeSwitch />}
               {showAuthButtons && (
                 <>
                   <div className='bg-border/40 mx-1 h-4 w-px' />
@@ -312,6 +316,7 @@ export function PublicHeader(props: PublicHeaderProps) {
 
             {/* Mobile: compact actions + hamburger */}
             <div className='flex items-center gap-2 sm:hidden'>
+              {showThemeSwitch && <ThemeSwitch />}
               {showNotifications && mobile && (
                 <AnnouncementDialog compactInHeader />
               )}

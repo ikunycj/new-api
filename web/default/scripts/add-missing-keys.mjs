@@ -5,6 +5,11 @@ const LOCALES_DIR = path.resolve('src/i18n/locales')
 
 const newKeys = {
   en: {
+    'Changes apply only to {{domain}}.': 'Changes apply only to {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.': 'An administrator must assign a unique subdomain before you can edit these settings.',
+    'Affiliate agent': 'Affiliate agent',
+    'My invited users': 'My invited users',
+    'Search invited users': 'Search invited users',
     'Failed to prepare the CC Switch usage query':
       'Failed to prepare the CC Switch usage query',
     'CC Switch usage queries require an HTTPS server address':
@@ -225,6 +230,11 @@ const newKeys = {
     'Result not retained; run again': 'Result not retained; run again',
   },
   zh: {
+    'Changes apply only to {{domain}}.': '修改仅在 {{domain}} 生效。',
+    'An administrator must assign a unique subdomain before you can edit these settings.': '请先联系管理员分配专属二级域名，再修改这些设置。',
+    'Affiliate agent': '代理人',
+    'My invited users': '我邀请的用户',
+    'Search invited users': '搜索受邀用户',
     'Failed to prepare the CC Switch usage query':
       '无法配置 CC Switch 用量查询',
     'CC Switch usage queries require an HTTPS server address':
@@ -1320,6 +1330,11 @@ const newKeys = {
     'Result not retained; run again': 'Kết quả không được lưu; hãy chạy lại',
   },
   'zh-TW': {
+    'Changes apply only to {{domain}}.': '修改僅在 {{domain}} 生效。',
+    'An administrator must assign a unique subdomain before you can edit these settings.': '請先聯絡管理員分配專屬子網域，再修改這些設定。',
+    'Affiliate agent': '代理人',
+    'My invited users': '我邀請的使用者',
+    'Search invited users': '搜尋受邀使用者',
     'Failed to prepare the CC Switch usage query':
       '無法設定 CC Switch 用量查詢',
     'CC Switch usage queries require an HTTPS server address':
@@ -1617,6 +1632,11 @@ const globalModelSettingsTranslations = {
       '此功能仍处于实验阶段，客户端请求仍需符合所选上游协议。',
   },
   fr: {
+    'Changes apply only to {{domain}}.': 'Les modifications s’appliquent uniquement à {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.': 'Un administrateur doit vous attribuer un sous-domaine unique avant que vous puissiez modifier ces paramètres.',
+    'Affiliate agent': 'Agent affilié',
+    'My invited users': 'Mes utilisateurs invités',
+    'Search invited users': 'Rechercher un utilisateur invité',
     'Add a model name': 'Ajouter un nom de modèle',
     'Add at least one model pattern when the policy is enabled':
       'Ajoutez au moins un motif de modèle lorsque la stratégie est activée',
@@ -1711,6 +1731,11 @@ const globalModelSettingsTranslations = {
       'この機能は試験中です。クライアントのリクエストは選択した上流プロトコルに一致する必要があります。',
   },
   ru: {
+    'Changes apply only to {{domain}}.': 'Изменения применяются только к {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.': 'Чтобы редактировать эти настройки, попросите администратора назначить вам уникальный поддомен.',
+    'Affiliate agent': 'Партнёр',
+    'My invited users': 'Мои приглашённые пользователи',
+    'Search invited users': 'Поиск приглашённых пользователей',
     'Add a model name': 'Добавьте название модели',
     'Add at least one model pattern when the policy is enabled':
       'При включённой политике добавьте хотя бы один шаблон модели',
@@ -2121,6 +2146,11 @@ const errorSelfCheckTranslations = {
     Solution: 'Solution',
   },
   ja: {
+    'Changes apply only to {{domain}}.': '変更は {{domain}} にのみ適用されます。',
+    'An administrator must assign a unique subdomain before you can edit these settings.': 'これらの設定を編集するには、管理者による専用サブドメインの割り当てが必要です。',
+    'Affiliate agent': '代理人',
+    'My invited users': '招待したユーザー',
+    'Search invited users': '招待したユーザーを検索',
     'Official model errors': 'モデル公式エラー',
     'User client errors': 'ユーザー側クライアントエラー',
     'Streaming output interrupted due to too many pending requests':
@@ -2229,6 +2259,11 @@ const errorSelfCheckTranslations = {
     Solution: 'Решение',
   },
   vi: {
+    'Changes apply only to {{domain}}.': 'Thay đổi chỉ áp dụng cho {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.': 'Quản trị viên cần cấp một tên miền phụ riêng trước khi bạn có thể chỉnh sửa các cài đặt này.',
+    'Affiliate agent': 'Đại lý',
+    'My invited users': 'Người dùng tôi đã mời',
+    'Search invited users': 'Tìm người dùng đã mời',
     'Official model errors': 'Lỗi chính thức của mô hình',
     'User client errors': 'Lỗi phía máy khách người dùng',
     'Streaming output interrupted due to too many pending requests':

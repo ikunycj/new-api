@@ -36,6 +36,7 @@ func validUserInfo(username string, role int) bool {
 
 type authOptions struct {
 	minRole          int
+	exactRole        bool
 	allowAccessToken bool
 	requireUserID    bool
 }
@@ -149,6 +150,21 @@ func authHelper(c *gin.Context, options authOptions) {
 			return
 		}
 	}
+	if !useAccessToken && (roleValue >= common.RoleAgent || options.minRole >= common.RoleAgent) {
+		// A signed session can outlive a promotion or demotion.
+		var current model.User
+		err := model.DB.Select("role", "status").First(&current, idValue).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": common.TranslateMessage(c, i18n.MsgAuthNotLoggedIn)})
+			return
+		}
+		if err != nil {
+			common.SysLog("failed to check user role: " + err.Error())
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"success": false, "message": common.TranslateMessage(c, i18n.MsgDatabaseError)})
+			return
+		}
+		roleValue, statusValue = current.Role, current.Status
+	}
 	if statusValue == common.UserStatusDisabled {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -157,7 +173,7 @@ func authHelper(c *gin.Context, options authOptions) {
 		c.Abort()
 		return
 	}
-	if roleValue < options.minRole {
+	if roleValue < options.minRole || (options.exactRole && roleValue != options.minRole) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
 			"message": common.TranslateMessage(c, i18n.MsgAuthInsufficientPrivilege),
@@ -213,6 +229,17 @@ func UserSessionAuth() func(c *gin.Context) {
 		authHelper(c, authOptions{
 			minRole:       common.RoleCommonUser,
 			requireUserID: true,
+		})
+	}
+}
+
+func AgentAuth() func(c *gin.Context) {
+	return func(c *gin.Context) {
+		authHelper(c, authOptions{
+			minRole:          common.RoleAgent,
+			exactRole:        true,
+			allowAccessToken: true,
+			requireUserID:    true,
 		})
 	}
 }

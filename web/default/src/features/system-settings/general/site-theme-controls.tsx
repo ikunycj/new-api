@@ -18,8 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Radio as RadioPrimitive } from '@base-ui/react/radio'
 import { RadioGroup as Radio } from '@base-ui/react/radio-group'
-import { CircleCheck, RotateCcw } from 'lucide-react'
-import type { SVGProps } from 'react'
+import { CircleCheck, Palette, RotateCcw } from 'lucide-react'
+import { useState, type SVGProps } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IconDir } from '@/assets/custom/icon-dir'
@@ -29,24 +29,24 @@ import { IconLayoutFull } from '@/assets/custom/icon-layout-full'
 import { IconSidebarFloating } from '@/assets/custom/icon-sidebar-floating'
 import { IconSidebarInset } from '@/assets/custom/icon-sidebar-inset'
 import { IconSidebarSidebar } from '@/assets/custom/icon-sidebar-sidebar'
-import { IconThemeDark } from '@/assets/custom/icon-theme-dark'
-import { IconThemeLight } from '@/assets/custom/icon-theme-light'
-import { IconThemeSystem } from '@/assets/custom/icon-theme-system'
 import { Button } from '@/components/ui/button'
 import {
   type ContentLayout,
+  type CustomColors,
+  DEFAULT_CUSTOM_COLORS,
   type Direction,
   resolveThemeFont,
   type SidebarLayout,
   type SidebarStyle,
   THEME_PRESETS,
   type ThemeFont,
-  type ThemeMode,
   type ThemePreset,
   type ThemeRadius,
   type ThemeScale,
 } from '@/lib/theme-customization'
 import { cn } from '@/lib/utils'
+
+import { CustomPaletteDialog } from './custom-palette-dialog'
 
 const Item = RadioPrimitive.Root
 
@@ -88,10 +88,7 @@ type IllustratedOption<T extends string> = {
   icon: (props: SVGProps<SVGSVGElement>) => React.ReactElement
 }
 
-function RadioGroupItem(props: {
-  item: IllustratedOption<string>
-  preserveIconColors?: boolean
-}) {
+function RadioGroupItem(props: { item: IllustratedOption<string> }) {
   return (
     <Item
       value={props.item.value}
@@ -115,11 +112,7 @@ function RadioGroupItem(props: {
           aria-hidden='true'
         />
         <props.item.icon
-          className={cn(
-            'w-full',
-            !props.preserveIconColors &&
-              'stroke-primary fill-primary group-data-unchecked:stroke-muted-foreground group-data-unchecked:fill-muted-foreground'
-          )}
+          className='stroke-primary fill-primary group-data-unchecked:stroke-muted-foreground group-data-unchecked:fill-muted-foreground w-full'
           aria-hidden='true'
         />
       </div>
@@ -139,7 +132,6 @@ function IllustratedThemeConfig<T extends string>(
   props: SiteThemeFieldProps<T> & {
     title: string
     options: IllustratedOption<T>[]
-    preserveIconColors?: boolean
     className?: string
   }
 ) {
@@ -161,34 +153,22 @@ function IllustratedThemeConfig<T extends string>(
         aria-label={props.title}
       >
         {props.options.map((item) => (
-          <RadioGroupItem
-            key={item.value}
-            item={item}
-            preserveIconColors={props.preserveIconColors}
-          />
+          <RadioGroupItem key={item.value} item={item} />
         ))}
       </Radio>
     </div>
   )
 }
 
-export function ModeConfig(props: SiteThemeFieldProps<ThemeMode>) {
-  return (
-    <IllustratedThemeConfig
-      {...props}
-      title='明暗模式'
-      preserveIconColors
-      options={[
-        { value: 'system', label: '跟随系统', icon: IconThemeSystem },
-        { value: 'light', label: '浅色', icon: IconThemeLight },
-        { value: 'dark', label: '深色', icon: IconThemeDark },
-      ]}
-    />
-  )
-}
-
-export function PresetConfig(props: SiteThemeFieldProps<ThemePreset>) {
+export function PresetConfig(
+  props: SiteThemeFieldProps<ThemePreset> & {
+    customColors?: CustomColors
+    onApplyCustom: (colors: CustomColors) => void
+  }
+) {
   const { t } = useTranslation()
+  const [editingCustom, setEditingCustom] = useState(false)
+  const colors = props.customColors ?? DEFAULT_CUSTOM_COLORS
   return (
     <div>
       <SectionTitle
@@ -199,8 +179,11 @@ export function PresetConfig(props: SiteThemeFieldProps<ThemePreset>) {
       <Radio<ThemePreset>
         value={props.value}
         disabled={props.disabled}
-        onValueChange={props.onChange}
-        className='grid w-full grid-cols-4 gap-3'
+        onValueChange={(value) => {
+          if (value === 'custom') setEditingCustom(true)
+          else props.onChange(value)
+        }}
+        className='grid w-full grid-cols-3 gap-3 sm:grid-cols-4'
         aria-label='选择配色方案'
       >
         {THEME_PRESETS.map((preset) => (
@@ -241,7 +224,41 @@ export function PresetConfig(props: SiteThemeFieldProps<ThemePreset>) {
             </div>
           </Item>
         ))}
+        <Item
+          value='custom'
+          aria-label='自定义配色方案'
+          aria-haspopup='dialog'
+          className='group flex min-w-0 flex-col items-stretch outline-none'
+          onClick={() => setEditingCustom(true)}
+        >
+          <span
+            className='ring-border group-data-checked:ring-primary group-focus-visible:ring-ring relative flex h-12 items-center justify-center rounded-md ring-1 group-focus-visible:ring-2'
+            style={{
+              background: `linear-gradient(135deg, ${colors.light.primary}, ${colors.light.secondary})`,
+            }}
+          >
+            <Palette
+              aria-hidden='true'
+              className='size-5 rounded-sm bg-white/90 p-0.5 text-black/75'
+            />
+            <CircleCheck
+              aria-hidden='true'
+              className='fill-primary absolute top-0 right-0 z-10 size-5 translate-x-1/2 -translate-y-1/2 stroke-white group-data-unchecked:hidden'
+            />
+          </span>
+          <span className='mt-1.5 text-center text-xs'>自定义配色方案</span>
+        </Item>
       </Radio>
+      {editingCustom && (
+        <CustomPaletteDialog
+          colors={colors}
+          onClose={() => setEditingCustom(false)}
+          onApply={(nextColors) => {
+            props.onApplyCustom(nextColors)
+            setEditingCustom(false)
+          }}
+        />
+      )}
     </div>
   )
 }

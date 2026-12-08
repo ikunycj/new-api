@@ -30,7 +30,13 @@ func servePublicSiteFile(c *gin.Context, filePath string, missingFileIs404 bool,
 	}
 
 	if filePath == "/docs" && c.Query("raw") != "1" && (missing || (err == nil && file.Hidden)) {
-		serveWebIndex(c, indexPage, model.GetSiteThemeCustomization())
+		site, err := model.SiteValuesForHost(c.Request.Host)
+		if err != nil {
+			common.SysError("read site information: " + err.Error())
+			c.Status(http.StatusInternalServerError)
+			return true
+		}
+		serveWebIndex(c, indexPage, site)
 		return true
 	}
 
@@ -77,10 +83,16 @@ func servePublicSiteDocumentIndex(c *gin.Context, indexPage []byte, file *model.
 			page = page[:offset] + `<main class="mx-auto max-w-3xl px-5 py-8">` + heading + string(markup) + "</main>" + page[offset:]
 		}
 	}
-	title := name + " | " + html.EscapeString(common.SystemName)
+	site, err := model.SiteValuesForHost(c.Request.Host)
+	if err != nil {
+		common.SysError("read site information: " + err.Error())
+		c.Status(http.StatusInternalServerError)
+		return
+	}
+	title := name + " | " + html.EscapeString(site.SystemName)
 	page = strings.Replace(page, "<title>IKUN LOVE API</title>", "<title>"+title+"</title>", 1)
 	page = strings.Replace(page, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+title+`" />`, 1)
-	serveWebIndex(c, []byte(page), model.GetSiteThemeCustomization())
+	serveWebIndex(c, []byte(page), site)
 }
 
 func writePublicSiteFile(c *gin.Context, file *model.PublicSiteFile) {

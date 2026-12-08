@@ -71,7 +71,7 @@ import {
 } from '@/lib/admin-permissions'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { formatQuota, parseQuotaFromDollars } from '@/lib/format'
-import { ROLE } from '@/lib/roles'
+import { getRoleLabelKey, ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
@@ -135,14 +135,20 @@ export function UsersMutateDrawer({
   // Load existing data when updating
   useEffect(() => {
     if (open && isUpdate && currentRow) {
-      // For update, fetch fresh data
+      let active = true
+      form.reset(transformUserToFormDefaults(currentRow))
       getUser(currentRow.id)
         .then((result) => {
-          if (result.success && result.data) {
-            form.reset(transformUserToFormDefaults(result.data))
+          if (active && result.success && result.data) {
+            form.reset(transformUserToFormDefaults(result.data), {
+              keepDirtyValues: true,
+            })
           }
         })
         .catch(() => {})
+      return () => {
+        active = false
+      }
     } else if (open && !isUpdate) {
       // For create, reset to defaults
       form.reset(USER_FORM_DEFAULT_VALUES)
@@ -156,6 +162,17 @@ export function UsersMutateDrawer({
   const currentQuotaRaw = form.watch('quota_dollars') || 0
   const selectedRole = form.watch('role')
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
+  const roleOptions = [
+    { value: String(ROLE.USER), label: t('Common User') },
+    { value: String(ROLE.AGENT), label: t('Affiliate agent') },
+    ...(canEditAdminPermissions
+      ? [{ value: String(ROLE.ADMIN), label: t('Admin') }]
+      : []),
+  ]
+  const canChangeRole = roleOptions.some(
+    (option) => option.value === String(currentRow?.role)
+  )
+  const { dirtyFields } = form.formState
   const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
 
   const onSubmit = async (data: UserFormValues) => {
@@ -172,11 +189,15 @@ export function UsersMutateDrawer({
 
     setIsSubmitting(true)
     try {
-      const payload = transformFormDataToPayload(
-        data,
-        currentRow?.id,
-        permissionCatalog
-      )
+      const payload = transformFormDataToPayload(data, {
+        userId: currentRow?.id,
+        roleChanged: canChangeRole && dirtyFields.role === true,
+        catalog:
+          canEditAdminPermissions &&
+          (!isUpdate || dirtyFields.admin_permissions)
+            ? permissionCatalog
+            : undefined,
+      })
       const result = isUpdate
         ? await updateUser(payload as typeof payload & { id: number })
         : await createUser(payload)
@@ -263,7 +284,7 @@ export function UsersMutateDrawer({
                   )}
                 />
 
-                {!isUpdate && (
+                {!isUpdate || canChangeRole ? (
                   <FormField
                     control={form.control}
                     name='role'
@@ -271,10 +292,7 @@ export function UsersMutateDrawer({
                       <FormItem>
                         <FormLabel>{t('Role')}</FormLabel>
                         <Select
-                          items={[
-                            { value: '1', label: t('Common User') },
-                            { value: '10', label: t('Admin') },
-                          ]}
+                          items={roleOptions}
                           onValueChange={(value) =>
                             value !== null &&
                             field.onChange(Number.parseInt(value))
@@ -288,10 +306,14 @@ export function UsersMutateDrawer({
                           </FormControl>
                           <SelectContent alignItemWithTrigger={false}>
                             <SelectGroup>
-                              <SelectItem value='1'>
-                                {t('Common User')}
-                              </SelectItem>
-                              <SelectItem value='10'>{t('Admin')}</SelectItem>
+                              {roleOptions.map((option) => (
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                >
+                                  {option.label}
+                                </SelectItem>
+                              ))}
                             </SelectGroup>
                           </SelectContent>
                         </Select>
@@ -302,6 +324,15 @@ export function UsersMutateDrawer({
                       </FormItem>
                     )}
                   />
+                ) : (
+                  <div className='grid gap-2'>
+                    <Label htmlFor='user-current-role'>{t('Role')}</Label>
+                    <Input
+                      id='user-current-role'
+                      value={t(getRoleLabelKey(currentRow.role))}
+                      readOnly
+                    />
+                  </div>
                 )}
 
                 <FormField

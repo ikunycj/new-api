@@ -17,7 +17,10 @@
     <script>
       (() => {
         const root = document.documentElement
-        const mode = root.dataset.themeMode || 'system'
+        const savedMode = document.cookie.match(
+          /(?:^|;\s*)vite-ui-theme=(light|dark|system)(?:;|$)/
+        )
+        const mode = savedMode?.[1] || root.dataset.themeMode || 'system'
         const isDark =
           mode === 'dark' ||
           (mode === 'system' &&

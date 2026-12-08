@@ -84,7 +84,45 @@ export const THEME_PRESETS = [
   },
 ] as const
 
-export type ThemePreset = (typeof THEME_PRESETS)[number]['value']
+export type ThemePreset = (typeof THEME_PRESETS)[number]['value'] | 'custom'
+export const CUSTOM_COLOR_KEYS = [
+  'primary',
+  'secondary',
+  'background',
+  'foreground',
+  'border',
+  'success',
+  'warning',
+  'destructive',
+  'info',
+] as const
+export type CustomPalette = Record<(typeof CUSTOM_COLOR_KEYS)[number], string>
+export type CustomColors = { light: CustomPalette; dark: CustomPalette }
+
+export const DEFAULT_CUSTOM_COLORS: CustomColors = {
+  light: {
+    primary: '#2563eb',
+    secondary: '#e0e7ff',
+    background: '#ffffff',
+    foreground: '#171717',
+    border: '#d4d4d8',
+    success: '#15803d',
+    warning: '#d97706',
+    destructive: '#dc2626',
+    info: '#0369a1',
+  },
+  dark: {
+    primary: '#93c5fd',
+    secondary: '#27354b',
+    background: '#18181b',
+    foreground: '#fafafa',
+    border: '#52525b',
+    success: '#4ade80',
+    warning: '#fbbf24',
+    destructive: '#f87171',
+    info: '#38bdf8',
+  },
+}
 export type ThemeRadius = 'default' | 'none' | 'sm' | 'md' | 'lg' | 'xl'
 export type ThemeScale = 'default' | 'sm' | 'lg' | 'xl'
 export type ContentLayout = 'full' | 'centered'
@@ -118,6 +156,7 @@ export type ResolvedThemeFont = Exclude<ThemeFont, 'default'>
 export type ThemeCustomization = {
   mode: ThemeMode
   preset: ThemePreset
+  customColors?: CustomColors
   font: ThemeFont
   radius: ThemeRadius
   scale: ThemeScale

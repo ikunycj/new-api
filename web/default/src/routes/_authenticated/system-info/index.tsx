@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { SystemInfo } from '@/features/system-info'
+import { AgentSiteInfo } from '@/features/system-info/agent-site-info'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -26,11 +27,20 @@ export const Route = createFileRoute('/_authenticated/system-info/')({
   beforeLoad: () => {
     const { auth } = useAuthStore.getState()
 
-    if (auth.user?.role !== ROLE.SUPER_ADMIN) {
+    if (
+      auth.user?.role !== ROLE.SUPER_ADMIN &&
+      auth.user?.role !== ROLE.AGENT
+    ) {
       throw redirect({
         to: '/403',
       })
     }
   },
-  component: SystemInfo,
+  component: SystemInfoPage,
 })
+
+function SystemInfoPage() {
+  const user = useAuthStore((state) => state.auth.user)
+  if (user?.role === ROLE.AGENT) return <AgentSiteInfo key={user.id} />
+  return user?.role === ROLE.SUPER_ADMIN ? <SystemInfo /> : null
+}

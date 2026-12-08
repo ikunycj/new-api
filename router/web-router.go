@@ -54,6 +54,9 @@ func applySiteThemeToHTML(pageHTML string, theme system_setting.SiteThemeCustomi
 	if theme.Preset != "default" {
 		body += ` data-theme-preset="` + theme.Preset + `"`
 	}
+	if theme.Preset == "custom" {
+		body += ` style="` + theme.CustomColors.CSSVariables() + `"`
+	}
 	if theme.Radius != "default" {
 		body += ` data-theme-radius="` + theme.Radius + `"`
 	}
@@ -63,13 +66,17 @@ func applySiteThemeToHTML(pageHTML string, theme system_setting.SiteThemeCustomi
 	return strings.Replace(pageHTML, "<body>", body+">", 1)
 }
 
-func serveWebIndex(c *gin.Context, indexPage []byte, theme system_setting.SiteThemeCustomization) {
+func serveWebIndex(c *gin.Context, indexPage []byte, site model.AffiliateSiteValues) {
+	theme := site.SiteThemeCustomization
 	themeJSON, err := common.Marshal(theme)
 	if err != nil {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
 	pageHTML := applySiteThemeToHTML(string(indexPage), theme)
+	name := html.EscapeString(site.SystemName)
+	pageHTML = strings.Replace(pageHTML, "<title>IKUN LOVE API</title>", "<title>"+name+"</title>", 1)
+	pageHTML = strings.Replace(pageHTML, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+name+`" />`, 1)
 	pageHTML = strings.Replace(pageHTML, webBootstrapMarker, "<script>window.__NEW_API_SITE_THEME__="+string(themeJSON)+"</script>", 1)
 	serveWebHTML(c, pageHTML)
 }
@@ -147,7 +154,13 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 			c.Status(http.StatusNotFound)
 			return
 		}
-		siteTheme := model.GetSiteThemeCustomization()
+		site, err := model.SiteValuesForHost(c.Request.Host)
+		if err != nil {
+			common.SysError("read site information: " + err.Error())
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+		siteTheme := site.SiteThemeCustomization
 		if canonicalPath == "/" {
 			if !constant.Setup {
 				c.Redirect(http.StatusTemporaryRedirect, "/setup")
@@ -155,18 +168,16 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 			}
 
 			common.OptionMapRWMutex.RLock()
-			homePageContent := common.OptionMap["HomePageContent"]
 			headerNavModules := common.OptionMap["HeaderNavModules"]
-			customerService := common.OptionMap["CustomerService"]
 			common.OptionMapRWMutex.RUnlock()
-			if strings.TrimSpace(homePageContent) != "" {
-				serveWebIndex(c, assets.IndexPage, siteTheme)
+			if strings.TrimSpace(site.HomePageContent) != "" {
+				serveWebIndex(c, assets.IndexPage, site)
 				return
 			}
 
 			locale := selectPublicPageLocale(c)
 			if template, ok := prerenderPages[locale]; ok {
-				logo := strings.TrimSpace(common.Logo)
+				logo := strings.TrimSpace(site.Logo)
 				if logo == "" || logo == "/logo.png" {
 					logo = "/logo.webp"
 				}
@@ -179,24 +190,24 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 					"setup":                    true,
 					"status": map[string]any{
 						"HeaderNavModules":         headerNavModules,
-						"customer_service":         customerService,
+						"customer_service":         site.CustomerService,
 						"logo":                     logo,
 						"server_address":           serverAddress,
 						"site_theme_customization": siteTheme,
-						"system_name":              common.SystemName,
+						"system_name":              site.SystemName,
 					},
 				}
 				bootstrapJSON, err := common.Marshal(bootstrap)
 				if err == nil {
 					pageHTML := applySiteThemeToHTML(string(template), siteTheme)
-					pageHTML = strings.ReplaceAll(pageHTML, "__NEW_API_SYSTEM_NAME__", html.EscapeString(common.SystemName))
+					pageHTML = strings.ReplaceAll(pageHTML, "__NEW_API_SYSTEM_NAME__", html.EscapeString(site.SystemName))
 					pageHTML = strings.ReplaceAll(pageHTML, "__NEW_API_LOGO__", html.EscapeString(logo))
 					pageHTML = strings.NewReplacer(
 						"__NEW_API_SERVER_ADDRESS__", html.EscapeString(serverAddress),
 						"__NEW_API_WEBSOCKET_ADDRESS__", html.EscapeString(webSocketAddress),
 					).Replace(pageHTML)
-					pageHTML = strings.Replace(pageHTML, "<title>IKUN LOVE API</title>", "<title>"+html.EscapeString(common.SystemName)+"</title>", 1)
-					pageHTML = strings.Replace(pageHTML, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+html.EscapeString(common.SystemName)+`" />`, 1)
+					pageHTML = strings.Replace(pageHTML, "<title>IKUN LOVE API</title>", "<title>"+html.EscapeString(site.SystemName)+"</title>", 1)
+					pageHTML = strings.Replace(pageHTML, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+html.EscapeString(site.SystemName)+`" />`, 1)
 					pageHTML = strings.Replace(pageHTML, webBootstrapMarker, "<script>window.__NEW_API_PUBLIC_BOOTSTRAP__="+string(bootstrapJSON)+"</script>", 1)
 
 					c.Header("Vary", "Cookie, Accept-Language")
@@ -206,7 +217,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 			}
 		}
 
-		serveWebIndex(c, assets.IndexPage, siteTheme)
+		serveWebIndex(c, assets.IndexPage, site)
 	})
 }
 

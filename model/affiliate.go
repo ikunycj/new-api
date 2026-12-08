@@ -103,6 +103,7 @@ type AffiliateUserOverride struct {
 	MinimumTransferQuota      *int64  `json:"minimum_transfer_quota" gorm:"type:bigint"`
 	ShowInviteeTopUps         *bool   `json:"show_invitee_topups"`
 	AffiliateDomain           *string `json:"affiliate_domain" gorm:"type:varchar(255);uniqueIndex"`
+	SiteInfo                  string  `json:"-" gorm:"type:text;->"`
 	Remark                    *string `json:"remark" gorm:"-"`
 	UpdatedBy                 int     `json:"updated_by" gorm:"index;not null"`
 	UpdatedAt                 int64   `json:"updated_at" gorm:"autoUpdateTime"`
@@ -2047,8 +2048,13 @@ func saveAffiliateUserOverrideWithTx(tx *gorm.DB, userID int, adminUserID int, o
 	override.UpdatedBy = adminUserID
 	override.ChangeReason = changeReason
 	var user User
-	if err := tx.Select("id", "remark").Where("id = ?", userID).First(&user).Error; err != nil {
+	if err := lockForUpdate(tx).Select("id", "role", "remark").Where("id = ?", userID).First(&user).Error; err != nil {
 		return err
+	}
+	if user.Role == common.RoleCommonUser {
+		if err := tx.Model(&user).Update("role", common.RoleAgent).Error; err != nil {
+			return err
+		}
 	}
 	var existing AffiliateUserOverride
 	if err := tx.Where("user_id = ?", userID).First(&existing).Error; err == nil {
@@ -2063,6 +2069,11 @@ func saveAffiliateUserOverrideWithTx(tx *gorm.DB, userID int, adminUserID int, o
 		}
 		if !hasDomainUpdate {
 			override.AffiliateDomain = existing.AffiliateDomain
+		} else if existing.AffiliateDomain != nil && (override.AffiliateDomain == nil ||
+			(*existing.AffiliateDomain != *override.AffiliateDomain && affiliateSiteDomain(*existing.AffiliateDomain) != *override.AffiliateDomain)) {
+			if err := tx.Table("affiliate_user_overrides").Where("id = ?", existing.ID).Update("site_info", nil).Error; err != nil {
+				return err
+			}
 		}
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
@@ -2074,13 +2085,15 @@ func saveAffiliateUserOverrideWithTx(tx *gorm.DB, userID int, adminUserID int, o
 		override.Remark = nil
 	}
 	if override.AffiliateDomain != nil {
-		var count int64
-		if err := tx.Model(&AffiliateUserOverride{}).
-			Where("affiliate_domain = ? AND user_id <> ?", *override.AffiliateDomain, userID).
-			Count(&count).Error; err != nil {
+		domain, err := normalizeAffiliateDomain(*override.AffiliateDomain)
+		if err != nil {
 			return err
 		}
-		if count > 0 {
+		conflict, err := hasConflictingAffiliateDomain(tx, domain, userID)
+		if err != nil {
+			return err
+		}
+		if conflict {
 			return ErrAffiliateDomainTaken
 		}
 	}

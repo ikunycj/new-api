@@ -429,7 +429,7 @@ For commercial licensing, please contact support@quantumnous.com
  *   - `ikun-love`: uses warm surfaces, lime success, and cyan info. */
 [data-theme-preset]:not([data-theme-preset='default']):not(
   [data-theme-preset='anthropic']
-):not([data-theme-preset='simple-large']):not([data-theme-preset='ikun-love']) {
+):not([data-theme-preset='simple-large']):not([data-theme-preset='ikun-love']):not([data-theme-preset='custom']) {
   --card: color-mix(in oklch, var(--primary) 3%, var(--background));
   --popover: color-mix(in oklch, var(--primary) 5%, var(--background));
   --muted: color-mix(in oklch, var(--primary) 7%, var(--background));
@@ -456,7 +456,7 @@ For commercial licensing, please contact support@quantumnous.com
     [data-theme-preset='anthropic']
   ):not([data-theme-preset='simple-large']):not(
     [data-theme-preset='ikun-love']
-  ) {
+  ):not([data-theme-preset='custom']) {
   --card: color-mix(in oklch, var(--primary) 8%, var(--background));
   --popover: color-mix(in oklch, var(--primary) 12%, var(--background));
   --muted: color-mix(in oklch, var(--primary) 12%, var(--background));
@@ -471,6 +471,68 @@ For commercial licensing, please contact support@quantumnous.com
   --sidebar: color-mix(in oklch, var(--primary) 5%, var(--background));
   --sidebar-accent: color-mix(in oklch, var(--primary) 18%, var(--background));
   --sidebar-border: color-mix(in oklch, var(--primary) 22%, var(--background));
+}
+
+/* Site-defined palettes share the same semantic colors across both modes. */
+[data-theme-preset='custom'] {
+  --primary: var(--custom-light-primary);
+  --secondary: var(--custom-light-secondary);
+  --background: var(--custom-light-background);
+  --foreground: var(--custom-light-foreground);
+  --border: var(--custom-light-border);
+  --success: var(--custom-light-success);
+  --warning: var(--custom-light-warning);
+  --destructive: var(--custom-light-destructive);
+  --info: var(--custom-light-info);
+  --card: color-mix(in oklch, var(--primary) 3%, var(--background));
+  --popover: var(--card);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --muted: color-mix(in oklch, var(--foreground) 8%, var(--background));
+  --muted-foreground: color-mix(in oklch, var(--foreground) 77%, var(--background));
+  --accent: color-mix(in oklch, var(--primary) 15%, var(--background));
+  --accent-foreground: var(--foreground);
+  --input: var(--border);
+  --ring: var(--primary);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --chart-1: var(--primary);
+  --chart-2: var(--info);
+  --chart-3: var(--success);
+  --chart-4: var(--warning);
+  --chart-5: var(--destructive);
+  --table-row: var(--background);
+  --table-header: var(--muted);
+  --table-header-hover: var(--accent);
+  --skeleton-base: var(--muted);
+  --skeleton-highlight: var(--card);
+}
+.dark [data-theme-preset='custom'] {
+  --primary: var(--custom-dark-primary);
+  --secondary: var(--custom-dark-secondary);
+  --background: var(--custom-dark-background);
+  --foreground: var(--custom-dark-foreground);
+  --border: var(--custom-dark-border);
+  --success: var(--custom-dark-success);
+  --warning: var(--custom-dark-warning);
+  --destructive: var(--custom-dark-destructive);
+  --info: var(--custom-dark-info);
+}
+@supports (color: contrast-color(white)) {
+  [data-theme-preset='custom'] {
+    --primary-foreground: contrast-color(var(--primary));
+    --secondary-foreground: contrast-color(var(--secondary));
+    --success-foreground: contrast-color(var(--success));
+    --warning-foreground: contrast-color(var(--warning));
+    --destructive-foreground: contrast-color(var(--destructive));
+    --info-foreground: contrast-color(var(--info));
+  }
 }
 
 /* ── Anthropic ────────────────────────────────────────────────────────── */

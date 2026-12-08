@@ -125,7 +125,7 @@ export interface UserFormData {
   username: string
   display_name: string
   password?: string
-  role?: number // Only used when creating user
+  role?: number
   quota?: number // Only used when updating user
   group?: string // Used when creating or updating user
   remark?: string // Only used when updating user
@@ -133,7 +133,6 @@ export interface UserFormData {
 }
 
 export type ManageUserAction =
-  | 'promote'
   | 'demote'
   | 'enable'
   | 'disable'
