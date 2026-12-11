@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -100,9 +100,11 @@ function operationLabel(
   return operationType === 'invitation' ? t('Invitation') : t('Top-up')
 }
 
-function InviteActivityDialog(props: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+export function InviteActivityList({
+  scope,
+  userId,
+}: {
+  scope: 'admin' | 'agent'
   userId: number
 }) {
   const { t } = useTranslation()
@@ -111,28 +113,24 @@ function InviteActivityDialog(props: {
   const [operationType, setOperationType] = useState('')
   const [page, setPage] = useState(1)
 
-  useEffect(() => {
-    if (!props.open) return
-    setKeywordInput('')
-    setKeyword('')
-    setOperationType('')
-    setPage(1)
-  }, [props.open, props.userId])
-
   const query = useQuery({
     queryKey: [
-      'admin',
+      scope,
       'affiliate',
       'invite-activities',
-      props.userId,
+      userId,
       keyword,
       operationType,
       page,
     ],
-    queryFn: async () => {
-      const response = await api.get<InviteActivityResponse>(
-        `/api/affiliate/admin/users/${props.userId}/invite-activities`,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<InviteActivityResponse>(
+        scope === 'agent'
+          ? '/api/affiliate/invite-activities'
+          : `/api/affiliate/admin/users/${userId}/invite-activities`,
         {
+          signal,
+          disableDuplicate: true,
           params: {
             keyword,
             operation_type: operationType,
@@ -141,10 +139,11 @@ function InviteActivityDialog(props: {
           },
         }
       )
-      return response.data
+      if (!data.success || !data.data) {
+        throw new Error(data.message || t('Loading failed'))
+      }
+      return data.data
     },
-    enabled: props.open && props.userId > 0,
-    select: (response) => response.data ?? { items: [], total: 0 },
   })
   const items = query.data?.items ?? []
   const total = query.data?.total ?? 0
@@ -196,99 +195,92 @@ function InviteActivityDialog(props: {
   }
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className='flex max-h-[90vh] max-w-[calc(100%-2rem)] flex-col overflow-hidden sm:max-w-6xl'>
-        <DialogHeader>
-          <DialogTitle>{t('Invitation details')}</DialogTitle>
-          <DialogDescription>
-            {t('View invitation and successful top-up records for this user.')}
-          </DialogDescription>
-        </DialogHeader>
-        <div className='flex min-h-0 flex-col gap-4'>
-          <form className='flex flex-wrap items-center gap-2' onSubmit={search}>
-            <InputGroup className='min-w-64 flex-1'>
-              <InputGroupInput
-                value={keywordInput}
-                placeholder={t('Search by user ID, username, or email')}
-                onChange={(event) => setKeywordInput(event.target.value)}
-              />
-              <InputGroupButton type='submit' aria-label={t('Search')}>
-                <Search />
-              </InputGroupButton>
-            </InputGroup>
-            <NativeSelect
-              value={operationType}
-              aria-label={t('Operation type')}
-              onChange={(event) => {
-                setOperationType(event.target.value)
-                setPage(1)
-              }}
+    <div className='flex min-h-0 flex-col gap-4'>
+      <form className='flex flex-wrap items-center gap-2' onSubmit={search}>
+        <InputGroup className='min-w-64 flex-1'>
+          <InputGroupInput
+            value={keywordInput}
+            placeholder={t('Search by user ID, username, or email')}
+            onChange={(event) => setKeywordInput(event.target.value)}
+          />
+          <InputGroupButton type='submit' aria-label={t('Search')}>
+            <Search />
+          </InputGroupButton>
+        </InputGroup>
+        <NativeSelect
+          value={operationType}
+          aria-label={t('Operation type')}
+          onChange={(event) => {
+            setOperationType(event.target.value)
+            setPage(1)
+          }}
+        >
+          <NativeSelectOption value=''>
+            {t('All operations')}
+          </NativeSelectOption>
+          <NativeSelectOption value='invitation'>
+            {t('Invitation')}
+          </NativeSelectOption>
+          <NativeSelectOption value='top_up'>{t('Top-up')}</NativeSelectOption>
+        </NativeSelect>
+      </form>
+      <div
+        className={cn(
+          'min-h-0 overflow-auto rounded-lg border',
+          scope === 'admin' && 'max-h-[65vh]'
+        )}
+      >
+        <Table className='min-w-[900px]'>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('User ID')}</TableHead>
+              <TableHead>{t('Username')}</TableHead>
+              <TableHead>{t('Email')}</TableHead>
+              <TableHead>{t('Operation type')}</TableHead>
+              <TableHead>{t('Top-up amount')}</TableHead>
+              <TableHead>{t('Cashback amount')}</TableHead>
+              <TableHead>{t('Cumulative cashback')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>{activityBody}</TableBody>
+        </Table>
+      </div>
+      {total > 0 ? (
+        <div className='flex items-center justify-between gap-3'>
+          <span className='text-muted-foreground text-xs'>
+            {t('Showing')} {(page - 1) * PAGE_SIZE + 1}-
+            {Math.min(page * PAGE_SIZE, total)} {t('of')} {total}
+          </span>
+          <div className='flex items-center gap-2'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              className='size-8 p-0'
+              disabled={page <= 1}
+              onClick={() => setPage((current) => current - 1)}
+              aria-label={t('Previous page')}
             >
-              <NativeSelectOption value=''>
-                {t('All operations')}
-              </NativeSelectOption>
-              <NativeSelectOption value='invitation'>
-                {t('Invitation')}
-              </NativeSelectOption>
-              <NativeSelectOption value='top_up'>
-                {t('Top-up')}
-              </NativeSelectOption>
-            </NativeSelect>
-          </form>
-          <div className='max-h-[65vh] min-h-0 overflow-auto rounded-lg border'>
-            <Table className='min-w-[900px]'>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t('User ID')}</TableHead>
-                  <TableHead>{t('Username')}</TableHead>
-                  <TableHead>{t('Email')}</TableHead>
-                  <TableHead>{t('Operation type')}</TableHead>
-                  <TableHead>{t('Top-up amount')}</TableHead>
-                  <TableHead>{t('Cashback amount')}</TableHead>
-                  <TableHead>{t('Cumulative cashback')}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>{activityBody}</TableBody>
-            </Table>
+              <ChevronLeft />
+            </Button>
+            <span className='text-muted-foreground min-w-12 text-center text-sm tabular-nums'>
+              {page} / {totalPages}
+            </span>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              className='size-8 p-0'
+              disabled={page >= totalPages}
+              onClick={() => setPage((current) => current + 1)}
+              aria-label={t('Next page')}
+            >
+              <ChevronRight />
+            </Button>
           </div>
-          {total > 0 ? (
-            <div className='flex items-center justify-between gap-3'>
-              <span className='text-muted-foreground text-xs'>
-                {t('Showing')} {(page - 1) * PAGE_SIZE + 1}-
-                {Math.min(page * PAGE_SIZE, total)} {t('of')} {total}
-              </span>
-              <div className='flex items-center gap-2'>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='size-8 p-0'
-                  disabled={page <= 1}
-                  onClick={() => setPage((current) => current - 1)}
-                  aria-label={t('Previous page')}
-                >
-                  <ChevronLeft />
-                </Button>
-                <span className='text-muted-foreground min-w-12 text-center text-sm tabular-nums'>
-                  {page} / {totalPages}
-                </span>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  className='size-8 p-0'
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((current) => current + 1)}
-                  aria-label={t('Next page')}
-                >
-                  <ChevronRight />
-                </Button>
-              </div>
-            </div>
-          ) : null}
         </div>
-      </DialogContent>
-    </Dialog>
+      ) : null}
+    </div>
   )
 }
 
@@ -330,11 +322,25 @@ export function InviteInfoCell(props: {
           </Button>
         </div>
       </div>
-      <InviteActivityDialog
-        open={open}
-        onOpenChange={setOpen}
-        userId={props.userId}
-      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className='flex max-h-[90vh] max-w-[calc(100%-2rem)] flex-col overflow-hidden sm:max-w-6xl'>
+          <DialogHeader>
+            <DialogTitle>{t('Invitation details')}</DialogTitle>
+            <DialogDescription>
+              {t(
+                'View invitation and successful top-up records for this user.'
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          {open && (
+            <InviteActivityList
+              key={props.userId}
+              scope='admin'
+              userId={props.userId}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

@@ -19,14 +19,15 @@ func GetAffiliateSiteInfo(c *gin.Context) {
 
 func UpdateAffiliateSiteInfo(c *gin.Context) {
 	var request struct {
-		Domain string                     `json:"domain" binding:"required"`
-		Values map[string]json.RawMessage `json:"values" binding:"required,min=1"`
+		ExpectedDomain *string                    `json:"expected_domain" binding:"required"`
+		Domain         *string                    `json:"domain"`
+		Values         map[string]json.RawMessage `json:"values"`
 	}
 	if err := c.ShouldBindJSON(&request); err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	if err := model.UpdateAffiliateSiteInfo(c.GetInt("id"), request.Domain, request.Values); err != nil {
+	if err := model.UpdateAffiliateSiteInfo(c.GetInt("id"), *request.ExpectedDomain, request.Domain, request.Values); err != nil {
 		common.ApiError(c, err)
 		return
 	}

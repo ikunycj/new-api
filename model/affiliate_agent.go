@@ -58,7 +58,7 @@ func SetUserRoleWithTx(tx *gorm.DB, user *User, role int, operatorID int) error 
 		override := AffiliateUserOverride{UserID: user.Id, UpdatedBy: operatorID}
 		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}}, DoNothing: true}).Create(&override).Error
 	}
-	if priorRole == common.RoleAgent {
+	if priorRole == common.RoleAgent || role == common.RoleCommonUser {
 		return removeAffiliateMembershipWithTx(tx, user.Id)
 	}
 	return nil

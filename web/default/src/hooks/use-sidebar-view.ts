@@ -56,6 +56,9 @@ export function useSidebarView(): ResolvedSidebarView {
     return configFilteredRoot
       .map((group) => {
         const items = group.items.filter((item) => {
+          if (item.agentOnly) {
+            return role === ROLE.AGENT
+          }
           if (group.id === 'admin' && role < ROLE.ADMIN) {
             return role === ROLE.AGENT && item.agentAccessible
           }

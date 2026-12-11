@@ -156,6 +156,7 @@ func SetApiRouter(router *gin.Engine) {
 		}
 
 		apiRouter.GET("/affiliate/invited-users", middleware.AgentAuth(), controller.GetAgentInvitedUsers)
+		apiRouter.GET("/affiliate/invite-activities", middleware.AgentAuth(), controller.GetAgentReferralActivities)
 		apiRouter.GET("/affiliate/site-info", middleware.AgentAuth(), controller.GetAffiliateSiteInfo)
 		apiRouter.PUT("/affiliate/site-info", middleware.AgentAuth(), controller.UpdateAffiliateSiteInfo)
 		affiliateRoute := apiRouter.Group("/affiliate")

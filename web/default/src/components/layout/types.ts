@@ -35,6 +35,7 @@ type BaseNavItem = {
    */
   requiredRole?: number
   agentAccessible?: boolean
+  agentOnly?: boolean
 }
 
 /**

@@ -1750,11 +1750,14 @@ func affiliateServerBaseDomain() string {
 	if serverAddress == "" {
 		return ""
 	}
+	if !strings.Contains(serverAddress, "://") && !strings.HasPrefix(serverAddress, "//") {
+		serverAddress = "//" + serverAddress
+	}
 	parsed, err := url.Parse(serverAddress)
 	if err != nil || parsed.Hostname() == "" {
 		return ""
 	}
-	baseDomain := strings.ToLower(parsed.Hostname())
+	baseDomain := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 	if baseDomain == "localhost" || net.ParseIP(baseDomain) != nil {
 		return ""
 	}
@@ -1844,38 +1847,22 @@ func affiliateDomainMatchesServer(value string) bool {
 // inviter user ID. Unknown, malformed, disabled, and root hosts are treated as
 // an unmatched host so callers can preserve the ordinary registration path.
 func ResolveAffiliateInviterByHost(host string) (int, bool, error) {
-	normalized, err := normalizeAffiliateDomain(host)
-	if err != nil || normalized == "" {
-		return 0, false, nil
-	}
-	if !affiliateDomainMatchesServer(normalized) {
+	domain := affiliateDomainForHost(host)
+	if domain == "" {
 		return 0, false, nil
 	}
 
-	var override struct {
-		UserID int `gorm:"column:user_id"`
-	}
-	err = DB.Table("affiliate_user_overrides").
-		Select("user_id").
-		Where("affiliate_domain = ?", normalized).
-		First(&override).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) && strings.Contains(normalized, ".") {
-		prefix := strings.SplitN(normalized, ".", 2)[0]
-		err = DB.Table("affiliate_user_overrides").
-			Select("user_id").
-			Where("affiliate_domain = ?", prefix).
-			First(&override).Error
-	}
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, false, nil
-	}
-	if err != nil {
+	var inviterIDs []int
+	err := DB.Model(&AffiliateUserOverride{}).
+		Where("affiliate_domain IN ?", affiliateDomainAliases(domain)).
+		Limit(2).Pluck("user_id", &inviterIDs).Error
+	if err != nil || len(inviterIDs) != 1 {
 		return 0, false, err
 	}
 
 	var user User
 	if err := DB.Select("id", "status").
-		Where("id = ? AND deleted_at IS NULL", override.UserID).
+		Where("id = ? AND deleted_at IS NULL", inviterIDs[0]).
 		First(&user).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return 0, false, nil
@@ -2303,7 +2290,7 @@ func GetAffiliateAdminReferralActivities(inviterUserID int, keyword string, oper
          CAST(0 AS BIGINT) AS cashback_amount_cents
   FROM users AS invitee
   LEFT JOIN affiliate_referrals AS referral ON referral.invitee_user_id = invitee.id
-  WHERE invitee.inviter_id = ? OR referral.inviter_user_id = ?
+  WHERE COALESCE(NULLIF(referral.inviter_user_id, 0), invitee.inviter_id) = ?
 
   UNION ALL
 
@@ -2329,10 +2316,8 @@ func GetAffiliateAdminReferralActivities(inviterUserID int, keyword string, oper
       WHEN referral.inviter_user_id = ? THEN COALESCE(NULLIF(referral.bound_at, 0), invitee.created_at)
       ELSE invitee.created_at
     END
-    AND (invitee.inviter_id = ? OR EXISTS (
-      SELECT 1 FROM affiliate_referrals AS referral
-      WHERE referral.invitee_user_id = invitee.id AND referral.inviter_user_id = ?
-    ))
+    AND COALESCE(NULLIF(referral.inviter_user_id, 0), invitee.inviter_id) = ?
+    AND (topup_event.id IS NULL OR topup_event.inviter_user_id = ?)
 ), activity_with_cumulative AS (
   SELECT activity.*,
          SUM(cashback_amount_cents) OVER (
@@ -2346,7 +2331,6 @@ func GetAffiliateAdminReferralActivities(inviterUserID int, keyword string, oper
   FROM activity
 )`
 	args := []interface{}{
-		inviterUserID,
 		inviterUserID,
 		common.TopUpStatusSuccess,
 		TopUpCompletionSourceOnlineWallet,

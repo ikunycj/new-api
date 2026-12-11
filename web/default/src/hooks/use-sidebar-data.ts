@@ -168,8 +168,14 @@ export function useSidebarData(): SidebarData {
             title: t('System Info'),
             url: '/system-info',
             icon: ServerCog,
-            agentAccessible: true,
             requiredRole: ROLE.SUPER_ADMIN,
+          },
+          {
+            title: t('System Info'),
+            url: '/agent/system-info',
+            icon: ServerCog,
+            agentAccessible: true,
+            agentOnly: true,
           },
           {
             title: t('System Settings'),

@@ -43,10 +43,12 @@ func TestAffiliateAgentRoleLifecyclePostgres(t *testing.T) {
 		{Username: "legacy", AffCode: "legacy"},
 		{Username: "newagent", AffCode: "new"},
 		{Username: "sub", AffCode: "sub"},
+		{Username: "legacy-admin", AffCode: "admin", Role: common.RoleAdminUser},
 	}
 	require.NoError(t, DB.Create(&users).Error)
 	root, legacy, agent, child := users[0], users[1], users[2], users[3]
-	require.NoError(t, DB.Create(&[]AffiliateUserOverride{{UserID: legacy.Id}, {UserID: root.Id}}).Error)
+	admin := users[4]
+	require.NoError(t, DB.Create(&[]AffiliateUserOverride{{UserID: legacy.Id}, {UserID: root.Id}, {UserID: admin.Id}}).Error)
 	require.NoError(t, backfillAffiliateAgentRoles())
 	assertRole := func(id, expected int) {
 		t.Helper()
@@ -56,6 +58,8 @@ func TestAffiliateAgentRoleLifecyclePostgres(t *testing.T) {
 	}
 	assertRole(legacy.Id, common.RoleAgent)
 	assertRole(root.Id, common.RoleRootUser)
+	assertRole(admin.Id, common.RoleAdminUser)
+	require.NoError(t, SetUserRoleWithTx(DB, &admin, common.RoleCommonUser, root.Id))
 	rate := int64(125)
 	_, err := SaveAffiliateAgents(root.Id, []AffiliateAgentUpdate{{UserID: agent.Id, SubAgents: []AffiliateSubAgentUpdate{{UserID: child.Id, RateBps: &rate}}}})
 	require.NoError(t, err)
@@ -66,4 +70,5 @@ func TestAffiliateAgentRoleLifecyclePostgres(t *testing.T) {
 	assertRole(child.Id, common.RoleAgent)
 	require.NoError(t, backfillAffiliateAgentRoles())
 	assertRole(agent.Id, common.RoleCommonUser)
+	assertRole(admin.Id, common.RoleCommonUser)
 }
