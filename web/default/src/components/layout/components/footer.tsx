@@ -25,7 +25,7 @@ import type { SystemStatus } from '@/features/auth/types'
 import { useHydrated } from '@/hooks/use-hydrated'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
-import { DEFAULT_LOGO } from '@/lib/constants'
+import { DEFAULT_LOGO, DEFAULT_SYSTEM_NAME } from '@/lib/constants'
 import { isLikelyHtml } from '@/lib/content-format'
 import { cn } from '@/lib/utils'
 
@@ -139,7 +139,7 @@ export function Footer(props: FooterProps) {
   const customerService = footerStatus?.customer_service?.trim()
 
   const displayLogo = systemLogo || props.logo || DEFAULT_LOGO
-  const displayName = systemName || props.name || 'New API'
+  const displayName = systemName || props.name || DEFAULT_SYSTEM_NAME
   const isDemoSiteMode = Boolean(footerStatus?.demo_site_enabled)
   const currentYear = new Date().getFullYear()
 

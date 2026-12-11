@@ -403,9 +403,10 @@ For commercial licensing, please contact support@quantumnous.com
   --skeleton-highlight: oklch(0.415 0 0);
 }
 
-/* Overview accents mirror the public blue/cyan/violet palette by default.
- * Named presets map those slots to their own chart palette so the overview
+/* Overview accents mirror the public blue/cyan/violet palette in Minimal.
+ * Other presets map those slots to their own chart palette so the overview
  * stays coherent with the user's selected theme. */
+body:not([data-theme-preset]),
 [data-theme-preset]:not([data-theme-preset='default']) {
   --overview-accent-1: var(--chart-1);
   --overview-accent-2: var(--chart-2);
@@ -421,7 +422,7 @@ For commercial licensing, please contact support@quantumnous.com
  * their own surfaces and semantic colors opt out here.
  *
  * Opt-outs:
- *   - `default`: keeps neutral surfaces from :root.
+ *   - `default` (Minimal): keeps neutral surfaces from :root.
  *   - `anthropic`: warm cream surfaces are a brand choice, NOT a primary-mix
  *     derivation (the Anthropic system deliberately uses warm neutrals for
  *     cards/borders rather than tinting them with the clay accent).
@@ -677,6 +678,7 @@ For commercial licensing, please contact support@quantumnous.com
 }
 
 /* ── IKUN LOVE ─────────────────────────────────────────────────────────── */
+body:not([data-theme-preset]),
 [data-theme-preset='ikun-love'] {
   --background: oklch(0.987 0.0107 76.58);
   --foreground: oklch(0.1948 0.0151 310.64);
@@ -799,6 +801,7 @@ For commercial licensing, please contact support@quantumnous.com
     var(--background)
   );
 }
+.dark body:not([data-theme-preset]),
 .dark [data-theme-preset='ikun-love'] {
   --background: oklch(0.1733 0.0193 304.76);
   --foreground: oklch(0.9821 0.0141 74.42);

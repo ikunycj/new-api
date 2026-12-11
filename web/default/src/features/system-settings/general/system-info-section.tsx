@@ -33,6 +33,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useThemeCustomization } from '@/context/theme-customization-provider'
+import { DEFAULT_SYSTEM_NAME } from '@/lib/constants'
 import {
   CUSTOM_COLOR_KEYS,
   THEME_PRESETS,
@@ -219,7 +220,7 @@ export function SystemInfoSection({
                     <FormItem>
                       <FormLabel>{t('System Name')}</FormLabel>
                       <FormControl>
-                        <Input placeholder={t('New API')} {...field} />
+                        <Input placeholder={DEFAULT_SYSTEM_NAME} {...field} />
                       </FormControl>
                       <FormDescription>
                         {t('The name displayed across the application')}
@@ -360,7 +361,9 @@ export function SystemInfoSection({
                         <FormLabel>{t('Home Page Content')}</FormLabel>
                         <FormControl>
                           <Textarea
-                            placeholder={t('Welcome to our New API...')}
+                            placeholder={t('Welcome to {{systemName}}...', {
+                              systemName: defaultValues.SystemName || DEFAULT_SYSTEM_NAME,
+                            })}
                             rows={6}
                             {...field}
                           />

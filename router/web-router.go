@@ -50,10 +50,7 @@ func applySiteThemeToHTML(pageHTML string, theme system_setting.SiteThemeCustomi
 	}
 	pageHTML = strings.Replace(pageHTML, "<html", document, 1)
 
-	body := `<body data-theme-font="` + theme.ResolvedFont() + `" data-theme-content-layout="` + theme.ContentLayout + `"`
-	if theme.Preset != "default" {
-		body += ` data-theme-preset="` + theme.Preset + `"`
-	}
+	body := `<body data-theme-font="` + theme.ResolvedFont() + `" data-theme-content-layout="` + theme.ContentLayout + `" data-theme-preset="` + theme.Preset + `"`
 	if theme.Preset == "custom" {
 		body += ` style="` + theme.CustomColors.CSSVariables() + `"`
 	}
@@ -75,8 +72,8 @@ func serveWebIndex(c *gin.Context, indexPage []byte, site model.AffiliateSiteVal
 	}
 	pageHTML := applySiteThemeToHTML(string(indexPage), theme)
 	name := html.EscapeString(site.SystemName)
-	pageHTML = strings.Replace(pageHTML, "<title>IKUN LOVE API</title>", "<title>"+name+"</title>", 1)
-	pageHTML = strings.Replace(pageHTML, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+name+`" />`, 1)
+	pageHTML = strings.Replace(pageHTML, "<title>"+common.DefaultSystemName+"</title>", "<title>"+name+"</title>", 1)
+	pageHTML = strings.Replace(pageHTML, `<meta name="title" content="`+common.DefaultSystemName+`" />`, `<meta name="title" content="`+name+`" />`, 1)
 	pageHTML = strings.Replace(pageHTML, webBootstrapMarker, "<script>window.__NEW_API_SITE_THEME__="+string(themeJSON)+"</script>", 1)
 	serveWebHTML(c, pageHTML)
 }
@@ -206,8 +203,8 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 						"__NEW_API_SERVER_ADDRESS__", html.EscapeString(serverAddress),
 						"__NEW_API_WEBSOCKET_ADDRESS__", html.EscapeString(webSocketAddress),
 					).Replace(pageHTML)
-					pageHTML = strings.Replace(pageHTML, "<title>IKUN LOVE API</title>", "<title>"+html.EscapeString(site.SystemName)+"</title>", 1)
-					pageHTML = strings.Replace(pageHTML, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+html.EscapeString(site.SystemName)+`" />`, 1)
+					pageHTML = strings.Replace(pageHTML, "<title>"+common.DefaultSystemName+"</title>", "<title>"+html.EscapeString(site.SystemName)+"</title>", 1)
+					pageHTML = strings.Replace(pageHTML, `<meta name="title" content="`+common.DefaultSystemName+`" />`, `<meta name="title" content="`+html.EscapeString(site.SystemName)+`" />`, 1)
 					pageHTML = strings.Replace(pageHTML, webBootstrapMarker, "<script>window.__NEW_API_PUBLIC_BOOTSTRAP__="+string(bootstrapJSON)+"</script>", 1)
 
 					c.Header("Vary", "Cookie, Accept-Language")

@@ -90,7 +90,7 @@ func (colors *SiteThemeCustomColors) CSSVariables() string {
 
 func DefaultSiteThemeCustomization() SiteThemeCustomization {
 	return SiteThemeCustomization{
-		Preset:        "default",
+		Preset:        "ikun-love",
 		Font:          "default",
 		Radius:        "default",
 		Scale:         "default",

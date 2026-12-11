@@ -4924,8 +4924,18 @@ const retiredKeys = new Set([
   'decides which channels are used and which base ratio applies.',
 ])
 
-for (const translations of Object.values(newKeys)) {
-  translations['preset.ikun-love'] = 'IKUN LOVE'
+for (const [locale, [minimal, brandDefault]] of Object.entries({
+  en: ['Minimal', 'IKUN LOVE (default)'],
+  zh: ['极简', 'IKUN LOVE（默认）'],
+  'zh-TW': ['極簡', 'IKUN LOVE（預設）'],
+  fr: ['Minimaliste', 'IKUN LOVE (par défaut)'],
+  ja: ['ミニマル', 'IKUN LOVE（既定）'],
+  ru: ['Минимализм', 'IKUN LOVE (по умолчанию)'],
+  vi: ['Tối giản', 'IKUN LOVE (mặc định)'],
+})) {
+  newKeys[locale] ??= {}
+  newKeys[locale]['preset.default'] = minimal
+  newKeys[locale]['preset.ikun-love'] = brandDefault
 }
 
 const noPaymentMethodsForCurrency =

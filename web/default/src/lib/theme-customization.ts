@@ -25,9 +25,14 @@ For commercial licensing, please contact support@quantumnous.com
 
 export const THEME_PRESETS = [
   {
+    value: 'ikun-love',
+    name: 'IKUN LOVE',
+    swatches: ['oklch(0.6652 0.1968 37.66)', 'oklch(0.7293 0.1063 215.98)'],
+  },
+  {
     value: 'default',
-    name: 'Default',
-    swatches: ['oklch(0.72 0.18 250)', 'oklch(0.7 0.12 280)'],
+    name: 'Minimal',
+    swatches: ['oklch(0.692 0.141 243.716)', 'oklch(0.95 0 0)'],
   },
   {
     // Inspired by Anthropic's official brand language: warm cream canvas
@@ -76,11 +81,6 @@ export const THEME_PRESETS = [
     value: 'lavender-dream',
     name: 'Lavender Dream',
     swatches: ['oklch(0.5709 0.1808 306.89)', 'oklch(0.811 0.0589 201.14)'],
-  },
-  {
-    value: 'ikun-love',
-    name: 'IKUN LOVE',
-    swatches: ['oklch(0.6652 0.1968 37.66)', 'oklch(0.7293 0.1063 215.98)'],
   },
 ] as const
 
@@ -168,7 +168,7 @@ export type ThemeCustomization = {
 
 export const DEFAULT_THEME_CUSTOMIZATION: ThemeCustomization = {
   mode: 'system',
-  preset: 'default',
+  preset: 'ikun-love',
   font: 'default',
   radius: 'default',
   scale: 'default',

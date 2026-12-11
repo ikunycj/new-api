@@ -57,8 +57,8 @@ func TestWebRouterStaticFallbackContract(t *testing.T) {
 		require.Equal(t, http.StatusOK, recorder.Code)
 		assert.Contains(t, recorder.Body.String(), `<div id="root"></div>`)
 		assert.Contains(t, recorder.Body.String(), `<html dir="ltr" data-theme-mode="system" lang="en">`)
-		assert.Contains(t, recorder.Body.String(), `data-theme-font="sans" data-theme-content-layout="full"`)
-		assert.Contains(t, recorder.Body.String(), `window.__NEW_API_SITE_THEME__={"preset":"default","font":"default","radius":"default","scale":"default","contentLayout":"full","mode":"system","sidebar":"inset","layout":"default","direction":"ltr"}`)
+		assert.Contains(t, recorder.Body.String(), `data-theme-font="sans" data-theme-content-layout="full" data-theme-preset="ikun-love"`)
+		assert.Contains(t, recorder.Body.String(), `window.__NEW_API_SITE_THEME__={"preset":"ikun-love","font":"default","radius":"default","scale":"default","contentLayout":"full","mode":"system","sidebar":"inset","layout":"default","direction":"ltr"}`)
 		assert.Equal(t, "no-cache, must-revalidate", recorder.Header().Get("Cache-Control"))
 	})
 
@@ -102,7 +102,7 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 	system_setting.ServerAddress = "https://api.example.com/"
 
 	page := func(locale, body string) []byte {
-		return []byte(`<!doctype html><html lang="` + locale + `"><head><title>IKUN LOVE API</title><meta name="title" content="IKUN LOVE API" /><!--new-api-bootstrap--></head><body>` + body + ` __NEW_API_SYSTEM_NAME__ __NEW_API_LOGO__ __NEW_API_SERVER_ADDRESS__</body></html>`)
+		return []byte(`<!doctype html><html lang="` + locale + `"><head><title>IKUN LOVE</title><meta name="title" content="IKUN LOVE" /><!--new-api-bootstrap--></head><body>` + body + ` __NEW_API_SYSTEM_NAME__ __NEW_API_LOGO__ __NEW_API_SERVER_ADDRESS__</body></html>`)
 	}
 	buildFS := fstest.MapFS{
 		"web/default/dist/prerender/en/home.html": {
@@ -133,8 +133,8 @@ func TestWebRouterPublicSSRContract(t *testing.T) {
 		assert.Contains(t, body, `"home_page_content_loaded":true`)
 		assert.Contains(t, body, `"locale":"zhCN"`)
 		assert.Contains(t, body, `<html dir="ltr" data-theme-mode="system" lang="zhCN">`)
-		assert.Contains(t, body, `<body data-theme-font="sans" data-theme-content-layout="full">`)
-		assert.Contains(t, body, `"site_theme_customization":{"preset":"default","font":"default","radius":"default","scale":"default","contentLayout":"full","mode":"system","sidebar":"inset","layout":"default","direction":"ltr"}`)
+		assert.Contains(t, body, `<body data-theme-font="sans" data-theme-content-layout="full" data-theme-preset="ikun-love">`)
+		assert.Contains(t, body, `"site_theme_customization":{"preset":"ikun-love","font":"default","radius":"default","scale":"default","contentLayout":"full","mode":"system","sidebar":"inset","layout":"default","direction":"ltr"}`)
 		assert.Contains(t, body, `"customer_service":"Contact us \u003csupport@example.com\u003e\nLine 2"`)
 		assert.Contains(t, body, `Test \u003c/script\u003e\u003cb\u003e Gateway`)
 		assert.NotContains(t, body, `window.__NEW_API_PUBLIC_BOOTSTRAP__={"home_page_content":"","home_page_content_loaded":true,"locale":"zhCN","setup":true,"status":{"HeaderNavModules":"{\"docs\":{\"enabled\":true}}","logo":"https://cdn.example/logo.png?x=1\u0026y=2","server_address":"https://api.example.com","system_name":"Test </script>`)

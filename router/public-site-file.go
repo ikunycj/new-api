@@ -90,8 +90,8 @@ func servePublicSiteDocumentIndex(c *gin.Context, indexPage []byte, file *model.
 		return
 	}
 	title := name + " | " + html.EscapeString(site.SystemName)
-	page = strings.Replace(page, "<title>IKUN LOVE API</title>", "<title>"+title+"</title>", 1)
-	page = strings.Replace(page, `<meta name="title" content="IKUN LOVE API" />`, `<meta name="title" content="`+title+`" />`, 1)
+	page = strings.Replace(page, "<title>"+common.DefaultSystemName+"</title>", "<title>"+title+"</title>", 1)
+	page = strings.Replace(page, `<meta name="title" content="`+common.DefaultSystemName+`" />`, `<meta name="title" content="`+title+`" />`, 1)
 	serveWebIndex(c, []byte(page), site)
 }
 

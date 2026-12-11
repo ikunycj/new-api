@@ -10,12 +10,14 @@ import (
 	"github.com/google/uuid"
 )
 
+const DefaultSystemName = "IKUN LOVE"
+
 var StartTime = time.Now().Unix() // unit: second
 var Version = "v0.0.0"            // this hard coding will be replaced automatically when building, no need to manually change
 var BuildCommit = "unknown"
 var BuildRelease = "unknown"
 var BuildTime = "unknown"
-var SystemName = "New API"
+var SystemName = DefaultSystemName
 var Footer = ""
 var Logo = ""
 var TopUpLink = ""

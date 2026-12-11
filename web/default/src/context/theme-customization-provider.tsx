@@ -45,7 +45,7 @@ export function ThemeCustomizationProvider(props: {
 
   useEffect(() => {
     const attributes = {
-      'data-theme-preset': preset === 'default' ? null : preset,
+      'data-theme-preset': preset,
       'data-theme-font': resolveThemeFont(font, preset),
       'data-theme-radius': radius === 'default' ? null : radius,
       'data-theme-scale': scale === 'default' ? null : scale,
