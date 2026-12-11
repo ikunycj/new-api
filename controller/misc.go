@@ -296,6 +296,7 @@ func SendEmailVerification(c *gin.Context) {
 	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
 	subject := strings.NewReplacer(
 		"{{system_name}}", common.SystemName,
+		"{{code}}", code,
 	).Replace(common.EffectiveSMTPVerificationSubject())
 	content := strings.NewReplacer(
 		"{{system_name}}", common.SystemName,
