@@ -23,21 +23,23 @@ import { api } from '@/lib/api'
 
 import {
   buildApiKeyTestCurlCommand,
+  fetchApiKeyFingerprintChallenge,
   fetchApiKeyModels,
   getApiKeys,
-  selectApiKeyTestModel,
+  getApiKeyTestModels,
   testApiKeyModel,
   type ApiKeyModel,
-  type ApiKeyModelEndpoint,
   type ApiKeyTestEndpoint,
 } from './api'
 
 const originalFetch = globalThis.fetch
 const originalApiGet = api.get
+const originalApiPost = api.post
 
 afterEach(() => {
   globalThis.fetch = originalFetch
   api.get = originalApiGet
+  api.post = originalApiPost
 })
 
 describe('API key management', () => {
@@ -154,51 +156,22 @@ describe('API key management', () => {
 })
 
 describe('API key availability test', () => {
-  test('selects the requested provider defaults without overriding a manual choice', () => {
-    const model = (
-      id: string,
-      supportedEndpointTypes: ApiKeyModelEndpoint[] = ['openai']
-    ): ApiKeyModel => ({ id, supportedEndpointTypes })
-
-    const bothProviderDefaults = [
-      model('claude-opus-4-8', ['anthropic']),
-      model('gpt-5.6-sol', ['openai-response']),
-      model('manually-selected'),
+  test('ranks only testable models available to the key and orders unranked models by name', () => {
+    const models: ApiKeyModel[] = [
+      { id: 'bravo', supportedEndpointTypes: ['openai'] },
+      { id: 'video-only', supportedEndpointTypes: ['openai-video'] },
+      { id: 'zulu', supportedEndpointTypes: ['anthropic'] },
+      { id: 'alpha', supportedEndpointTypes: ['openai'] },
+      { id: 'delta', supportedEndpointTypes: ['embeddings'] },
     ]
-    assert.equal(selectApiKeyTestModel(bothProviderDefaults)?.id, 'gpt-5.6-sol')
-    assert.equal(
-      selectApiKeyTestModel(bothProviderDefaults, 'manually-selected')?.id,
-      'manually-selected'
+    const order = ['unavailable', 'video-only', 'zulu', 'delta']
+    assert.deepEqual(
+      getApiKeyTestModels(models, order).map((model) => model.id),
+      ['zulu', 'delta', 'alpha', 'bravo']
     )
-    assert.equal(
-      selectApiKeyTestModel(bothProviderDefaults, '', {
-        group: 'claude',
-        name: 'Production API',
-      })?.id,
-      'claude-opus-4-8'
-    )
-    assert.equal(
-      selectApiKeyTestModel(bothProviderDefaults, '', {
-        group: 'premium',
-        name: 'Anthropic API',
-      })?.id,
-      'claude-opus-4-8'
-    )
-    assert.equal(
-      selectApiKeyTestModel([model('claude-opus-4-8', ['anthropic'])])?.id,
-      'claude-opus-4-8'
-    )
-    assert.equal(
-      selectApiKeyTestModel([
-        model('not-testable', []),
-        model('video-only', ['openai-video']),
-        model('first-testable', ['embeddings']),
-      ])?.id,
-      'first-testable'
-    )
-    assert.equal(
-      selectApiKeyTestModel([model('video-only', ['openai-video'])]),
-      undefined
+    assert.deepEqual(
+      getApiKeyTestModels(models, []).map((model) => model.id),
+      ['alpha', 'bravo', 'delta', 'zulu']
     )
   })
 
@@ -505,6 +478,58 @@ describe('API key availability test', () => {
     assert.doesNotMatch(geminiCommand, /"stream":true/)
   })
 
+  test('preserves the streaming request in a literal PowerShell curl config', () => {
+    const model = `claude/测试 "A&B" $env:OS`
+    const command = buildApiKeyTestCurlCommand(
+      'https://api.example.com/v1',
+      "sk-o'neil",
+      model,
+      'anthropic',
+      'powershell'
+    )
+    assert.ok(command)
+    const config = command.match(/@'\n([\s\S]+)\n'@ \| curl\.exe -N --config -/)
+    assert.ok(config)
+    const lines = config[1].split('\n')
+    assert.ok(lines.includes('url = "https://api.example.com/v1/messages"'))
+    assert.ok(lines.includes(`header = "x-api-key: sk-o'neil"`))
+    assert.ok(lines.includes('header = "anthropic-version: 2023-06-01"'))
+    const data = lines.find((line) => line.startsWith('data = '))
+    assert.ok(data)
+    const body = JSON.parse(JSON.parse(data.slice('data = '.length)))
+    assert.equal(body.model, model)
+    assert.equal(body.stream, true)
+  })
+
+  test('copies a single CMD command with quoted JSON and literal shell characters', () => {
+    const command = buildApiKeyTestCurlCommand(
+      'https://api.example.com/v1',
+      'sk-test-key',
+      'gpt-4o-mini',
+      'openai',
+      'cmd'
+    )
+    assert.ok(command)
+    assert.match(
+      command,
+      /^curl\.exe -N "https:\/\/api\.example\.com\/v1\/chat\/completions"/
+    )
+    assert.ok(command.includes('-H "Authorization: Bearer sk-test-key"'))
+    assert.ok(command.includes(String.raw`-d ^"{\^"model\^":\^"gpt-4o-mini\^"`))
+    assert.ok(command.includes(String.raw`\^"stream\^":true`))
+    assert.doesNotMatch(command, /[\r\n]/)
+
+    const withSpecialChars = buildApiKeyTestCurlCommand(
+      'https://api.example.com/v1',
+      'sk-test-key',
+      'model & %PATH%',
+      'openai',
+      'cmd'
+    )
+    assert.ok(withSpecialChars)
+    assert.ok(withSpecialChars.includes('model ^& ^%^PATH^%'))
+  })
+
   test('does not offer streaming curl commands for non-streaming endpoints', () => {
     assert.equal(
       buildApiKeyTestCurlCommand(
@@ -528,6 +553,159 @@ describe('API key availability test', () => {
       ),
       null
     )
+  })
+
+  test('uses the returned fingerprint challenge in relay and terminal requests and scores the full reply', async () => {
+    const challenge = {
+      prompt: 'Generate a sequence of 300 integers.',
+      expected_count: 300,
+    }
+    const reply = '1, 2, 3, '.repeat(100)
+    const analysis = {
+      prediction: 'Example',
+      decision: 'scored',
+      confidence: 0.72,
+    }
+    api.get = (async (url) => {
+      assert.equal(url, '/api/token/tests/fingerprint/challenge')
+      return { data: { success: true, data: challenge } }
+    }) as typeof api.get
+    const scenario = {
+      mode: 'fingerprint' as const,
+      ...(await fetchApiKeyFingerprintChallenge()),
+    }
+    const command = buildApiKeyTestCurlCommand(
+      'https://api.example.com/v1',
+      'sk-test',
+      'gemini',
+      'gemini',
+      'cmd',
+      scenario
+    )
+    assert.ok(command)
+    assert.ok(command.includes(challenge.prompt))
+    assert.doesNotMatch(command, /pelican|Reply with OK/)
+    let requestedBody: Record<string, unknown> = {}
+    globalThis.fetch = async (_input, init) => {
+      requestedBody = JSON.parse(String(init?.body))
+      return Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                { thought: true, text: 'Reasoning' },
+                { text: reply.slice(0, 300) },
+                { text: reply.slice(300) },
+              ],
+            },
+          },
+        ],
+      })
+    }
+    let analysisInput: unknown
+    api.post = (async (url, data) => {
+      assert.equal(url, '/api/token/tests/fingerprint/analyze')
+      analysisInput = data
+      return { data: { success: true, data: analysis } }
+    }) as typeof api.post
+    const result = await testApiKeyModel(
+      'https://api.example.com/v1',
+      'sk-test',
+      'gemini',
+      'gemini',
+      scenario
+    )
+    assert.deepEqual(requestedBody.contents, [
+      { role: 'user', parts: [{ text: challenge.prompt }] },
+    ])
+    assert.equal(requestedBody.systemInstruction, undefined)
+    assert.deepEqual(analysisInput, { text: reply, expected_count: 300 })
+    assert.ok(result.success)
+    assert.deepEqual(result.fingerprint, analysis)
+  })
+
+  test('passes complete pelican output and its finish reason to the HTML validator', async () => {
+    const html = '<html><body><svg><circle/><animate/></svg></body></html>'
+    const scenario = { mode: 'pelican' } as const
+    for (const endpoint of [
+      'openai',
+      'openai-response',
+      'anthropic',
+      'gemini',
+    ] as const) {
+      const command = buildApiKeyTestCurlCommand(
+        'https://api.example.com/v1',
+        'sk-test',
+        'test',
+        endpoint,
+        'posix',
+        scenario
+      )
+      assert.ok(command)
+      assert.ok(command.includes('a pelican riding a bicycle'))
+      assert.ok(
+        command.includes('Return only one self-contained HTML document')
+      )
+      assert.doesNotMatch(command, /"max_(?:output_|completion_)?tokens":16\b/)
+    }
+    globalThis.fetch = async () =>
+      Response.json({
+        content: [{ type: 'text', text: html }],
+        stop_reason: 'end_turn',
+      })
+    let validatorInput: unknown
+    api.post = (async (url, input) => {
+      assert.equal(url, '/api/token/tests/pelican/validate')
+      validatorInput = input
+      return { data: { success: true, data: { html } } }
+    }) as typeof api.post
+    const success = await testApiKeyModel(
+      'https://api.example.com/v1',
+      'sk-test',
+      'claude',
+      'anthropic',
+      scenario
+    )
+    assert.deepEqual(validatorInput, { text: html, finish_reason: 'end_turn' })
+    assert.ok(success.success)
+    assert.equal(success.pelicanHtml, html)
+    api.post = (async () => ({
+      data: { success: false, message: 'Incomplete SVG' },
+    })) as typeof api.post
+    const failure = await testApiKeyModel(
+      'https://api.example.com/v1',
+      'sk-test',
+      'claude',
+      'anthropic',
+      scenario
+    )
+    assert.equal(failure.success, false)
+    if (!failure.success) assert.equal(failure.message, 'Incomplete SVG')
+  })
+
+  test('rejects diagnostic tests on non-text-generation endpoints before sending a relay request', async () => {
+    let calls = 0
+    globalThis.fetch = async () => {
+      calls += 1
+      return Response.json({})
+    }
+    const scenario = { mode: 'pelican' } as const
+    for (const endpoint of [
+      'embeddings',
+      'image-generation',
+      'jina-rerank',
+      'openai-response-compact',
+    ] as const) {
+      const args = [
+        'https://api.example.com/v1',
+        'sk-test',
+        'test',
+        endpoint,
+      ] as const
+      assert.equal(buildApiKeyTestCurlCommand(...args, 'posix', scenario), null)
+      assert.equal((await testApiKeyModel(...args, scenario)).success, false)
+    }
+    assert.equal(calls, 0)
   })
 
   test('returns response metadata and a compact text preview', async () => {

@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { z } from 'zod'
 
 import { api } from '@/lib/api'
+import { sortModelsByRank } from '@/lib/model-sort'
 
 import type { CCSwitchUsageAuthorization } from './lib/cc-switch-import'
 import {
@@ -78,10 +79,21 @@ const API_KEY_MODEL_ENDPOINTS = [
 const API_KEY_TEST_ENDPOINT_SET = new Set<string>(API_KEY_TEST_ENDPOINTS)
 const API_KEY_MODEL_ENDPOINT_SET = new Set<string>(API_KEY_MODEL_ENDPOINTS)
 const MODEL_LIST_TIMEOUT_MS = 15_000
-const MODEL_TEST_TIMEOUT_MS = 60_000
 const RESPONSE_PREVIEW_MAX_LENGTH = 240
 
 export type ApiKeyTestEndpoint = (typeof API_KEY_TEST_ENDPOINTS)[number]
+export type ApiKeyTestShell = 'posix' | 'powershell' | 'cmd'
+export type ApiKeyTestScenario =
+  | { mode: 'availability' }
+  | { mode: 'pelican' }
+  | { mode: 'fingerprint'; prompt: string; expected_count: number }
+export type ApiKeyTestMode = ApiKeyTestScenario['mode']
+
+type ApiKeyFingerprintResult = {
+  prediction: string
+  decision: string
+  confidence?: number
+}
 export type ApiKeyModelEndpoint = (typeof API_KEY_MODEL_ENDPOINTS)[number]
 
 export type ApiKeyModel = {
@@ -96,43 +108,14 @@ export function isApiKeyTestEndpoint(
   return API_KEY_TEST_ENDPOINT_SET.has(endpointType)
 }
 
-const DEFAULT_API_KEY_TEST_MODELS = ['gpt-5.6-sol', 'claude-opus-4-8'] as const
-
-export function selectApiKeyTestModel(
+export function getApiKeyTestModels(
   models: ApiKeyModel[],
-  selectedModelId = '',
-  apiKey?: Pick<ApiKey, 'group' | 'name'> | null
-): ApiKeyModel | undefined {
-  const selectedModel = models.find((model) => model.id === selectedModelId)
-  if (selectedModel?.supportedEndpointTypes.some(isApiKeyTestEndpoint)) {
-    return selectedModel
-  }
-
-  const groupHint = apiKey?.group?.toLowerCase() ?? ''
-  const nameHint = apiKey?.name.toLowerCase() ?? ''
-  const groupIdentifiesOpenAI =
-    groupHint.includes('openai') || groupHint.includes('codex')
-  const prefersClaude =
-    groupHint.includes('claude') ||
-    groupHint.includes('anthropic') ||
-    (!groupIdentifiesOpenAI &&
-      (nameHint.includes('claude') || nameHint.includes('anthropic')))
-  const preferredModelIds = prefersClaude
-    ? [...DEFAULT_API_KEY_TEST_MODELS].reverse()
-    : DEFAULT_API_KEY_TEST_MODELS
-
-  for (const preferredModelId of preferredModelIds) {
-    const preferredModel = models.find(
-      (model) =>
-        model.id === preferredModelId &&
-        model.supportedEndpointTypes.some(isApiKeyTestEndpoint)
-    )
-    if (preferredModel) return preferredModel
-  }
-
-  return models.find((model) =>
+  recommendedModels: readonly string[]
+): ApiKeyModel[] {
+  const testable = models.filter((model) =>
     model.supportedEndpointTypes.some(isApiKeyTestEndpoint)
   )
+  return sortModelsByRank(testable, recommendedModels, (model) => model.id)
 }
 
 export type ApiKeyRequestFailureKind =
@@ -160,6 +143,8 @@ export type ApiKeyModelTestResult =
       endpointPath: string
       endpointType: ApiKeyTestEndpoint
       preview?: string
+      fingerprint?: ApiKeyFingerprintResult
+      pelicanHtml?: string
       requestId?: string
       responseTime: number
     }
@@ -189,6 +174,15 @@ const STREAMABLE_API_KEY_TEST_ENDPOINTS = new Set<ApiKeyTestEndpoint>([
   'anthropic',
   'gemini',
 ])
+
+export function supportsApiKeyTestMode(
+  endpoint: ApiKeyTestEndpoint,
+  mode: ApiKeyTestMode
+): boolean {
+  return (
+    mode === 'availability' || STREAMABLE_API_KEY_TEST_ENDPOINTS.has(endpoint)
+  )
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -231,11 +225,8 @@ function getRequestId(response: Response): string | undefined {
 
 async function requestApiKeyEndpoint(
   url: URL,
-  init: RequestInit,
-  timeoutMs: number
+  init: RequestInit
 ): Promise<ApiKeyHttpSuccess | ApiKeyRequestFailure> {
-  const controller = new AbortController()
-  const timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs)
   const startedAt = performance.now()
 
   try {
@@ -244,7 +235,6 @@ async function requestApiKeyEndpoint(
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
-      signal: controller.signal,
     })
     const payload = await response.json().catch(() => null)
     const responseTime = Math.max(1, Math.round(performance.now() - startedAt))
@@ -283,18 +273,13 @@ async function requestApiKeyEndpoint(
       responseTime,
       status: response.status,
     }
-  } catch (error) {
+  } catch {
     const responseTime = Math.max(1, Math.round(performance.now() - startedAt))
-    const isAbortError =
-      error instanceof DOMException && error.name === 'AbortError'
-
     return {
       success: false,
-      failureKind: isAbortError ? 'timeout' : 'network',
+      failureKind: init.signal?.aborted ? 'timeout' : 'network',
       responseTime,
     }
-  } finally {
-    globalThis.clearTimeout(timeoutId)
   }
 }
 
@@ -338,52 +323,61 @@ function normalizePreview(value: unknown): string | undefined {
   return `${normalized.slice(0, RESPONSE_PREVIEW_MAX_LENGTH).trimEnd()}...`
 }
 
-function getResponsePreview(payload: unknown): string | undefined {
+function readModelText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((item) => {
+      const part = asRecord(item)
+      return typeof part?.text === 'string' && part.thought !== true
+        ? part.text
+        : ''
+    })
+    .join('')
+}
+
+function getModelOutput(payload: unknown, endpoint: ApiKeyTestEndpoint) {
   const record = asRecord(payload)
-  if (!record) return undefined
-
-  const outputText = normalizePreview(record.output_text)
-  if (outputText) return outputText
-
-  if (Array.isArray(record.choices)) {
-    const firstChoice = asRecord(record.choices[0])
-    const message = asRecord(firstChoice?.message)
-    const choiceText =
-      normalizePreview(message?.content) || normalizePreview(firstChoice?.text)
-    if (choiceText) return choiceText
-  }
-
-  if (Array.isArray(record.content)) {
-    for (const item of record.content) {
-      const contentText = normalizePreview(asRecord(item)?.text)
-      if (contentText) return contentText
+  let text = ''
+  let finishReason: unknown
+  switch (endpoint) {
+    case 'openai': {
+      const choice = Array.isArray(record?.choices)
+        ? asRecord(record.choices[0])
+        : null
+      text =
+        readModelText(asRecord(choice?.message)?.content) ||
+        readModelText(choice?.text)
+      finishReason = choice?.finish_reason
+      break
     }
-  }
-
-  if (Array.isArray(record.output)) {
-    for (const outputItem of record.output) {
-      const outputRecord = asRecord(outputItem)
-      if (!Array.isArray(outputRecord?.content)) continue
-
-      for (const contentItem of outputRecord.content) {
-        const contentText = normalizePreview(asRecord(contentItem)?.text)
-        if (contentText) return contentText
+    case 'openai-response':
+    case 'openai-response-compact':
+      text = readModelText(record?.output_text)
+      if (!text && Array.isArray(record?.output)) {
+        text = record.output
+          .map((item) => readModelText(asRecord(item)?.content))
+          .join('')
       }
+      finishReason = record?.status
+      break
+    case 'anthropic':
+      text = readModelText(record?.content)
+      finishReason = record?.stop_reason
+      break
+    case 'gemini': {
+      const candidate = Array.isArray(record?.candidates)
+        ? asRecord(record.candidates[0])
+        : null
+      text = readModelText(asRecord(candidate?.content)?.parts)
+      finishReason = candidate?.finishReason
+      break
     }
   }
-
-  if (Array.isArray(record.candidates)) {
-    const firstCandidate = asRecord(record.candidates[0])
-    const content = asRecord(firstCandidate?.content)
-    if (Array.isArray(content?.parts)) {
-      for (const part of content.parts) {
-        const partText = normalizePreview(asRecord(part)?.text)
-        if (partText) return partText
-      }
-    }
+  return {
+    text,
+    finishReason: typeof finishReason === 'string' ? finishReason : '',
   }
-
-  return undefined
 }
 
 function hasNonEmptyObjectArray(value: unknown): boolean {
@@ -441,26 +435,45 @@ function buildApiKeyTestRequest(
   apiBaseUrl: string,
   model: string,
   endpointType: ApiKeyTestEndpoint,
-  stream = false
+  stream: boolean,
+  scenario: ApiKeyTestScenario
 ): ApiKeyTestRequest {
   const normalizedBaseUrl = apiBaseUrl.trim().replace(/\/+$/, '')
-  const prompt = 'Reply with OK.'
+  if (!supportsApiKeyTestMode(endpointType, scenario.mode)) {
+    throw new Error('Unsupported test mode for endpoint')
+  }
+  let prompt = 'Reply with OK.'
+  let instructions: string | undefined
+  if (scenario.mode === 'pelican') {
+    prompt =
+      'Create an HTML file with an SVG 2D animation of a pelican riding a bicycle'
+    instructions =
+      'Return only one self-contained HTML document with an inline SVG containing visible shapes and CSS or SVG animation. Do not add comments, libraries, external assets, network requests, Markdown fences, or explanations.'
+  } else if (scenario.mode === 'fingerprint') {
+    prompt = scenario.prompt
+  }
+  const availability = scenario.mode === 'availability'
+  const messages = [{ role: 'user', content: prompt }]
 
   switch (endpointType) {
     case 'openai': {
       const body: Record<string, unknown> = {
         model,
-        messages: [{ role: 'user', content: prompt }],
+        messages: instructions
+          ? [{ role: 'system', content: instructions }, ...messages]
+          : messages,
         stream,
       }
-      if (/^(o1|o3|o4)/.test(model)) {
-        body.max_completion_tokens = 16
-      } else if (model.includes('gemini')) {
-        body.max_tokens = 3000
-      } else if (model.includes('thinking') && !model.includes('claude')) {
-        body.max_tokens = 50
-      } else {
-        body.max_tokens = 16
+      if (availability) {
+        if (/^(o1|o3|o4)/.test(model)) {
+          body.max_completion_tokens = 16
+        } else if (model.includes('gemini')) {
+          body.max_tokens = 3000
+        } else if (model.includes('thinking') && !model.includes('claude')) {
+          body.max_tokens = 50
+        } else {
+          body.max_tokens = 16
+        }
       }
       return {
         body,
@@ -472,8 +485,9 @@ function buildApiKeyTestRequest(
       return {
         body: {
           model,
-          input: [{ role: 'user', content: prompt }],
-          max_output_tokens: 16,
+          input: messages,
+          instructions,
+          max_output_tokens: availability ? 16 : undefined,
           stream,
         },
         endpointPath: '/v1/responses',
@@ -488,8 +502,9 @@ function buildApiKeyTestRequest(
     case 'anthropic': {
       const body: Record<string, unknown> = {
         model,
-        max_tokens: 16,
-        messages: [{ role: 'user', content: prompt }],
+        max_tokens: availability ? 16 : 4096,
+        messages,
+        system: instructions,
       }
       if (stream) body.stream = true
       return {
@@ -508,7 +523,12 @@ function buildApiKeyTestRequest(
       return {
         body: {
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 3000 },
+          systemInstruction: instructions
+            ? { parts: [{ text: instructions }] }
+            : undefined,
+          generationConfig: availability
+            ? { maxOutputTokens: 3000 }
+            : undefined,
         },
         endpointPath: `/v1beta/models/${model}:${action}${stream ? '?alt=sse' : ''}`,
         url,
@@ -548,8 +568,16 @@ function buildApiKeyTestRequest(
   }
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`
+function quoteCmdArgument(value: string): string {
+  // Quote for curl.exe's argv first, then protect that command line from CMD.
+  const argument = value
+    .replaceAll(/(\\*)"/g, '$1$1\\"')
+    .replace(/\\+$/, '$&$&')
+  const quoted = `"${argument}"`
+  if (!/["^&|<>()%!]/.test(value)) return quoted
+  return quoted
+    .replaceAll(/["^&|<>()%!]/g, '^$&')
+    .replaceAll(/%(?=[a-zA-Z0-9_])/g, '%^')
 }
 
 function getApiKeyTestAuthHeader(
@@ -574,7 +602,9 @@ export function buildApiKeyTestCurlCommand(
   apiBaseUrl: string,
   apiKey: string,
   model: string,
-  endpointType: ApiKeyTestEndpoint
+  endpointType: ApiKeyTestEndpoint,
+  shell: ApiKeyTestShell = 'posix',
+  scenario: ApiKeyTestScenario = { mode: 'availability' }
 ): string | null {
   if (
     !STREAMABLE_API_KEY_TEST_ENDPOINTS.has(endpointType) ||
@@ -587,7 +617,13 @@ export function buildApiKeyTestCurlCommand(
 
   let request: ApiKeyTestRequest
   try {
-    request = buildApiKeyTestRequest(apiBaseUrl, model, endpointType, true)
+    request = buildApiKeyTestRequest(
+      apiBaseUrl,
+      model,
+      endpointType,
+      true,
+      scenario
+    )
   } catch {
     return null
   }
@@ -606,21 +642,38 @@ export function buildApiKeyTestCurlCommand(
       headers.set(name, value)
     }
 
-    const commandParts = [
-      'curl -N',
-      shellQuote(request.url.toString()),
-      `-H ${shellQuote(`Accept: ${headers.get('Accept') ?? 'text/event-stream'}`)}`,
-      `-H ${shellQuote(`${authHeaderName}: ${headers.get(authHeaderName) ?? authHeaderValue}`)}`,
-      `-H ${shellQuote(`Content-Type: ${headers.get('Content-Type') ?? 'application/json'}`)}`,
+    const url = request.url.toString()
+    const headerLines = [
+      `Accept: ${headers.get('Accept')}`,
+      `${authHeaderName}: ${headers.get(authHeaderName)}`,
+      `Content-Type: ${headers.get('Content-Type')}`,
+      ...Object.entries(request.headers ?? {}).map(
+        ([name, value]) => `${name}: ${value}`
+      ),
     ]
-    for (const [name, value] of Object.entries(request.headers ?? {})) {
-      if (name.toLowerCase() === 'content-type') continue
-      if (name.toLowerCase() === 'accept') continue
-      commandParts.push(`-H ${shellQuote(`${name}: ${value}`)}`)
+    const body = JSON.stringify(request.body)
+    if (shell === 'powershell') {
+      // Feeding curl a config avoids native argument quoting differences
+      // between Windows PowerShell 5.1 and PowerShell 7.
+      const config = [
+        `url = ${JSON.stringify(url)}`,
+        ...headerLines.map((header) => `header = ${JSON.stringify(header)}`),
+        `data = ${JSON.stringify(body)}`,
+      ].join('\n')
+      return `& {\n  $OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n@'\n${config}\n'@ | curl.exe -N --config -\n}`
     }
-    commandParts.push(`-d ${shellQuote(JSON.stringify(request.body))}`)
 
-    return commandParts.join(' \\\n  ')
+    const quote =
+      shell === 'cmd'
+        ? quoteCmdArgument
+        : (value: string) => `'${value.replaceAll("'", "'\\''")}'`
+    const commandParts = [
+      shell === 'cmd' ? 'curl.exe -N' : 'curl -N',
+      quote(url),
+      ...headerLines.map((header) => `-H ${quote(header)}`),
+      `-d ${quote(body)}`,
+    ]
+    return commandParts.join(shell === 'cmd' ? ' ' : ' \\\n  ')
   } catch {
     return null
   }
@@ -764,19 +817,21 @@ export async function fetchApiKeyModels(
     return { success: false, failureKind: 'invalid-response' }
   }
 
+  const controller = new AbortController()
+  const timeoutId = globalThis.setTimeout(
+    () => controller.abort(),
+    MODEL_LIST_TIMEOUT_MS
+  )
   try {
     const modelsUrl = new URL(`${normalizedBaseUrl}/models`)
-    const result = await requestApiKeyEndpoint(
-      modelsUrl,
-      {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
+    const result = await requestApiKeyEndpoint(modelsUrl, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${apiKey}`,
       },
-      MODEL_LIST_TIMEOUT_MS
-    )
+    })
     if (!result.success) return result
 
     const payload = asRecord(result.payload)
@@ -800,18 +855,48 @@ export async function fetchApiKeyModels(
     return { success: true, models: [...modelsById.values()] }
   } catch {
     return { success: false, failureKind: 'invalid-response' }
+  } finally {
+    globalThis.clearTimeout(timeoutId)
   }
+}
+
+const fingerprintChallengeSchema = z.object({
+  prompt: z.string().min(1),
+  expected_count: z.number().int().positive(),
+})
+const diagnosticRequestConfig = {
+  skipBusinessError: true,
+  skipErrorHandler: true,
+}
+
+export async function fetchApiKeyFingerprintChallenge(): Promise<
+  z.infer<typeof fingerprintChallengeSchema>
+> {
+  const { data } = await api.get<ApiResponse>(
+    '/api/token/tests/fingerprint/challenge',
+    diagnosticRequestConfig
+  )
+  if (!data.success) throw new Error(data.message)
+  return fingerprintChallengeSchema.parse(data.data)
 }
 
 export async function testApiKeyModel(
   apiBaseUrl: string,
   apiKey: string,
   model: string,
-  endpointType: ApiKeyTestEndpoint
+  endpointType: ApiKeyTestEndpoint,
+  scenario: ApiKeyTestScenario = { mode: 'availability' },
+  signal?: AbortSignal
 ): Promise<ApiKeyModelTestResult> {
   let request: ApiKeyTestRequest
   try {
-    request = buildApiKeyTestRequest(apiBaseUrl, model, endpointType)
+    request = buildApiKeyTestRequest(
+      apiBaseUrl,
+      model,
+      endpointType,
+      false,
+      scenario
+    )
   } catch {
     return {
       success: false,
@@ -830,15 +915,13 @@ export async function testApiKeyModel(
     headers.set(name, value)
   }
 
-  const result = await requestApiKeyEndpoint(
-    request.url,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(request.body),
-    },
-    MODEL_TEST_TIMEOUT_MS
-  )
+  const result = await requestApiKeyEndpoint(request.url, {
+    method: 'POST',
+    signal,
+    headers,
+    body: JSON.stringify(request.body),
+  })
+  signal?.throwIfAborted()
   if (!result.success) {
     return {
       ...result,
@@ -847,24 +930,71 @@ export async function testApiKeyModel(
     }
   }
 
-  if (!isValidApiKeyTestResponse(endpointType, result.payload)) {
+  const output = getModelOutput(result.payload, endpointType)
+  const metadata = {
+    endpointPath: request.endpointPath,
+    endpointType,
+    requestId: result.requestId,
+    responseTime: result.responseTime,
+  }
+  if (
+    !isValidApiKeyTestResponse(endpointType, result.payload) ||
+    (scenario.mode !== 'availability' && !output.text.trim())
+  ) {
     return {
       success: false,
       failureKind: 'invalid-response',
-      endpointPath: request.endpointPath,
-      endpointType,
-      requestId: result.requestId,
-      responseTime: result.responseTime,
+      ...metadata,
       status: result.status,
     }
   }
 
-  return {
-    success: true,
-    endpointPath: request.endpointPath,
-    endpointType,
-    preview: getResponsePreview(result.payload),
-    requestId: result.requestId,
-    responseTime: result.responseTime,
+  if (scenario.mode === 'availability') {
+    return {
+      success: true,
+      ...metadata,
+      preview: normalizePreview(output.text),
+    }
+  }
+
+  try {
+    if (scenario.mode === 'fingerprint') {
+      const { data } = await api.post<ApiResponse<ApiKeyFingerprintResult>>(
+        '/api/token/tests/fingerprint/analyze',
+        { text: output.text, expected_count: scenario.expected_count },
+        { ...diagnosticRequestConfig, signal }
+      )
+      if (data.success && data.data) {
+        return { success: true, ...metadata, fingerprint: data.data }
+      }
+      return {
+        success: false,
+        ...metadata,
+        failureKind: 'api',
+        message: data.message,
+      }
+    }
+    const { data } = await api.post<ApiResponse<{ html: string }>>(
+      '/api/token/tests/pelican/validate',
+      { text: output.text, finish_reason: output.finishReason },
+      { ...diagnosticRequestConfig, signal }
+    )
+    if (data.success && data.data?.html) {
+      return { success: true, ...metadata, pelicanHtml: data.data.html }
+    }
+    return {
+      success: false,
+      ...metadata,
+      failureKind: 'invalid-response',
+      message: data.message,
+    }
+  } catch (error) {
+    signal?.throwIfAborted()
+    return {
+      success: false,
+      ...metadata,
+      failureKind: 'api',
+      message: error instanceof Error ? error.message : undefined,
+    }
   }
 }

@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { sortModelsByRank } from '@/lib/model-sort'
+
 import { QUOTA_TYPE_VALUES, SORT_OPTIONS, type SortOption } from '../constants'
 import type { PricingDisplayModel, PricingModel } from '../types'
 import { getDynamicPricingTiers, isDynamicPricingModel } from './dynamic-price'
@@ -113,35 +115,21 @@ export function sortModels(
       .map(({ model }) => model)
   }
 
-  const sorted = [...models]
-
   switch (sortBy) {
     case SORT_OPTIONS.AGENT:
     case SORT_OPTIONS.CODING:
     case SORT_OPTIONS.CHAT:
-    case SORT_OPTIONS.BEST_VALUE: {
-      const modelRanks = new Map<string, number>(
-        rankedModelOrder.map((modelName, index) => [modelName, index])
+    case SORT_OPTIONS.BEST_VALUE:
+      return sortModelsByRank(
+        models,
+        rankedModelOrder,
+        (model) => model.model_name || ''
       )
-      sorted.sort((a, b) => {
-        const aRank = modelRanks.get(a.model_name) ?? rankedModelOrder.length
-        const bRank = modelRanks.get(b.model_name) ?? rankedModelOrder.length
-
-        return (
-          aRank - bRank ||
-          (a.model_name || '').localeCompare(b.model_name || '')
-        )
-      })
-      break
-    }
     case SORT_OPTIONS.NAME:
-      sorted.sort((a, b) =>
+      return [...models].sort((a, b) =>
         (a.model_name || '').localeCompare(b.model_name || '')
       )
-      break
   }
-
-  return sorted
 }
 
 /**

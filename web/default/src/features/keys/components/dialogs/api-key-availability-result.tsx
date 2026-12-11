@@ -34,12 +34,16 @@ import {
 } from '@/components/ui/empty'
 import { Separator } from '@/components/ui/separator'
 
-import type { ApiKeyModelTestResult } from '../../api'
+import type { ApiKeyModelTestResult, ApiKeyTestMode } from '../../api'
 
 type ApiKeyAvailabilityResultProps = {
   model: string
+  mode: ApiKeyTestMode
   result: ApiKeyModelTestResult | null
 }
+
+const pelicanPreviewPolicy =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
 
 function formatResponseTime(responseTime: number) {
   if (responseTime >= 1000) return `${(responseTime / 1000).toFixed(2)} s`
@@ -70,6 +74,8 @@ export function ApiKeyAvailabilityResult(props: ApiKeyAvailabilityResultProps) {
     : undefined
 
   if (!props.result.success) {
+    const failureLabel =
+      props.mode === 'availability' ? t('API unavailable') : t('Test failed')
     let message = props.result.message
     if (!message) {
       switch (props.result.failureKind) {
@@ -83,14 +89,14 @@ export function ApiKeyAvailabilityResult(props: ApiKeyAvailabilityResultProps) {
           message = t('The API response was invalid.')
           break
         default:
-          message = t('API unavailable')
+          message = failureLabel
       }
     }
 
     return (
       <Alert variant='destructive'>
         <HugeiconsIcon icon={AlertCircleIcon} aria-hidden='true' />
-        <AlertTitle>{t('API unavailable')}</AlertTitle>
+        <AlertTitle>{failureLabel}</AlertTitle>
         <AlertDescription className='mt-2 flex flex-col gap-3 text-left text-pretty'>
           <p className='break-words'>{message}</p>
           <dl className='grid gap-3 text-xs sm:grid-cols-3'>
@@ -131,10 +137,34 @@ export function ApiKeyAvailabilityResult(props: ApiKeyAvailabilityResultProps) {
     )
   }
 
+  const { fingerprint, pelicanHtml } = props.result
+  const scored =
+    fingerprint?.decision === 'scored' || fingerprint?.decision === 'partial'
+  let title = t('API available')
+  if (fingerprint) {
+    if (scored) {
+      title = t('Fingerprint analysis complete')
+    } else if (fingerprint.decision === 'not_model') {
+      title = t('Not a model reply')
+    } else {
+      title = t('Not scored')
+    }
+  } else if (pelicanHtml) {
+    title = t('Pelican test')
+  }
+  const inconclusive = Boolean(fingerprint && !scored)
+
   return (
-    <Alert className='border-success/30 bg-success/5 text-success'>
-      <HugeiconsIcon icon={Tick02Icon} aria-hidden='true' />
-      <AlertTitle>{t('API available')}</AlertTitle>
+    <Alert
+      className={
+        inconclusive ? undefined : 'border-success/30 bg-success/5 text-success'
+      }
+    >
+      <HugeiconsIcon
+        icon={inconclusive ? AlertCircleIcon : Tick02Icon}
+        aria-hidden='true'
+      />
+      <AlertTitle>{title}</AlertTitle>
       <AlertDescription className='text-foreground mt-2 flex flex-col gap-3 text-left'>
         <dl className='grid gap-3 text-xs sm:grid-cols-3'>
           <div className='min-w-0'>
@@ -157,7 +187,35 @@ export function ApiKeyAvailabilityResult(props: ApiKeyAvailabilityResultProps) {
           </div>
         </dl>
 
-        {props.result.preview ? (
+        {fingerprint && scored ? (
+          <dl className='grid gap-3 text-xs sm:grid-cols-2'>
+            <div>
+              <dt className='text-muted-foreground'>{t('Prediction')}</dt>
+              <dd className='mt-1 break-words'>{fingerprint.prediction}</dd>
+            </div>
+            {fingerprint.confidence !== undefined ? (
+              <div>
+                <dt className='text-muted-foreground'>
+                  {t('Estimated confidence')}
+                </dt>
+                <dd className='mt-1 tabular-nums'>
+                  {(fingerprint.confidence * 100).toFixed(1)}%
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+        {pelicanHtml ? (
+          <iframe
+            title={t('Pelican test')}
+            className='aspect-video w-full rounded-md border bg-white'
+            sandbox=''
+            inert
+            referrerPolicy='no-referrer'
+            srcDoc={`<!doctype html><meta http-equiv="Content-Security-Policy" content="${pelicanPreviewPolicy}">${pelicanHtml}`}
+          />
+        ) : null}
+        {props.result.preview && !fingerprint && !pelicanHtml ? (
           <>
             <Separator />
             <div className='min-w-0 text-xs'>

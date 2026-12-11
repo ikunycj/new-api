@@ -291,6 +291,9 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			tokenRoute.GET("/", controller.GetAllTokens)
 			tokenRoute.GET("/search", middleware.SearchRateLimit(), controller.SearchTokens)
+			tokenRoute.GET("/tests/fingerprint/challenge", middleware.DisableCache(), controller.GetTokenFingerprintChallenge)
+			tokenRoute.POST("/tests/fingerprint/analyze", middleware.SearchRateLimit(), controller.AnalyzeTokenFingerprint)
+			tokenRoute.POST("/tests/pelican/validate", middleware.SearchRateLimit(), controller.ValidateTokenPelican)
 			tokenRoute.GET("/:id", controller.GetToken)
 			tokenRoute.POST("/:id/key", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKey)
 			tokenRoute.POST("/", controller.AddToken)
