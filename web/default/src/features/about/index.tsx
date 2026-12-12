@@ -25,7 +25,7 @@ import { RichContent } from '@/components/rich-content'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isHttpUrl, isLikelyHtml } from '@/lib/content-format'
 
-import { getAboutContent } from './api'
+import { aboutContentQuery } from './api'
 
 function EmptyContactState() {
   const { t } = useTranslation()
@@ -49,10 +49,7 @@ function EmptyContactState() {
 
 export function About() {
   const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
-    queryKey: ['about-content'],
-    queryFn: getAboutContent,
-  })
+  const { data, isLoading } = useQuery(aboutContentQuery)
 
   const rawContent = data?.data?.trim() ?? ''
   const hasContent = rawContent.length > 0
