@@ -63,6 +63,13 @@ func TestMaxTokensBounds(t *testing.T) {
 		require.Contains(t, err.Error(), "maxOutputTokens is invalid")
 	})
 
+	t.Run("gemini interactions max_output_tokens overflow rejected", func(t *testing.T) {
+		c := newJSONContext(t, `{"model":"gemini-3.8-flash","input":"hi","generation_config":{"max_output_tokens":`+hugeN+`}}`)
+		_, err := GetAndValidateGeminiInteractionRequest(c)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "max_output_tokens is invalid")
+	})
+
 	t.Run("responses max_output_tokens overflow rejected", func(t *testing.T) {
 		c := newJSONContext(t, `{"model":"gpt-4o","input":"hi","max_output_tokens":`+hugeN+`}`)
 		_, err := GetAndValidateResponsesRequest(c)

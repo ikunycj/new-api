@@ -32,6 +32,8 @@ func GetAndValidateRequest(c *gin.Context, format types.RelayFormat) (request dt
 		} else {
 			request, err = GetAndValidateGeminiRequest(c)
 		}
+	case types.RelayFormatGeminiInteractions:
+		request, err = GetAndValidateGeminiInteractionRequest(c)
 	case types.RelayFormatClaude:
 		request, err = GetAndValidateClaudeRequest(c)
 	case types.RelayFormatOpenAIResponses:
@@ -362,6 +364,33 @@ func GetAndValidateGeminiRequest(c *gin.Context) (*dto.GeminiChatRequest, error)
 	//	relayInfo.IsStream = true
 	//}
 
+	return request, nil
+}
+
+// GetAndValidateGeminiInteractionRequest validates an Interactions API create
+// body. Only synchronous model interactions are relayed: agents and background
+// runs finish after the response, so they could not be billed here, and the
+// follow-up GET/cancel calls are not routed to the owning channel.
+func GetAndValidateGeminiInteractionRequest(c *gin.Context) (*dto.GeminiInteractionRequest, error) {
+	request := &dto.GeminiInteractionRequest{}
+	if err := common.UnmarshalBodyReusable(c, request); err != nil {
+		return nil, err
+	}
+	if request.Agent != "" {
+		return nil, errors.New("agent interactions are not supported, use model")
+	}
+	if request.Model == "" {
+		return nil, errors.New("model is required")
+	}
+	if len(request.Input) == 0 {
+		return nil, errors.New("input is required")
+	}
+	if request.Background != nil && *request.Background {
+		return nil, errors.New("background interactions are not supported")
+	}
+	if request.GenerationConfig != nil && exceedsMaxTokensLimit(request.GenerationConfig.MaxOutputTokens) {
+		return nil, errors.New("max_output_tokens is invalid")
+	}
 	return request, nil
 }
 
