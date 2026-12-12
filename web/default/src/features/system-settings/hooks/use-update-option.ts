@@ -56,6 +56,13 @@ export function useUpdateOption() {
           queryClient.invalidateQueries({ queryKey: ['notice'] })
         }
 
+        if (
+          variables.key === 'console_setting.announcements' ||
+          variables.key === 'console_setting.announcements_enabled'
+        ) {
+          queryClient.invalidateQueries({ queryKey: ['announcement-pages'] })
+        }
+
         // If updating frontend-display-related config, also refresh status
         if (STATUS_RELATED_KEYS.has(variables.key)) {
           queryClient.invalidateQueries({ queryKey: ['status'] })

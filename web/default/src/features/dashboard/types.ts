@@ -256,9 +256,17 @@ export interface AnnouncementItem {
   expiresAt?: string
   pinned?: boolean
   silent?: boolean
+  importance?: number
   type?: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
   extra?: string
 }
+
+export type AnnouncementIndexEntry = Partial<
+  Pick<
+    AnnouncementItem,
+    'id' | 'content' | 'publishDate' | 'expiresAt' | 'extra' | 'type'
+  >
+>
 
 // ============================================================================
 // FAQ Types

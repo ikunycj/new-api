@@ -203,6 +203,10 @@ func GetApiInfo() []map[string]interface{} {
 	return getJSONList(GetConsoleSetting().ApiInfo)
 }
 
+var legacyAnnouncementImportance = map[string]int{
+	"default": 1, "ongoing": 2, "success": 3, "warning": 4, "error": 5,
+}
+
 func validateAnnouncements(announcementsStr string) error {
 	list, err := parseJSONArray(announcementsStr, "系统公告")
 	if err != nil {
@@ -210,9 +214,6 @@ func validateAnnouncements(announcementsStr string) error {
 	}
 	if len(list) > 100 {
 		return fmt.Errorf("系统公告数量不能超过100个")
-	}
-	validTypes := map[string]bool{
-		"default": true, "ongoing": true, "success": true, "warning": true, "error": true,
 	}
 	for i, ann := range list {
 		content, ok := ann["content"].(string)
@@ -245,9 +246,15 @@ func validateAnnouncements(announcementsStr string) error {
 				}
 			}
 		}
+		if value, exists := ann["importance"]; exists {
+			importance, ok := value.(float64)
+			if !ok || importance < 1 || importance > 5 || importance != float64(int(importance)) {
+				return fmt.Errorf("第%d个公告的重要程度必须是1到5之间的整数", i+1)
+			}
+		}
 		if t, exists := ann["type"]; exists {
 			if typeStr, ok := t.(string); ok {
-				if !validTypes[typeStr] {
+				if _, ok := legacyAnnouncementImportance[typeStr]; !ok {
 					return fmt.Errorf("第%d个公告的类型值不合法", i+1)
 				}
 			}
@@ -256,8 +263,8 @@ func validateAnnouncements(announcementsStr string) error {
 			return fmt.Errorf("第%d个公告的内容长度不能超过500字符", i+1)
 		}
 		if extra, exists := ann["extra"]; exists {
-			if extraStr, ok := extra.(string); ok && len(extraStr) > 200 {
-				return fmt.Errorf("第%d个公告的说明长度不能超过200字符", i+1)
+			if _, ok := extra.(string); !ok {
+				return fmt.Errorf("第%d个公告的正文必须是字符串", i+1)
 			}
 		}
 	}
@@ -316,6 +323,14 @@ func GetAnnouncements() []map[string]interface{} {
 			if err == nil && !expiry.After(now) {
 				continue
 			}
+		}
+		if _, exists := item["importance"]; !exists {
+			legacyType, _ := item["type"].(string)
+			importance := legacyAnnouncementImportance[legacyType]
+			if importance == 0 {
+				importance = 1
+			}
+			item["importance"] = importance
 		}
 		published = append(published, item)
 	}

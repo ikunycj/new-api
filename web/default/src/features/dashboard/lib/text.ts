@@ -16,6 +16,31 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+export function getAnnouncementBodyText(source: string): string {
+  if (!/<[a-z][\w:-]*(?:\s|\/?>)/i.test(source)) return source
+  if (typeof document === 'undefined') return ''
+
+  // Parse in an inert template: previews only need the readable text.
+  const template = document.createElement('template')
+  template.innerHTML = source
+  const fragment = template.content
+  fragment
+    .querySelectorAll('script,style,head,title,template')
+    .forEach((node) => node.remove())
+  fragment.querySelectorAll('br').forEach((node) => node.replaceWith('\n'))
+  fragment
+    .querySelectorAll('p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre,tr,section')
+    .forEach((node) => {
+      node.before('\n')
+      node.after('\n')
+    })
+  fragment.querySelectorAll('td,th').forEach((node) => node.after(' '))
+  fragment
+    .querySelectorAll('img[alt]')
+    .forEach((node) => node.replaceWith(node.getAttribute('alt') ?? ''))
+  return (fragment.textContent ?? '').replaceAll(/\n[\t ]*\n+/g, '\n').trim()
+}
+
 /**
  * Get plain text preview (strip HTML tags and Markdown formatting)
  */
@@ -29,6 +54,6 @@ export function getPreviewText(
     .replaceAll(/[#*_]/g, '') // Remove Markdown formatting symbols
     .trim()
   return plainText.length > maxLength
-    ? `${plainText.substring(0, maxLength)  }...`
+    ? `${plainText.substring(0, maxLength)}...`
     : plainText
 }

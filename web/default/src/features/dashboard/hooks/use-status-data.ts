@@ -19,7 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 import { useAnnouncementClock } from '@/hooks/use-announcement-clock'
 import { useStatus } from '@/hooks/use-status'
 
-import type { AnnouncementItem, ApiInfoItem, FAQItem } from '../types'
+import type {
+  AnnouncementIndexEntry,
+  AnnouncementItem,
+  ApiInfoItem,
+  FAQItem,
+} from '../types'
 
 /**
  * Get specific list from status data
@@ -45,19 +50,23 @@ export function useApiInfo() {
 /**
  * Get announcements list
  */
-export function useAnnouncements() {
+export function useHeaderAnnouncements() {
   const { status, loading, fetched } = useStatus({
     refreshAfterHydration: true,
     refetchInterval: 60_000,
   })
   const announcements = (status?.announcements ?? []) as AnnouncementItem[]
-  const now = useAnnouncementClock(announcements)
-  const items = status?.announcements_enabled
-    ? announcements.filter(
-        (item) => !item.expiresAt || Date.parse(item.expiresAt) > now
-      )
-    : []
-  return { items, loading, fetched }
+  const index = (status?.announcement_index ??
+    announcements) as AnnouncementIndexEntry[]
+  const now = useAnnouncementClock(index)
+  const active = (item: { expiresAt?: string }) =>
+    !item.expiresAt || Date.parse(item.expiresAt) > now
+  return {
+    items: status?.announcements_enabled ? announcements.filter(active) : [],
+    index: status?.announcements_enabled ? index.filter(active) : [],
+    loading,
+    fetched,
+  }
 }
 
 /**

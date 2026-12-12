@@ -20,7 +20,8 @@ import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { AnnouncementDialog } from '@/components/announcement-dialog'
+import { AutomaticAnnouncementPopup } from '@/components/automatic-announcement-popup'
+import { InformationPopover } from '@/components/information-popover'
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
@@ -227,6 +228,7 @@ export function PublicHeader(props: PublicHeaderProps) {
 
   return (
     <>
+      {showNotifications && <AutomaticAnnouncementPopup />}
       <header className='pointer-events-none fixed inset-x-0 top-0 z-50'>
         <div
           className={cn(
@@ -297,7 +299,7 @@ export function PublicHeader(props: PublicHeaderProps) {
                 )
               })}
 
-              {showNotifications && !mobile && <AnnouncementDialog />}
+              {showNotifications && !mobile && <InformationPopover />}
 
               {(showLanguageSwitcher || showThemeSwitch) && (
                 <div className='bg-border/40 mx-2 h-4 w-px' />
@@ -318,7 +320,7 @@ export function PublicHeader(props: PublicHeaderProps) {
             <div className='flex items-center gap-2 sm:hidden'>
               {showThemeSwitch && <ThemeSwitch />}
               {showNotifications && mobile && (
-                <AnnouncementDialog compactInHeader />
+                <InformationPopover compactInHeader />
               )}
               {showAuthButtons && !loading && isAuthenticated && (
                 <Suspense

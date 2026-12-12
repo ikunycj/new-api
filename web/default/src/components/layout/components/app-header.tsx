@@ -1,4 +1,5 @@
-import { AnnouncementDialog } from '@/components/announcement-dialog'
+import { AutomaticAnnouncementPopup } from '@/components/automatic-announcement-popup'
+import { InformationPopover } from '@/components/information-popover'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -115,7 +116,12 @@ export function AppHeader({
               <TopNav links={links} />
             </div>
           )}
-          {showNotifications && <AnnouncementDialog compactInHeader />}
+          {showNotifications && (
+            <>
+              <InformationPopover compactInHeader />
+              <AutomaticAnnouncementPopup />
+            </>
+          )}
           {showSearch && <Search compactInHeader />}
           <LanguageSwitcher />
           <ThemeSwitch />
