@@ -64,7 +64,11 @@ import {
   AdminConsoleStatCard,
   type AdminConsoleStatTone,
 } from './components/admin-console-stat-card'
-import type { AdminConsoleCoverage, AdminConsoleDataState } from './types'
+import type {
+  AdminConsoleCoverage,
+  AdminConsoleDataState,
+  AdminConsoleStats,
+} from './types'
 
 const LazyAdminAnalytics = lazy(() =>
   import('./admin-analytics').then((module) => ({
@@ -98,6 +102,7 @@ interface ConsoleStatItem {
   title: string
   value: ReactNode
   detail?: ReactNode
+  unavailable?: string
   icon: Parameters<typeof AdminConsoleStatCard>[0]['icon']
   tone: AdminConsoleStatTone
 }
@@ -106,49 +111,103 @@ function CoverageStatus(props: { coverage: AdminConsoleCoverage }) {
   const { coverage } = props
   const formatTime = (timestamp: number) =>
     dayjs.unix(timestamp).format('YYYY-MM-DD HH:mm')
-  const labels = { partial: '部分覆盖', pending: '待更新', missing: '历史缺失' }
-  const differentSources =
-    coverage.logs_complete_before !== coverage.wallet_complete_before
+  const labels = {
+    partial: '部分覆盖',
+    pending: '日志待更新',
+    missing: '历史日志缺失',
+  }
+  const backfillTarget =
+    coverage.status === 'pending' ? coverage.backfill_target : undefined
+  const hasWalletRange = coverage.wallet_end > coverage.wallet_start
+  const sharedRange =
+    coverage.start === coverage.wallet_start &&
+    coverage.end === coverage.wallet_end
   return (
     <div
       role='status'
       className='text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums'
     >
+      {backfillTarget && (
+        <span className='text-warning'>
+          历史日志回填中
+          {coverage.backfill_cursor &&
+            `，已处理至 ${formatTime(coverage.backfill_cursor)}`}
+          ，目标 {formatTime(backfillTarget)}
+        </span>
+      )}
       {coverage.end > coverage.start && (
         <span>
           {formatTime(coverage.start)} 起，统计截至 {formatTime(coverage.end)}
         </span>
       )}
-      {differentSources && (
+      {hasWalletRange && !sharedRange && (
         <span>
-          日志 {coverage.logs_complete_before ? formatTime(coverage.logs_complete_before) : '待更新'}
-          {' · '}钱包 {coverage.wallet_complete_before ? formatTime(coverage.wallet_complete_before) : '待更新'}
+          钱包与新增用户 {formatTime(coverage.wallet_start)} 至{' '}
+          {formatTime(coverage.wallet_end)}
         </span>
       )}
-      {coverage.correcting && <span className='text-warning'>修正中</span>}
-      {coverage.status !== 'ready' && (
-        <span className={coverage.status === 'missing' ? 'text-destructive' : 'text-warning'}>
+      {sharedRange &&
+        coverage.logs_complete_before !== coverage.wallet_complete_before && (
+          <span>
+            日志{' '}
+            {coverage.logs_complete_before
+              ? formatTime(coverage.logs_complete_before)
+              : '待更新'}
+            {' · '}钱包{' '}
+            {coverage.wallet_complete_before
+              ? formatTime(coverage.wallet_complete_before)
+              : '待更新'}
+          </span>
+        )}
+      {coverage.accounts_at > 0 && (
+        <span>账户快照 {formatTime(coverage.accounts_at)}</span>
+      )}
+      {coverage.correcting && !backfillTarget && (
+        <span className='text-warning'>修正中</span>
+      )}
+      {coverage.status !== 'ready' && !backfillTarget && (
+        <span
+          className={
+            coverage.status === 'missing' ? 'text-destructive' : 'text-warning'
+          }
+        >
           {labels[coverage.status]}
-          {coverage.reason && coverage.reason !== '统计待更新' && ` · ${coverage.reason}`}
         </span>
+      )}
+      {coverage.reason && coverage.reason !== '统计待更新' && (
+        <span className='text-warning'>{coverage.reason}</span>
       )}
     </div>
   )
 }
 
-function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
+function ConsoleCardGrid(props: {
+  data: AdminConsoleDataState
+  snapshot?: AdminConsoleStats
+}) {
   const stats = props.data.stats
+  const coverage = props.snapshot?.coverage
+  const accounts =
+    coverage && coverage.accounts_at > 0 ? props.snapshot : undefined
+  const wallet =
+    coverage && coverage.wallet_end > coverage.wallet_start
+      ? props.snapshot
+      : undefined
+  const pending = props.snapshot ? '待更新' : props.data.statsUnavailable
+  const logStatus = props.data.statsUnavailable
   const profit = stats?.estimated_net_profit_cny
   const items: ConsoleStatItem[] = [
     {
       title: 'API 密钥',
-      value: formatCompactNumber(stats?.api_keys.total ?? 0),
+      unavailable: accounts ? undefined : pending,
+      value: accounts && formatCompactNumber(accounts.api_keys.total),
       detail: (
         <>
           <span className='text-success'>
-            已用 {formatCompactNumber(stats?.api_keys.active ?? 0)}
+            已用 {stats ? formatCompactNumber(stats.api_keys.active) : '--'}
           </span>
-          {' / '}启用 {formatCompactNumber(stats?.api_keys.enabled ?? 0)}
+          {' / '}启用{' '}
+          {accounts && formatCompactNumber(accounts.api_keys.enabled)}
         </>
       ),
       icon: Key01Icon,
@@ -156,6 +215,7 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
     },
     {
       title: '渠道',
+      unavailable: logStatus,
       value: formatCompactNumber(stats?.channels.total ?? 0),
       detail: (
         <>
@@ -177,6 +237,7 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
     },
     {
       title: '平均响应',
+      unavailable: logStatus,
       value: formatDuration(stats?.performance.average_response_seconds ?? 0),
       detail: `P50 ${formatDuration(stats?.performance.today_response_p50_seconds ?? 0)} / P90 ${formatDuration(stats?.performance.today_response_p90_seconds ?? 0)} / P99 ${formatDuration(stats?.performance.today_response_p99_seconds ?? 0)}`,
       icon: Clock01Icon,
@@ -184,13 +245,20 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
     },
     {
       title: '新增用户',
-      value: `+${formatCompactNumber(stats?.users.today ?? 0)}`,
-      detail: `活跃${formatCompactNumber(stats?.users.active_today ?? 0)}/总共${formatCompactNumber(stats?.users.total ?? 0)}`,
+      unavailable: accounts ? undefined : pending,
+      value: wallet ? `+${formatCompactNumber(wallet.users.today)}` : '--',
+      detail: (
+        <>
+          活跃 {stats ? formatCompactNumber(stats.users.active_today) : '--'}
+          {' / '}总共 {accounts && formatCompactNumber(accounts.users.total)}
+        </>
+      ),
       icon: UserAdd01Icon,
       tone: 'chart-4',
     },
     {
       title: '请求',
+      unavailable: logStatus,
       value: stats ? formatCompactNumber(stats.requests.today) : '--',
       detail: stats ? (
         <>
@@ -202,19 +270,25 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
             失败 {formatCompactNumber(stats.requests.failed)}
           </span>
         </>
-      ) : '成功 -- / 失败 --',
+      ) : (
+        '成功 -- / 失败 --'
+      ),
       icon: ChartUpIcon,
       tone: 'chart-3',
     },
     {
       title: '钱包收入',
-      value: stats ? formatLocalCurrencyAmount(stats.revenue.today) : '--',
-      detail: `订单数 ${stats ? stats.revenue.order_count.toLocaleString('zh-CN') : '--'}`,
+      unavailable: wallet ? undefined : pending,
+      value: wallet && formatLocalCurrencyAmount(wallet.revenue.today),
+      detail:
+        wallet &&
+        `订单数 ${wallet.revenue.order_count.toLocaleString('zh-CN')}`,
       icon: MoneyReceive01Icon,
       tone: 'chart-3',
     },
     {
       title: '用户扣费',
+      unavailable: logStatus,
       value: stats ? formatQuota(stats.quota.today) : '--',
       detail: (
         <Tooltip>
@@ -222,10 +296,15 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
             预估净利润{' '}
             {profit == null
               ? '暂无法估算'
-              : profit.toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' })}
+              : profit.toLocaleString('zh-CN', {
+                  style: 'currency',
+                  currency: 'CNY',
+                })}
           </TooltipTrigger>
           <TooltipContent className='max-w-xs'>
-            {stats?.profit_unavailable_reason && <p>{stats.profit_unavailable_reason}</p>}
+            {stats?.profit_unavailable_reason && (
+              <p>{stats.profit_unavailable_reason}</p>
+            )}
             用户扣费含测试和探测。利润按实际用户扣费减退款后折合人民币，再减上游成本（含测试和探测）。
           </TooltipContent>
         </Tooltip>
@@ -235,6 +314,7 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
     },
     {
       title: 'Token 数',
+      unavailable: logStatus,
       value: formatTokenAmount(stats?.tokens.today ?? 0),
       detail: (
         <strong className='text-foreground/85 font-semibold'>
@@ -252,8 +332,8 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
         <AdminConsoleStatCard
           key={item.title}
           title={item.title}
-          value={stats ? item.value : '--'}
-          detail={props.data.statsUnavailable ?? item.detail}
+          value={item.unavailable ? '--' : item.value}
+          detail={item.unavailable ?? item.detail}
           icon={item.icon}
           tone={item.tone}
           loading={props.data.statsLoading}
@@ -274,8 +354,12 @@ export function AdminConsole() {
   const adminConsoleTimeRange = useMemo(() => {
     const today = getDashboardPresetRange('today')
     return {
-      start_timestamp: dateToUnixTimestamp(modelFilters.start_timestamp ?? today.start),
-      end_timestamp: dateToUnixTimestamp(modelFilters.end_timestamp ?? today.end),
+      start_timestamp: dateToUnixTimestamp(
+        modelFilters.start_timestamp ?? today.start
+      ),
+      end_timestamp: dateToUnixTimestamp(
+        modelFilters.end_timestamp ?? today.end
+      ),
     }
   }, [modelFilters.end_timestamp, modelFilters.start_timestamp])
   const statsQuery = useQuery({
@@ -289,9 +373,10 @@ export function AdminConsole() {
     staleTime: 60_000,
     gcTime: 5 * 60_000,
     refetchOnMount: true,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    refetchInterval: false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: (query) =>
+      query.state.data?.coverage.status === 'pending' ? 60_000 : 15 * 60_000,
     refetchIntervalInBackground: false,
   })
   const systemLoadQuery = useQuery({
@@ -400,7 +485,7 @@ export function AdminConsole() {
           {activeView === 'overview' ? (
             <div className='flex flex-col gap-4'>
               {coverage && <CoverageStatus coverage={coverage} />}
-              <ConsoleCardGrid data={consoleData} />
+              <ConsoleCardGrid data={consoleData} snapshot={statsQuery.data} />
               <Suspense fallback={<Skeleton className='h-96 w-full' />}>
                 <LazyAdminAnalytics
                   section='overview'
