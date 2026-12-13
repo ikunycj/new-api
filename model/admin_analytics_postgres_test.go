@@ -1,12 +1,14 @@
 package model
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +50,74 @@ func setupPostgresAnalyticsTestDB(t *testing.T, tables ...any) {
 	common.SetDatabaseTypes(common.DatabaseTypePostgreSQL, common.DatabaseTypePostgreSQL)
 	initCol()
 	require.NoError(t, tx.AutoMigrate(tables...))
+}
+
+func TestEstimateAdminConsoleNetProfitCNY(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Log{})
+	previousRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7
+	t.Cleanup(func() { operation_setting.USDExchangeRate = previousRate })
+
+	require.NoError(t, DB.Create(&[]Channel{
+		{Id: 1, Name: "USD credit", Key: "c1", PriceMultiplier: 2},
+		{Id: 2, Name: "CNY credit", Key: "c2", PriceMultiplier: 0.5, PriceMultiplierMode: ChannelPriceMultiplierModeCNY},
+	}).Error)
+	const snapshot = `{"quota_currency":"USD","group_ratio":0.5,"usd_exchange_rate":6}`
+	require.NoError(t, LOG_DB.Create(&[]Log{
+		{ChannelId: 1, Type: LogTypeConsume, TokenId: 7, TokenName: ChannelTestTokenName, CreatedAt: 100, Quota: 500000, Other: snapshot},
+		{ChannelId: 2, Type: LogTypeConsume, TokenName: ChannelProbeTokenName, CreatedAt: 101, Quota: 500000, Other: snapshot},
+		{ChannelId: 1, Type: LogTypeRefund, CreatedAt: 102, Quota: 250000},
+		{ChannelId: 1, Type: LogTypeConsume, CreatedAt: 103, Quota: 500000, Other: "{}"},
+		{ChannelId: 10, Type: LogTypeConsume, CreatedAt: 104, Quota: 100, Other: snapshot},
+	}).Error)
+	profit, err := estimateAdminConsoleNetProfitCNY(context.Background(), 100, 103)
+	require.NoError(t, err)
+	require.NotNil(t, profit)
+	// ¥7 charged - ¥3.50 refunded - ¥4 customer usage - ¥6 probe usage.
+	assert.InDelta(t, -6.5, *profit, 1e-9)
+	profit, err = estimateAdminConsoleNetProfitCNY(context.Background(), 103, 104)
+	require.NoError(t, err)
+	assert.Nil(t, profit)
+	profit, err = estimateAdminConsoleNetProfitCNY(context.Background(), 104, 105)
+	require.NoError(t, err)
+	assert.Nil(t, profit)
+	profit, err = estimateAdminConsoleNetProfitCNY(context.Background(), 105, 106)
+	require.NoError(t, err)
+	require.NotNil(t, profit)
+	assert.Zero(t, *profit)
+}
+
+func TestEstimateAdminConsoleNetProfitCNYAcrossHistoricalRanges(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Log{})
+	previousRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7
+	t.Cleanup(func() { operation_setting.USDExchangeRate = previousRate })
+	require.NoError(t, DB.Create(&Channel{Id: 1, Name: "CNY credit", Key: "c1", PriceMultiplier: 0.5, PriceMultiplierMode: ChannelPriceMultiplierModeCNY}).Error)
+	day := time.Date(2026, 1, 20, 0, 0, 0, 0, time.Local).Unix()
+	debit := Log{ChannelId: 1, Type: LogTypeConsume, CreatedAt: day + 10, Quota: 500000, Other: `{"quota_currency":"USD","group_ratio":1}`}
+	require.NoError(t, LOG_DB.Create(&debit).Error)
+	check := func(start, end int64, want float64) {
+		t.Helper()
+		profit, err := estimateAdminConsoleNetProfitCNY(context.Background(), start, end)
+		require.NoError(t, err)
+		require.NotNil(t, profit)
+		assert.InDelta(t, want, *profit, 1e-9)
+	}
+	end := nextLocalDay(day)
+	check(day, end, 3.5)
+	// A complete history hit must work without even selecting from logs.
+	require.NoError(t, LOG_DB.Exec("ALTER TABLE logs RENAME TO hidden_profit_logs").Error)
+	check(day, end, 3.5)
+	require.NoError(t, LOG_DB.Exec("ALTER TABLE hidden_profit_logs RENAME TO logs").Error)
+	require.NoError(t, DB.Model(&Channel{}).Where("id = ?", 1).Update("price_multiplier", 0.25).Error)
+	check(day-100, end+100, 5.25)
+	operation_setting.USDExchangeRate = 8
+	check(day, end, 6)
+	require.NoError(t, LOG_DB.Create(&Log{ChannelId: 1, Type: LogTypeRefund, CreatedAt: day + 20, Quota: 250000}).Error)
+	check(day, end, 6)
+	check(day+1, end, 2)
+	require.NoError(t, LOG_DB.Delete(&debit).Error)
+	check(day+1, end, -4)
 }
 
 func TestGetAdminConsoleStatsAggregatesPostgresData(t *testing.T) {
@@ -105,12 +175,13 @@ func TestGetAdminConsoleStatsAggregatesPostgresData(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, AdminConsoleKeyStats{Total: 3, Active: 2, Enabled: 2}, stats.APIKeys)
 	assert.Equal(t, AdminConsoleChannelStats{Total: 4, Enabled: 2, AutoDisabled: 1, Disabled: 1}, stats.Channels)
-	assert.Equal(t, AdminConsolePeriodStats{Today: 4, Month: 6, Total: 8}, stats.Requests)
+	assert.Equal(t, AdminConsoleRequestStats{AdminConsolePeriodStats: AdminConsolePeriodStats{Today: 5, Month: 7, Total: 9}, Success: 4, Failed: 1}, stats.Requests)
 	assert.Equal(t, AdminConsoleUserStats{Today: 2, Total: 6, ActiveToday: 2, ActiveWeek: 4, ActiveMonth: 5}, stats.Users)
 	assert.Equal(t, AdminConsolePeriodStats{Today: 665, Month: 930, Total: 995}, stats.Tokens.AdminConsolePeriodStats)
 	assert.InDelta(t, 40, stats.Tokens.CacheHitRate, 0.001)
 	assert.Equal(t, AdminConsolePeriodStats{Today: 8010, Month: 11410, Total: 12510}, stats.Quota)
 	assert.InDelta(t, 153.25, stats.Revenue.Today, 0.001)
+	assert.Equal(t, int64(2), stats.Revenue.OrderCount)
 	assert.InDelta(t, 183, stats.Revenue.Month, 0.001)
 	assert.InDelta(t, 193, stats.Revenue.Total, 0.001)
 	assert.InDelta(t, 15, stats.Performance.TodayResponseP50Seconds, 0.001)
@@ -177,6 +248,8 @@ func TestGetAdminConsoleStatsAtRangeFiltersRangeMetrics(t *testing.T) {
 		{UserId: 1, TokenId: 1, Type: LogTypeConsume, CreatedAt: rangeEnd - 1, PromptTokens: 20, CompletionTokens: 30, InputTokensTotal: 100, CacheReadTokens: 60, CacheStatsAvailable: true, Quota: 200, UseTime: 20},
 		{UserId: 2, TokenId: 2, Type: LogTypeConsume, CreatedAt: rangeStart - 1, PromptTokens: 100, CompletionTokens: 100, Quota: 1000, UseTime: 30},
 		{UserId: 3, TokenId: 3, Type: LogTypeConsume, CreatedAt: rangeEnd + 2, PromptTokens: 200, CompletionTokens: 200, Quota: 2000, UseTime: 1},
+		{Type: LogTypeError, CreatedAt: rangeEnd},
+		{Type: LogTypeError, CreatedAt: rangeEnd + 1},
 	}).Error)
 	require.NoError(t, DB.Create(&[]TopUp{
 		{UserId: 1, Money: 5, TradeNo: "inside", PaymentMethod: "stripe", CreateTime: rangeStart + 10, CompleteTime: rangeStart + 10, Status: common.TopUpStatusSuccess},
@@ -186,14 +259,19 @@ func TestGetAdminConsoleStatsAtRangeFiltersRangeMetrics(t *testing.T) {
 
 	selectedRange, err := normalizeAdminConsoleTimeRange(now, rangeStart, rangeEnd)
 	require.NoError(t, err)
-	stats, err := getAdminConsoleStatsAtRange(now, selectedRange)
+	stats, err := getAdminConsoleStatsAtRange(context.Background(), now, selectedRange)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), stats.Users.Today)
-	assert.Equal(t, int64(2), stats.Requests.Today)
+	assert.Equal(t, int64(3), stats.Requests.Today)
+	assert.Equal(t, int64(2), stats.Requests.Success)
+	assert.Equal(t, int64(1), stats.Requests.Failed)
+	assert.Equal(t, int64(6), stats.Requests.Total)
+	assert.InDelta(t, 21, stats.Revenue.Total, 0.001)
 	assert.Equal(t, int64(80), stats.Tokens.Today)
 	assert.InDelta(t, 50, stats.Tokens.CacheHitRate, 0.001)
 	assert.Equal(t, int64(300), stats.Quota.Today)
 	assert.InDelta(t, 5, stats.Revenue.Today, 0.001)
+	assert.Equal(t, int64(1), stats.Revenue.OrderCount)
 	assert.InDelta(t, 15, stats.Performance.AverageResponseSeconds, 0.001)
 	assert.InDelta(t, 15, stats.Performance.TodayResponseP50Seconds, 0.001)
 	assert.InDelta(t, 19, stats.Performance.TodayResponseP90Seconds, 0.001)
@@ -207,6 +285,16 @@ func TestGetAdminConsoleStatsAtRangeFiltersRangeMetrics(t *testing.T) {
 	assert.Equal(t, int64(0), stats.Performance.ConcurrencyP50)
 	assert.Equal(t, int64(1), stats.Performance.ConcurrencyP90)
 	assert.Equal(t, int64(1), stats.Performance.ConcurrencyP99)
+
+	// The persisted overview only represents whole, published quarter hours.
+	require.NoError(t, migrateConsoleWallet(DB))
+	require.NoError(t, migrateConsoleLogs(LOG_DB))
+	_, err = RunConsoleRollup(t.Context(), startOfDay+900)
+	require.NoError(t, err)
+	overview, err := GetAdminConsoleOverviewForRange(rangeStart, rangeEnd)
+	require.NoError(t, err)
+	require.NotNil(t, overview.Coverage)
+	assert.Equal(t, "所选区间不含完整统计分片", overview.Coverage.Reason)
 }
 
 func TestGetAdminConsoleRealtimeStatsUsesSixtySecondWindow(t *testing.T) {
@@ -519,10 +607,10 @@ func TestGetAllQuotaDatesPreservesGroupAndChannelTrendDimensions(t *testing.T) {
 		byDimension[key] = row
 	}
 	require.Contains(t, byDimension, "vip/1/1000")
-	assert.Equal(t, "east", byDimension["vip/1/1000"].ChannelName)
+	assert.Equal(t, "east #1", byDimension["vip/1/1000"].ChannelName)
 	assert.Equal(t, 60, byDimension["vip/1/1000"].TokenUsed)
 	assert.Equal(t, 150, byDimension["vip/1/1000"].Quota)
-	assert.Equal(t, "west", byDimension["vip/2/1000"].ChannelName)
+	assert.Equal(t, "west #2", byDimension["vip/2/1000"].ChannelName)
 	assert.Equal(t, "default", byDimension["default/1/2000"].UseGroup)
 
 	userRows, err := GetQuotaDataGroupByUser(900, 2100)

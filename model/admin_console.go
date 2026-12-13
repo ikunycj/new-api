@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -33,6 +34,12 @@ type AdminConsoleTokenStats struct {
 	CacheHitRate float64 `json:"cache_hit_rate"`
 }
 
+type AdminConsoleRequestStats struct {
+	AdminConsolePeriodStats
+	Success int64 `json:"success"`
+	Failed  int64 `json:"failed"`
+}
+
 type AdminConsoleUserStats struct {
 	Today       int64 `json:"today"`
 	Total       int64 `json:"total"`
@@ -42,9 +49,10 @@ type AdminConsoleUserStats struct {
 }
 
 type AdminConsoleRevenueStats struct {
-	Today float64 `json:"today"`
-	Month float64 `json:"month"`
-	Total float64 `json:"total"`
+	OrderCount int64   `json:"order_count"`
+	Today      float64 `json:"today"`
+	Month      float64 `json:"month"`
+	Total      float64 `json:"total"`
 }
 
 type AdminConsolePerformanceStats struct {
@@ -80,15 +88,18 @@ type AdminConsoleSystemLoad struct {
 }
 
 type AdminConsoleStats struct {
-	APIKeys     AdminConsoleKeyStats         `json:"api_keys"`
-	Channels    AdminConsoleChannelStats     `json:"channels"`
-	Requests    AdminConsolePeriodStats      `json:"requests"`
-	Users       AdminConsoleUserStats        `json:"users"`
-	Tokens      AdminConsoleTokenStats       `json:"tokens"`
-	Quota       AdminConsolePeriodStats      `json:"quota"`
-	Revenue     AdminConsoleRevenueStats     `json:"revenue"`
-	Performance AdminConsolePerformanceStats `json:"performance"`
-	SystemLoad  AdminConsoleSystemLoad       `json:"system_load"`
+	Coverage                *AdminConsoleCoverage        `json:"coverage,omitempty"`
+	ProfitUnavailableReason string                       `json:"profit_unavailable_reason,omitempty"`
+	EstimatedNetProfitCNY   *float64                     `json:"estimated_net_profit_cny"`
+	APIKeys                 AdminConsoleKeyStats         `json:"api_keys"`
+	Channels                AdminConsoleChannelStats     `json:"channels"`
+	Requests                AdminConsoleRequestStats     `json:"requests"`
+	Users                   AdminConsoleUserStats        `json:"users"`
+	Tokens                  AdminConsoleTokenStats       `json:"tokens"`
+	Quota                   AdminConsolePeriodStats      `json:"quota"`
+	Revenue                 AdminConsoleRevenueStats     `json:"revenue"`
+	Performance             AdminConsolePerformanceStats `json:"performance"`
+	SystemLoad              AdminConsoleSystemLoad       `json:"system_load"`
 }
 
 type adminConsoleMainRow struct {
@@ -101,6 +112,7 @@ type adminConsoleMainRow struct {
 	UsersToday           int64   `gorm:"column:users_today"`
 	UsersTotal           int64   `gorm:"column:users_total"`
 	RevenueToday         float64 `gorm:"column:revenue_today"`
+	OrderCount           int64   `gorm:"column:order_count"`
 	RevenueMonth         float64 `gorm:"column:revenue_month"`
 	RevenueTotal         float64 `gorm:"column:revenue_total"`
 }
@@ -191,10 +203,10 @@ func normalizeAdminConsoleTimeRange(now time.Time, startTimestamp, endTimestamp 
 }
 
 func getAdminConsoleStatsAt(now time.Time) (AdminConsoleStats, error) {
-	return getAdminConsoleStatsAtRange(now, adminConsoleTimeRange{})
+	return getAdminConsoleStatsAtRange(context.Background(), now, adminConsoleTimeRange{})
 }
 
-func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRange) (AdminConsoleStats, error) {
+func getAdminConsoleStatsAtRange(ctx context.Context, now time.Time, selectedRange adminConsoleTimeRange) (AdminConsoleStats, error) {
 	var stats AdminConsoleStats
 	todayStart, tomorrowStart, weekStart, rollingMonthStart, monthStart := adminConsoleTimeBounds(now)
 	metricStart, metricEnd := todayStart, tomorrowStart
@@ -226,6 +238,7 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 			(SELECT COUNT(*) FROM channels WHERE status = ?) AS channels_disabled,
 			(SELECT COUNT(*) FROM users WHERE created_at >= ? AND created_at < ?) AS users_today,
 			(SELECT COUNT(*) FROM users) AS users_total,
+			COUNT(*) FILTER (WHERE completed_at >= ? AND completed_at < ?) AS order_count,
 			COALESCE(SUM(CASE WHEN completed_at >= ? AND completed_at < ? THEN paid_amount ELSE 0 END), 0) AS revenue_today,
 			COALESCE(SUM(CASE WHEN completed_at >= ? AND completed_at < ? THEN paid_amount ELSE 0 END), 0) AS revenue_month,
 			COALESCE(SUM(paid_amount), 0) AS revenue_total
@@ -238,8 +251,7 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 				AND (paid_cents > 0 OR money > 0)
 				AND COALESCE(payment_method, '') <> ?
 		) successful_topups`
-	if err := DB.Raw(
-		mainQuery,
+	mainArgs := []any{
 		common.TokenStatusEnabled,
 		common.ChannelStatusEnabled,
 		common.ChannelStatusAutoDisabled,
@@ -248,11 +260,14 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 		metricEnd,
 		metricStart,
 		metricEnd,
+		metricStart,
+		metricEnd,
 		monthMetricStart,
 		monthMetricEnd,
 		common.TopUpStatusSuccess,
 		PaymentMethodBalance,
-	).Scan(&mainRow).Error; err != nil {
+	}
+	if err := DB.WithContext(ctx).Raw(mainQuery, mainArgs...).Scan(&mainRow).Error; err != nil {
 		return stats, err
 	}
 
@@ -280,8 +295,7 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 			COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY use_time) FILTER (WHERE use_time > 0 AND created_at >= ? AND created_at < ?), 0) AS response_p99_seconds_today
 		FROM logs
 		WHERE type = ?`
-	if err := LOG_DB.Raw(
-		logQuery,
+	logArgs := []any{
 		metricStart, metricEnd,
 		monthMetricStart, monthMetricEnd,
 		metricStart, metricEnd,
@@ -299,7 +313,9 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 		metricStart, metricEnd,
 		metricStart, metricEnd,
 		LogTypeConsume,
-	).Scan(&logRow).Error; err != nil {
+	}
+	logDB := LOG_DB.WithContext(ctx)
+	if err := logDB.Raw(logQuery, logArgs...).Scan(&logRow).Error; err != nil {
 		return stats, err
 	}
 
@@ -335,7 +351,7 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 			COALESCE(PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY tpm), 0) AS tpm_p90,
 			COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY tpm), 0) AS tpm_p99
 		FROM minute_buckets`
-	if err := LOG_DB.Raw(
+	if err := logDB.Raw(
 		throughputQuery,
 		analysisStart,
 		analysisEnd,
@@ -407,7 +423,7 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 			COALESCE(MIN(concurrency) FILTER (WHERE cumulative_duration >= total_duration * 0.95), 0) AS p95,
 			COALESCE(MIN(concurrency) FILTER (WHERE cumulative_duration >= total_duration * 0.99), 0) AS p99
 		FROM ranked`
-	if err := LOG_DB.Raw(
+	if err := logDB.Raw(
 		concurrencyQuery,
 		concurrencyStart,
 		concurrencyEnd,
@@ -422,7 +438,23 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 
 	stats.APIKeys = AdminConsoleKeyStats{Total: mainRow.APIKeysTotal, Active: logRow.ActiveKeysToday, Enabled: mainRow.APIKeysEnabled}
 	stats.Channels = AdminConsoleChannelStats{Total: mainRow.ChannelsTotal, Enabled: mainRow.ChannelsEnabled, AutoDisabled: mainRow.ChannelsAutoDisabled, Disabled: mainRow.ChannelsDisabled}
-	stats.Requests = AdminConsolePeriodStats{Today: logRow.RequestsToday, Month: logRow.RequestsMonth, Total: logRow.RequestsTotal}
+	var failures AdminConsolePeriodStats
+	failureQuery := logDB.Model(&Log{}).Where("type = ?", LogTypeError)
+	if err := failureQuery.Select(`
+		COUNT(*) FILTER (WHERE created_at >= ? AND created_at < ?) AS today,
+		COUNT(*) FILTER (WHERE created_at >= ? AND created_at < ?) AS month,
+		COUNT(*) AS total`, metricStart, metricEnd, monthMetricStart, monthMetricEnd).Scan(&failures).Error; err != nil {
+		return stats, err
+	}
+	stats.Requests = AdminConsoleRequestStats{
+		AdminConsolePeriodStats: AdminConsolePeriodStats{
+			Today: logRow.RequestsToday + failures.Today,
+			Month: logRow.RequestsMonth + failures.Month,
+			Total: logRow.RequestsTotal + failures.Total,
+		},
+		Success: logRow.RequestsToday,
+		Failed:  failures.Today,
+	}
 	stats.Users = AdminConsoleUserStats{
 		Today: mainRow.UsersToday, Total: mainRow.UsersTotal,
 		ActiveToday: logRow.ActiveUsersToday, ActiveWeek: logRow.ActiveUsersWeek, ActiveMonth: logRow.ActiveUsersMonth,
@@ -432,7 +464,7 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 		stats.Tokens.CacheHitRate = float64(logRow.CacheReadTokensToday) / float64(logRow.CacheInputTokensToday) * 100
 	}
 	stats.Quota = AdminConsolePeriodStats{Today: logRow.QuotaToday, Month: logRow.QuotaMonth, Total: logRow.QuotaTotal}
-	stats.Revenue = AdminConsoleRevenueStats{Today: mainRow.RevenueToday, Month: mainRow.RevenueMonth, Total: mainRow.RevenueTotal}
+	stats.Revenue = AdminConsoleRevenueStats{Today: mainRow.RevenueToday, Month: mainRow.RevenueMonth, Total: mainRow.RevenueTotal, OrderCount: mainRow.OrderCount}
 	stats.Performance = AdminConsolePerformanceStats{
 		AverageResponseSeconds:  logRow.ResponseAverageSeconds,
 		TodayResponseP50Seconds: logRow.ResponseP50SecondsToday,
@@ -452,27 +484,46 @@ func getAdminConsoleStatsAtRange(now time.Time, selectedRange adminConsoleTimeRa
 		MonthConcurrencyP95:     concurrencyRow.P95,
 	}
 	stats.SystemLoad = getAdminConsoleSystemLoad(false)
+	profit, err := estimateAdminConsoleNetProfitCNY(ctx, metricStart, metricEnd)
+	if err != nil {
+		return stats, err
+	}
+	stats.EstimatedNetProfitCNY = profit
 	return stats, nil
 }
 
 func GetAdminConsoleStats() (AdminConsoleStats, error) {
-	now := time.Now()
-	todayStart, tomorrowStart, _, _, _ := adminConsoleTimeBounds(now)
-	return getAdminConsoleStatsAtRange(now, adminConsoleTimeRange{
-		startTimestamp: todayStart,
-		endTimestamp:   tomorrowStart,
-	})
+	return ReadAdminConsoleStats(context.Background(), 0, 0, false)
 }
 
 // GetAdminConsoleStatsForRange returns console metrics for the inclusive Unix
 // timestamp range. The range is normalized to an exclusive end internally.
 func GetAdminConsoleStatsForRange(startTimestamp, endTimestamp int64) (AdminConsoleStats, error) {
+	if startTimestamp == 0 && endTimestamp == 0 {
+		return AdminConsoleStats{}, errors.New("invalid admin console time range")
+	}
+	return ReadAdminConsoleStats(context.Background(), startTimestamp, endTimestamp, false)
+}
+
+// GetAdminConsoleOverviewForRange restricts usage and revenue aggregates to the
+// selected interval. Its period totals describe that interval only.
+func GetAdminConsoleOverviewForRange(startTimestamp, endTimestamp int64) (AdminConsoleStats, error) {
+	return ReadAdminConsoleStats(context.Background(), startTimestamp, endTimestamp, true)
+}
+
+func ReadAdminConsoleStats(ctx context.Context, startTimestamp, endTimestamp int64, rangeOnly bool) (AdminConsoleStats, error) {
 	now := time.Now()
+	if startTimestamp == 0 && endTimestamp == 0 && !rangeOnly {
+		return getAdminConsoleStatsAtRange(ctx, now, adminConsoleTimeRange{})
+	}
 	selectedRange, err := normalizeAdminConsoleTimeRange(now, startTimestamp, endTimestamp)
 	if err != nil {
 		return AdminConsoleStats{}, err
 	}
-	return getAdminConsoleStatsAtRange(now, selectedRange)
+	if rangeOnly {
+		return readConsoleOverview(ctx, selectedRange.startTimestamp, selectedRange.endTimestamp)
+	}
+	return getAdminConsoleStatsAtRange(ctx, now, selectedRange)
 }
 
 func getAdminConsoleRealtimeStatsAt(now time.Time) (AdminConsoleRealtimeStats, error) {

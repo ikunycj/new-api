@@ -5,6 +5,16 @@ const LOCALES_DIR = path.resolve('src/i18n/locales')
 
 const newKeys = {
   en: {
+    Subdomain: 'Subdomain',
+    'Customize theme': 'Customize theme',
+    "When disabled, the root account's theme is inherited.":
+      "When disabled, the root account's theme is inherited.",
+    'Changes apply only to {{domain}}.': 'Changes apply only to {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.':
+      'An administrator must assign a unique subdomain before you can edit these settings.',
+    'Affiliate agent': 'Affiliate agent',
+    'My invited users': 'My invited users',
+    'Search invited users': 'Search invited users',
     'Failed to prepare the CC Switch usage query':
       'Failed to prepare the CC Switch usage query',
     'CC Switch usage queries require an HTTPS server address':
@@ -225,6 +235,16 @@ const newKeys = {
     'Result not retained; run again': 'Result not retained; run again',
   },
   zh: {
+    Subdomain: '二级域名',
+    'Customize theme': '自定义主题',
+    "When disabled, the root account's theme is inherited.":
+      '关闭时继承 root 用户的主题配置。',
+    'Changes apply only to {{domain}}.': '修改仅在 {{domain}} 生效。',
+    'An administrator must assign a unique subdomain before you can edit these settings.':
+      '请先联系管理员分配专属二级域名，再修改这些设置。',
+    'Affiliate agent': '代理人',
+    'My invited users': '我邀请的用户',
+    'Search invited users': '搜索受邀用户',
     'Failed to prepare the CC Switch usage query':
       '无法配置 CC Switch 用量查询',
     'CC Switch usage queries require an HTTPS server address':
@@ -439,6 +459,10 @@ const newKeys = {
     'Result not retained; run again': '结果未保留，请重新测试',
   },
   fr: {
+    Subdomain: 'Sous-domaine',
+    'Customize theme': 'Personnaliser le thème',
+    "When disabled, the root account's theme is inherited.":
+      'Lorsque cette option est désactivée, le thème du compte root est hérité.',
     'Failed to prepare the CC Switch usage query':
       'Impossible de configurer la consultation de l’utilisation dans CC Switch',
     'CC Switch usage queries require an HTTPS server address':
@@ -664,6 +688,10 @@ const newKeys = {
       'Résultat non conservé ; relancez le test',
   },
   ja: {
+    Subdomain: 'サブドメイン',
+    'Customize theme': 'テーマをカスタマイズ',
+    "When disabled, the root account's theme is inherited.":
+      'オフの場合、root ユーザーのテーマ設定を継承します。',
     'Failed to prepare the CC Switch usage query':
       'CC Switch の使用量クエリを設定できませんでした',
     'CC Switch usage queries require an HTTPS server address':
@@ -881,6 +909,10 @@ const newKeys = {
       '結果を保持できませんでした。もう一度実行してください',
   },
   ru: {
+    Subdomain: 'Поддомен',
+    'Customize theme': 'Настроить тему',
+    "When disabled, the root account's theme is inherited.":
+      'При выключенной настройке наследуется тема пользователя root.',
     'Failed to prepare the CC Switch usage query':
       'Не удалось настроить запрос расхода в CC Switch',
     'CC Switch usage queries require an HTTPS server address':
@@ -1102,6 +1134,10 @@ const newKeys = {
       'Результат не сохранён; запустите тест снова',
   },
   vi: {
+    Subdomain: 'Tên miền phụ',
+    'Customize theme': 'Tùy chỉnh giao diện',
+    "When disabled, the root account's theme is inherited.":
+      'Khi tắt, giao diện của tài khoản root sẽ được kế thừa.',
     and: 'và',
     'Failed to prepare the CC Switch usage query':
       'Không thể thiết lập truy vấn mức sử dụng trong CC Switch',
@@ -1320,6 +1356,16 @@ const newKeys = {
     'Result not retained; run again': 'Kết quả không được lưu; hãy chạy lại',
   },
   'zh-TW': {
+    Subdomain: '子網域',
+    'Customize theme': '自訂主題',
+    "When disabled, the root account's theme is inherited.":
+      '關閉時會繼承 root 使用者的主題設定。',
+    'Changes apply only to {{domain}}.': '修改僅在 {{domain}} 生效。',
+    'An administrator must assign a unique subdomain before you can edit these settings.':
+      '請先聯絡管理員分配專屬子網域，再修改這些設定。',
+    'Affiliate agent': '代理人',
+    'My invited users': '我邀請的使用者',
+    'Search invited users': '搜尋受邀使用者',
     'Failed to prepare the CC Switch usage query':
       '無法設定 CC Switch 用量查詢',
     'CC Switch usage queries require an HTTPS server address':
@@ -1617,6 +1663,13 @@ const globalModelSettingsTranslations = {
       '此功能仍处于实验阶段，客户端请求仍需符合所选上游协议。',
   },
   fr: {
+    'Changes apply only to {{domain}}.':
+      'Les modifications s’appliquent uniquement à {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.':
+      'Un administrateur doit vous attribuer un sous-domaine unique avant que vous puissiez modifier ces paramètres.',
+    'Affiliate agent': 'Agent affilié',
+    'My invited users': 'Mes utilisateurs invités',
+    'Search invited users': 'Rechercher un utilisateur invité',
     'Add a model name': 'Ajouter un nom de modèle',
     'Add at least one model pattern when the policy is enabled':
       'Ajoutez au moins un motif de modèle lorsque la stratégie est activée',
@@ -1711,6 +1764,13 @@ const globalModelSettingsTranslations = {
       'この機能は試験中です。クライアントのリクエストは選択した上流プロトコルに一致する必要があります。',
   },
   ru: {
+    'Changes apply only to {{domain}}.':
+      'Изменения применяются только к {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.':
+      'Чтобы редактировать эти настройки, попросите администратора назначить вам уникальный поддомен.',
+    'Affiliate agent': 'Партнёр',
+    'My invited users': 'Мои приглашённые пользователи',
+    'Search invited users': 'Поиск приглашённых пользователей',
     'Add a model name': 'Добавьте название модели',
     'Add at least one model pattern when the policy is enabled':
       'При включённой политике добавьте хотя бы один шаблон модели',
@@ -2121,6 +2181,13 @@ const errorSelfCheckTranslations = {
     Solution: 'Solution',
   },
   ja: {
+    'Changes apply only to {{domain}}.':
+      '変更は {{domain}} にのみ適用されます。',
+    'An administrator must assign a unique subdomain before you can edit these settings.':
+      'これらの設定を編集するには、管理者による専用サブドメインの割り当てが必要です。',
+    'Affiliate agent': '代理人',
+    'My invited users': '招待したユーザー',
+    'Search invited users': '招待したユーザーを検索',
     'Official model errors': 'モデル公式エラー',
     'User client errors': 'ユーザー側クライアントエラー',
     'Streaming output interrupted due to too many pending requests':
@@ -2229,6 +2296,12 @@ const errorSelfCheckTranslations = {
     Solution: 'Решение',
   },
   vi: {
+    'Changes apply only to {{domain}}.': 'Thay đổi chỉ áp dụng cho {{domain}}.',
+    'An administrator must assign a unique subdomain before you can edit these settings.':
+      'Quản trị viên cần cấp một tên miền phụ riêng trước khi bạn có thể chỉnh sửa các cài đặt này.',
+    'Affiliate agent': 'Đại lý',
+    'My invited users': 'Người dùng tôi đã mời',
+    'Search invited users': 'Tìm người dùng đã mời',
     'Official model errors': 'Lỗi chính thức của mô hình',
     'User client errors': 'Lỗi phía máy khách người dùng',
     'Streaming output interrupted due to too many pending requests':
@@ -4061,6 +4134,9 @@ const affiliateInteractionTranslations = {
     'Added cashback follows the original unlock time and is automatically transferred when available.':
       'Added cashback follows the original unlock time and is automatically transferred when available.',
     'Enter subdomain, e.g. a': 'Enter subdomain, e.g. a',
+    'Enter full domain, e.g. shop.example.com':
+      'Enter full domain, e.g. shop.example.com',
+    'Domain Configuration': 'Domain Configuration',
     'Check the agent settings and try again':
       'Check the agent settings and try again',
     'Remove this agent configuration? Existing referral records will be kept.':
@@ -4084,6 +4160,9 @@ const affiliateInteractionTranslations = {
     'Added cashback follows the original unlock time and is automatically transferred when available.':
       '增加的返现沿用原解冻时间，达到可用时间后自动转入余额。',
     'Enter subdomain, e.g. a': '输入二级域名前缀，例如 a',
+    'Enter full domain, e.g. shop.example.com':
+      '输入完整域名，例如 shop.example.com',
+    'Domain Configuration': '域名配置',
     'Check the agent settings and try again': '请检查代理人设置后重试',
     'Remove this agent configuration? Existing referral records will be kept.':
       '确定移除该代理人配置吗？已有邀请记录会保留。',
@@ -4109,6 +4188,9 @@ const affiliateInteractionTranslations = {
       'Le cashback ajouté suit le délai de déblocage initial et est transféré automatiquement dès qu’il est disponible.',
     'Enter subdomain, e.g. a':
       'Saisissez le préfixe du sous-domaine, par ex. a',
+    'Enter full domain, e.g. shop.example.com':
+      'Saisissez le domaine complet, par ex. shop.example.com',
+    'Domain Configuration': 'Configuration du domaine',
     'Check the agent settings and try again':
       'Vérifiez les paramètres de l’agent et réessayez',
     'Remove this agent configuration? Existing referral records will be kept.':
@@ -4132,6 +4214,9 @@ const affiliateInteractionTranslations = {
     'Added cashback follows the original unlock time and is automatically transferred when available.':
       '追加した還元は元の解放時刻に従い、利用可能になると自動的に残高へ移されます。',
     'Enter subdomain, e.g. a': 'サブドメインの接頭辞を入力（例: a）',
+    'Enter full domain, e.g. shop.example.com':
+      '完全なドメインを入力（例: shop.example.com）',
+    'Domain Configuration': 'ドメイン設定',
     'Check the agent settings and try again':
       'エージェント設定を確認して、もう一度お試しください',
     'Remove this agent configuration? Existing referral records will be kept.':
@@ -4157,6 +4242,9 @@ const affiliateInteractionTranslations = {
     'Added cashback follows the original unlock time and is automatically transferred when available.':
       'Добавленный кэшбэк сохраняет исходное время разблокировки и автоматически переводится после его наступления.',
     'Enter subdomain, e.g. a': 'Введите префикс поддомена, например a',
+    'Enter full domain, e.g. shop.example.com':
+      'Введите полное доменное имя, например shop.example.com',
+    'Domain Configuration': 'Настройка домена',
     'Check the agent settings and try again':
       'Проверьте настройки агента и повторите попытку',
     'Remove this agent configuration? Existing referral records will be kept.':
@@ -4181,6 +4269,9 @@ const affiliateInteractionTranslations = {
     'Added cashback follows the original unlock time and is automatically transferred when available.':
       'Tiền hoàn thêm sẽ theo thời điểm mở khóa ban đầu và tự động chuyển vào số dư khi có thể sử dụng.',
     'Enter subdomain, e.g. a': 'Nhập tiền tố tên miền phụ, ví dụ a',
+    'Enter full domain, e.g. shop.example.com':
+      'Nhập tên miền đầy đủ, ví dụ shop.example.com',
+    'Domain Configuration': 'Cấu hình tên miền',
     'Check the agent settings and try again':
       'Kiểm tra cài đặt đại lý rồi thử lại',
     'Remove this agent configuration? Existing referral records will be kept.':
@@ -4204,6 +4295,9 @@ const affiliateInteractionTranslations = {
     'Added cashback follows the original unlock time and is automatically transferred when available.':
       '增加的返現沿用原解凍時間，達到可用時間後會自動轉入餘額。',
     'Enter subdomain, e.g. a': '輸入子網域前綴，例如 a',
+    'Enter full domain, e.g. shop.example.com':
+      '輸入完整網域，例如 shop.example.com',
+    'Domain Configuration': '網域設定',
     'Check the agent settings and try again': '請檢查代理人設定後重試',
     'Remove this agent configuration? Existing referral records will be kept.':
       '確定移除這個代理人設定嗎？現有邀請記錄會保留。',
@@ -4493,7 +4587,8 @@ const mainFooterTranslations = {
     'footer.columns.related.links.oneApi': 'One API',
     'footer.columns.related.title': '相关项目',
     'footer.defaultCopyright': '版权所有。',
-    'footer.newapi.projectAttributionSuffix': '版权所有，由项目贡献者设计与开发。',
+    'footer.newapi.projectAttributionSuffix':
+      '版权所有，由项目贡献者设计与开发。',
     'Powerful API Management Platform': '强大的 API 管理平台',
   },
   'zh-TW': {
@@ -4510,7 +4605,8 @@ const mainFooterTranslations = {
     'footer.columns.related.links.oneApi': 'One API',
     'footer.columns.related.title': '相關項目',
     'footer.defaultCopyright': '版權所有。',
-    'footer.newapi.projectAttributionSuffix': '版權所有，由項目貢獻者設計與開發。',
+    'footer.newapi.projectAttributionSuffix':
+      '版權所有，由項目貢獻者設計與開發。',
     'Powerful API Management Platform': '強大的 API 管理平台',
   },
   fr: {
@@ -4519,7 +4615,7 @@ const mainFooterTranslations = {
     'footer.columns.about.links.features': 'Fonctionnalités',
     'footer.columns.about.title': 'À propos de nous',
     'footer.columns.docs.links.apiDocs': 'Documentation API',
-    'footer.columns.docs.links.installation': 'Guide d\'installation',
+    'footer.columns.docs.links.installation': "Guide d'installation",
     'footer.columns.docs.links.quickStart': 'Démarrage rapide',
     'footer.columns.docs.title': 'Documentation',
     'footer.columns.related.links.midjourney': 'MjProxy',
@@ -4529,8 +4625,7 @@ const mainFooterTranslations = {
     'footer.defaultCopyright': 'Tous droits réservés.',
     'footer.newapi.projectAttributionSuffix':
       'Tous droits réservés. Conçu et développé par les contributeurs du projet.',
-    'Powerful API Management Platform':
-      'Plateforme puissante de gestion d\'API',
+    'Powerful API Management Platform': "Plateforme puissante de gestion d'API",
   },
   ja: {
     'footer.columns.about.links.aboutProject': 'プロジェクトについて',
@@ -4593,6 +4688,9 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  'Ask an administrator to configure the server address before setting a subdomain.',
+  'Configure the server address before setting a subdomain.',
+  'Pinned announcements',
   'Immediately available',
   'Available now',
   'Unlocks in {{count}} days',
@@ -4826,11 +4924,22 @@ const retiredKeys = new Set([
   'decides which channels are used and which base ratio applies.',
 ])
 
-for (const translations of Object.values(newKeys)) {
-  translations['preset.ikun-love'] = 'IKUN LOVE'
+for (const [locale, [minimal, brandDefault]] of Object.entries({
+  en: ['Minimal', 'IKUN LOVE (default)'],
+  zh: ['极简', 'IKUN LOVE（默认）'],
+  'zh-TW': ['極簡', 'IKUN LOVE（預設）'],
+  fr: ['Minimaliste', 'IKUN LOVE (par défaut)'],
+  ja: ['ミニマル', 'IKUN LOVE（既定）'],
+  ru: ['Минимализм', 'IKUN LOVE (по умолчанию)'],
+  vi: ['Tối giản', 'IKUN LOVE (mặc định)'],
+})) {
+  newKeys[locale] ??= {}
+  newKeys[locale]['preset.default'] = minimal
+  newKeys[locale]['preset.ikun-love'] = brandDefault
 }
 
-const noPaymentMethodsForCurrency = 'No payment methods available in {{currency}}.'
+const noPaymentMethodsForCurrency =
+  'No payment methods available in {{currency}}.'
 for (const [locale, value] of Object.entries({
   en: noPaymentMethodsForCurrency,
   zh: '暂无支持 {{currency}} 的支付方式。',
@@ -4842,6 +4951,34 @@ for (const [locale, value] of Object.entries({
 })) {
   newKeys[locale] ??= {}
   newKeys[locale][noPaymentMethodsForCurrency] = value
+}
+
+for (const [locale, [acknowledge, otherAnnouncements]] of Object.entries({
+  en: ['Mark as read and close', 'Other announcements'],
+  zh: ['已阅读，关闭', '其他公告'],
+  'zh-TW': ['已閱讀，關閉', '其他公告'],
+  fr: ['Marquer comme lu et fermer', 'Autres annonces'],
+  ja: ['既読にして閉じる', 'その他のお知らせ'],
+  ru: ['Отметить как прочитанное и закрыть', 'Другие объявления'],
+  vi: ['Đánh dấu đã đọc và đóng', 'Thông báo khác'],
+})) {
+  newKeys[locale] ??= {}
+  newKeys[locale]['Mark as read and close'] = acknowledge
+  newKeys[locale]['Other announcements'] = otherAnnouncements
+}
+
+for (const [locale, [title, optionalLength]] of Object.entries({
+  en: ['Title', 'Optional, up to 100 characters.'],
+  zh: ['标题', '选填，最多 100 个字符。'],
+  'zh-TW': ['標題', '選填，最多 100 個字元。'],
+  fr: ['Titre', 'Facultatif, 100 caractères maximum.'],
+  ja: ['タイトル', '任意、100文字まで。'],
+  ru: ['Заголовок', 'Необязательно, до 100 символов.'],
+  vi: ['Tiêu đề', 'Không bắt buộc, tối đa 100 ký tự.'],
+})) {
+  newKeys[locale] ??= {}
+  newKeys[locale].Title = title
+  newKeys[locale]['Optional, up to 100 characters.'] = optionalLength
 }
 
 const onlyKeysArgIndex = process.argv.indexOf('--only')

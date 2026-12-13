@@ -36,7 +36,10 @@ export function getApiKeyFormSchema(t: TFunction) {
       remain_quota_dollars: z.number().optional(),
       expired_time: z.date().optional(),
       unlimited_quota: z.boolean(),
-      model_limits: z.array(z.string()),
+      model_limits: z
+        .array(z.string())
+        .min(1, t('Please select at least one model'))
+        .nullable(),
       allow_ips: z.string().optional(),
       group_candidates: z
         .array(z.string())
@@ -56,7 +59,6 @@ export function getApiKeyFormSchema(t: TFunction) {
           t('Auto group cannot be selected directly')
         ),
       cross_group_retry: z.boolean().optional(),
-      tokenCount: z.number().min(1).optional(),
     })
     .superRefine((data, ctx) => {
       if (data.unlimited_quota) {
@@ -87,17 +89,15 @@ export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   remain_quota_dollars: 10,
   expired_time: undefined,
   unlimited_quota: true,
-  model_limits: [],
+  model_limits: null,
   allow_ips: '',
   group_candidates: [],
   cross_group_retry: false,
-  tokenCount: 1,
 }
 
 export function getApiKeyFormDefaultValues(): ApiKeyFormValues {
   return {
     ...API_KEY_FORM_DEFAULT_VALUES,
-    model_limits: [],
     group_candidates: [],
   }
 }
@@ -128,8 +128,8 @@ export function transformFormDataToPayload(
       ? Math.floor(data.expired_time.getTime() / 1000)
       : -1,
     unlimited_quota: data.unlimited_quota,
-    model_limits_enabled: data.model_limits.length > 0,
-    model_limits: data.model_limits.join(','),
+    model_limits_enabled: data.model_limits !== null,
+    model_limits: data.model_limits?.join(',') ?? '',
     allow_ips: data.allow_ips || '',
     group,
     group_candidates: groups,
@@ -163,12 +163,11 @@ export function transformApiKeyToFormDefaults(
         ? new Date(apiKey.expired_time * 1000)
         : undefined,
     unlimited_quota: apiKey.unlimited_quota,
-    model_limits: apiKey.model_limits
-      ? apiKey.model_limits.split(',').filter(Boolean)
-      : [],
+    model_limits: apiKey.model_limits_enabled
+      ? (apiKey.model_limits ?? '').split(',').filter(Boolean)
+      : null,
     allow_ips: apiKey.allow_ips || '',
     group_candidates: groups,
     cross_group_retry: groups.length > 1,
-    tokenCount: 1,
   }
 }

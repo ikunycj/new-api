@@ -33,6 +33,7 @@ import {
   processUserChartData,
 } from '@/features/dashboard/lib'
 import type {
+  ConsoleChartRange,
   DashboardFilters,
   ProcessedUserChartData,
 } from '@/features/dashboard/types'
@@ -64,6 +65,7 @@ const TOP_USER_LIMIT_OPTIONS = [5, 10, 20, 50]
 
 interface UserChartsProps {
   filters: DashboardFilters
+  consoleRange?: ConsoleChartRange
   topUserLimit: number
   onTopUserLimitChange: (limit: number) => void
   compact?: boolean
@@ -82,6 +84,7 @@ export function UserCharts(props: UserChartsProps) {
   const topUserLimit = props.topUserLimit
 
   const timeRange = useMemo(() => {
+    if (props.consoleRange) return props.consoleRange
     const fallback = getDashboardPresetRange('today')
     const start = props.filters.start_timestamp ?? fallback.start
     const end = props.filters.end_timestamp ?? fallback.end
@@ -89,7 +92,7 @@ export function UserCharts(props: UserChartsProps) {
       start_timestamp: dateToUnixTimestamp(start),
       end_timestamp: dateToUnixTimestamp(end),
     }
-  }, [props.filters.end_timestamp, props.filters.start_timestamp])
+  }, [props.consoleRange, props.filters.end_timestamp, props.filters.start_timestamp])
 
   useEffect(() => {
     const updateTheme = async () => {
@@ -107,10 +110,14 @@ export function UserCharts(props: UserChartsProps) {
     updateTheme()
   }, [resolvedTheme])
 
-  const { data: userData, isLoading } = useQuery({
+  const { data: userData, isLoading, isError } = useQuery({
     queryKey: ['dashboard', 'user-quota', timeRange],
-    queryFn: () => getUserQuotaDataByUsers(timeRange),
-    select: (res) => (res.success ? res.data : []),
+    queryFn: async () => {
+      const response = await getUserQuotaDataByUsers(timeRange)
+      if (!response.success) throw new Error('用户统计加载失败')
+      return response.data
+    },
+    retry: false,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',
@@ -125,11 +132,16 @@ export function UserCharts(props: UserChartsProps) {
         isLoading ? [] : (userData ?? []),
         timeGranularity,
         t,
-        topUserLimit
+        topUserLimit,
+        'quota',
+        props.consoleRange
       ),
-    [userData, isLoading, timeGranularity, t, topUserLimit]
+    [userData, isLoading, timeGranularity, t, topUserLimit, props.consoleRange]
   )
 
+  if (isError) {
+    return <p role='alert' className='text-destructive col-span-full text-sm'>用户统计加载失败</p>
+  }
   return (
     <div className={props.compact ? 'contents' : 'space-y-3'}>
       <div

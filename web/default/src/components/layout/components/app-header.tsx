@@ -1,3 +1,5 @@
+import { AutomaticAnnouncementPopup } from '@/components/automatic-announcement-popup'
+import { InformationPopover } from '@/components/information-popover'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -17,21 +19,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { LanguageSwitcher } from '@/components/language-switcher'
-import { NotificationPopover } from '@/components/notification-popover'
 import { ProfileDropdown } from '@/components/profile-dropdown'
-import { Search } from '@/components/search'
-import { useNotifications } from '@/hooks/use-notifications'
+import { ThemeSwitch } from '@/components/theme-switch'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
 import { Header } from './header'
+import { HeaderWallet } from './header-wallet'
 import { SystemBrand } from './system-brand'
 import { TopNav } from './top-nav'
 
 /**
  * General application Header component
- * Integrates navigation bar, search, configuration and profile functions
+ * Integrates navigation, wallet, configuration and profile functions
  *
  * @example
  * // Basic usage
@@ -42,8 +43,8 @@ import { TopNav } from './top-nav'
  * <AppHeader navLinks={customLinks} />
  *
  * @example
- * // Hide navigation bar and search box
- * <AppHeader showTopNav={false} showSearch={false} />
+ * // Hide navigation bar
+ * <AppHeader showTopNav={false} />
  *
  * @example
  * // Fully customize left and right content
@@ -67,11 +68,6 @@ type AppHeaderProps = {
    */
   leftContent?: React.ReactNode
   /**
-   * Whether to show search box
-   * @default true
-   */
-  showSearch?: boolean
-  /**
    * Custom right content, overrides default right content if provided
    */
   rightContent?: React.ReactNode
@@ -91,7 +87,6 @@ export function AppHeader({
   navLinks = defaultTopNavLinks,
   showTopNav = true,
   leftContent,
-  showSearch = true,
   rightContent,
   showNotifications = true,
   showProfileDropdown = true,
@@ -99,9 +94,6 @@ export function AppHeader({
   // Prioritize dynamically generated links from backend
   const dynamicLinks = useTopNavLinks()
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
-
-  // Notifications hook
-  const notifications = useNotifications()
 
   return (
     <Header>
@@ -118,22 +110,15 @@ export function AppHeader({
               <TopNav links={links} />
             </div>
           )}
-          {showSearch && <Search compactInHeader />}
           {showNotifications && (
-            <NotificationPopover
-              compactInHeader
-              open={notifications.popoverOpen}
-              onOpenChange={notifications.setPopoverOpen}
-              unreadCount={notifications.unreadCount}
-              activeTab={notifications.activeTab}
-              onTabChange={notifications.setActiveTab}
-              notice={notifications.notice}
-              announcements={notifications.announcements}
-              noticeLoading={notifications.noticeLoading}
-              announcementsLoading={notifications.announcementsLoading}
-            />
+            <>
+              <InformationPopover compactInHeader />
+              <AutomaticAnnouncementPopup />
+            </>
           )}
           <LanguageSwitcher />
+          <ThemeSwitch />
+          <HeaderWallet />
           {showProfileDropdown && <ProfileDropdown />}
         </div>
       )}

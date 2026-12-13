@@ -36,12 +36,16 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+
+import { isPaymentRemarkWithinLineLimit } from './utils'
 
 const createPaymentMethodDialogSchema = (t: (key: string) => string) =>
   z.object({
     name: z.string().min(1, t('Payment method name is required')),
     type: z.string().min(1, t('Payment type key is required')),
     icon: z.string().optional(),
+    remark: z.string().refine(isPaymentRemarkWithinLineLimit, '备注最多两行').trim(),
     min_topup: z.string().optional(),
   })
 
@@ -57,6 +61,7 @@ export type PaymentMethodData = {
   icon?: string
   min_topup?: string
   color?: string
+  remark?: string
 }
 
 type PaymentMethodDialogProps = {
@@ -120,6 +125,7 @@ export function PaymentMethodDialog({
       type: '',
       icon: '',
       min_topup: '',
+      remark: '',
     },
   })
 
@@ -132,6 +138,7 @@ export function PaymentMethodDialog({
         type: editData.type,
         icon: editData.icon ?? getDefaultIconName(editData.type),
         min_topup: editData.min_topup ?? '',
+        remark: editData.remark ?? '',
       })
     } else {
       form.reset({
@@ -139,20 +146,19 @@ export function PaymentMethodDialog({
         type: '',
         icon: '',
         min_topup: '',
+        remark: '',
       })
     }
   }, [editData, form, open])
 
   const handleSubmit = (values: PaymentMethodDialogFormValues) => {
     const data: PaymentMethodData = {
+      ...editData,
       name: values.name,
       type: values.type,
-    }
-    if (values.icon && values.icon.trim() !== '') {
-      data.icon = values.icon.trim()
-    }
-    if (values.min_topup && values.min_topup.trim() !== '') {
-      data.min_topup = values.min_topup
+      remark: values.remark || undefined,
+      icon: values.icon?.trim() || undefined,
+      min_topup: values.min_topup?.trim() || undefined,
     }
     onSave(data)
     form.reset()
@@ -201,6 +207,20 @@ export function PaymentMethodDialog({
                 <FormDescription>
                   {t('Display name for this payment method.')}
                 </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='remark'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Remark')}</FormLabel>
+                <FormControl>
+                  <Textarea rows={2} {...field} />
+                </FormControl>
                 <FormMessage />
               </FormItem>
             )}

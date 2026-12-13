@@ -59,7 +59,7 @@ import { updateChannel } from '../api'
 import { CHANNEL_STATUS_CONFIG, MODEL_FETCHABLE_TYPES } from '../constants'
 import {
   formatRelativeTime,
-  channelsQueryKeys,
+  updateCachedChannelFields,
   formatResponseTime,
   getChannelTypeIcon,
   getChannelTypeLabel,
@@ -289,12 +289,17 @@ function PriceMultiplierCell({
       const result = await updateChannel(channel.id, {
         price_multiplier_auto_sync: !channel.price_multiplier_auto_sync,
       })
-      if (!result.success) {
+      if (!result.success || !result.data) {
         throw new Error(result.message || '更新渠道倍率同步设置失败')
       }
+      return result.data
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: channelsQueryKeys.all }),
+    onSuccess: (saved) =>
+      updateCachedChannelFields(queryClient, saved.id, {
+        price_multiplier_auto_sync: saved.price_multiplier_auto_sync,
+        price_multiplier_checked_at: saved.price_multiplier_checked_at,
+        price_multiplier_sync_error: saved.price_multiplier_sync_error,
+      }),
     onError: (error) => toast.error(error.message),
   })
 
@@ -347,6 +352,10 @@ function PriceMultiplierCell({
       )}
     </div>
   )
+}
+
+function pendingMetric(channel: Channel) {
+  return channel.runtimeMetricsState === 'error' ? '读取失败' : '…'
 }
 
 /**
@@ -817,6 +826,7 @@ export function useChannelsColumns(
         meta: { mobileHidden: true },
         cell: ({ row }) => {
           const score = row.original.priority_score
+          if (score == null && row.original.runtimeMetricsState) return pendingMetric(row.original)
           if (score == null || !Number.isFinite(score)) {
             return <span className='text-muted-foreground text-xs'>-</span>
           }
@@ -835,6 +845,7 @@ export function useChannelsColumns(
         accessorKey: 'previous_day_probe_success_rate',
         header: t('Previous-day probe success rate'),
         cell: ({ row }) => {
+          if (row.original.runtimeMetricsState) return pendingMetric(row.original)
           const rawRate = row.getValue(
             'previous_day_probe_success_rate'
           ) as number
@@ -860,6 +871,7 @@ export function useChannelsColumns(
         accessorKey: 'last_test_ttft_ms',
         header: t('TTFT'),
         cell: ({ row }) => {
+          if (row.original.runtimeMetricsState) return pendingMetric(row.original)
           const formatTTFT = (value: number) =>
             Number.isFinite(value) && value > 0 ? `${Math.round(value)}ms` : '-'
           const recentTest = formatTTFT(row.original.last_test_ttft_ms)
@@ -955,6 +967,7 @@ export function useChannelsColumns(
         meta: { mobileHidden: true },
         cell: ({ row }) => {
           const testTime = getDisplayTestTime(row.original)
+          if (row.original.runtimeMetricsState) return pendingMetric(row.original)
           const isAutomaticProbe = row.original.last_test_is_auto === true
 
           // For invalid timestamps, show "Never" badge
@@ -1002,7 +1015,9 @@ export function useChannelsColumns(
       {
         accessorKey: 'daily_cost_cny',
         header: '日成本 / 总成本（¥）',
-        cell: ({ row }) => <ChannelCostCell channel={row.original} />,
+        cell: ({ row }) => row.original.runtimeMetricsState
+          ? pendingMetric(row.original)
+          : <ChannelCostCell channel={row.original} />,
         size: 180,
         enableSorting: false,
       },
@@ -1011,7 +1026,9 @@ export function useChannelsColumns(
       {
         accessorKey: 'daily_tokens',
         header: `${t('Daily Usage')} / ${t('Total Usage')}`,
-        cell: ({ row }) => <ChannelTokenUsageCell channel={row.original} />,
+        cell: ({ row }) => row.original.runtimeMetricsState
+          ? pendingMetric(row.original)
+          : <ChannelTokenUsageCell channel={row.original} />,
         size: 175,
         enableSorting: false,
       },

@@ -141,6 +141,7 @@ export function useSidebarData(): SidebarData {
             title: t('Users'),
             url: '/users',
             icon: Users,
+            agentAccessible: true,
           },
           {
             title: '调用日志',
@@ -168,6 +169,13 @@ export function useSidebarData(): SidebarData {
             url: '/system-info',
             icon: ServerCog,
             requiredRole: ROLE.SUPER_ADMIN,
+          },
+          {
+            title: t('System Info'),
+            url: '/agent/system-info',
+            icon: ServerCog,
+            agentAccessible: true,
+            agentOnly: true,
           },
           {
             title: t('System Settings'),

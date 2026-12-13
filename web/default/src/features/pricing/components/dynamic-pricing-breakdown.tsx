@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
 import { Badge } from '@/components/ui/badge'
-import { getDefaultDisplayCurrency } from '@/lib/currency'
+import { useDisplayCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -173,10 +173,10 @@ export function DynamicPricingBreakdown({
   hideCacheColumns = false,
   compact = false,
 }: DynamicPricingBreakdownProps) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const expr = billingExpr || ''
   const currency = useSystemConfigStore((s) => s.config.currency)
-  const defaultCurrency = getDefaultDisplayCurrency(i18n.language)
+  const defaultCurrency = useDisplayCurrency()
   const validBillingRate =
     billingUSDToCNYRate != null &&
     billingUSDToCNYRate > 0 &&

@@ -16,6 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+export function isPaymentRemarkWithinLineLimit(remark: string) {
+  return remark.split(/\r\n|\r|\n/).length <= 2
+}
+
 export function removeTrailingSlash(value: string) {
   const trimmed = value.trim()
   if (!trimmed) return ''
@@ -113,14 +117,15 @@ export function isValidJson(
 
 export function getJsonError(
   value: string,
-  predicate?: (parsed: unknown) => boolean
+  predicate?: (parsed: unknown) => boolean,
+  validationMessage = 'JSON structure is invalid'
 ): string | null {
   const trimmed = value.trim()
   if (!trimmed) return null
   try {
     const parsed = JSON.parse(trimmed)
     if (predicate && !predicate(parsed)) {
-      return 'JSON structure is invalid'
+      return validationMessage
     }
     return null
   } catch (error) {

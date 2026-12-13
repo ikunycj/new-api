@@ -48,13 +48,16 @@ function getInitialStatus(): SystemStatus | undefined {
   return undefined
 }
 
-export function useStatus(options?: { refreshAfterHydration?: boolean }) {
+export function useStatus(options?: {
+  refreshAfterHydration?: boolean
+  refetchInterval?: number
+}) {
   const hydrated = useHydrated()
   const hasBootstrapStatus = !!getPublicBootstrap()?.status
   const [networkEnabled, setNetworkEnabled] = useState(!hasBootstrapStatus)
   const refreshAfterHydration = options?.refreshAfterHydration === true
   const setLoading = useSystemConfigStore((state) => state.setLoading)
-  const { data, isLoading, error } = useQuery({
+  const { data, dataUpdatedAt, isLoading, error } = useQuery({
     queryKey: ['status'],
     queryFn: async () => {
       const status = await getStatus()
@@ -89,6 +92,7 @@ export function useStatus(options?: { refreshAfterHydration?: boolean }) {
     enabled: networkEnabled || (hydrated && refreshAfterHydration),
     // Data becomes stale after 5 minutes
     staleTime: 5 * 60 * 1000,
+    refetchInterval: options?.refetchInterval,
     // Cache expires after 30 minutes
     gcTime: 30 * 60 * 1000,
   })
@@ -123,6 +127,7 @@ export function useStatus(options?: { refreshAfterHydration?: boolean }) {
   return {
     status,
     loading: isLoading,
+    fetched: dataUpdatedAt > 0,
     error,
   }
 }

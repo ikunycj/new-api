@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { useDisplayCurrency } from '@/lib/currency';
 import { useTranslation } from 'react-i18next';
 
 import { StaggerContainer, StaggerItem } from '@/components/page-transition';
@@ -112,6 +113,7 @@ export function SummaryCards() {
   const { t } = useTranslation();
   const user = useAuthStore((state) => state.auth.user);
 
+  useDisplayCurrency();
   const summaryTimeRange = useMemo(() => {
     const { start, end } = getDashboardPresetRange('today');
     return {
@@ -269,8 +271,6 @@ export function SummaryCards() {
       !inFlightQuery.data?.data?.degraded &&
       Number.isFinite(inFlight);
     return {
-      usageDisplay: formatQuota(recentUsage),
-      usageDescription: `${t('Current balance')}: ${formatQuota(remainQuota)} · ${t('Historical total consumed')}: ${formatQuota(Number(user?.used_quota ?? 0))}`,
       tokenDisplay: formatTokenAmount(recentTokens),
       tokenDescription: `${t('Total')}: ${formatTokenAmount(totalTokens)}`,
       requestDisplay: `${t('Today')} ${formatNumber(recentRequests)}`,
@@ -285,14 +285,15 @@ export function SummaryCards() {
     inFlightQuery.isError,
     recentRequests,
     recentTokens,
-    recentUsage,
-    remainQuota,
     t,
     user?.request_count,
-    user?.used_quota,
   ]);
 
-  const items = useSummaryCardsConfig(summaryValues).map((config, index) => {
+  const items = useSummaryCardsConfig({
+    ...summaryValues,
+    usageDisplay: formatQuota(recentUsage),
+    usageDescription: `${t('Current balance')}: ${formatQuota(remainQuota)} · ${t('Historical total consumed')}: ${formatQuota(Number(user?.used_quota ?? 0))}`,
+  }).map((config, index) => {
     const tones = ['accent-1', 'accent-2', 'accent-3', 'accent-1'] as const;
 
     return {

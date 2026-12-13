@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { SectionPageLayout } from '@/components/layout'
 import type { NavGroup } from '@/components/layout/types'
@@ -57,6 +58,7 @@ const SECTION_META: Record<UsageLogsSectionId, { titleKey: string }> = {
 }
 
 function UsageLogsContent() {
+  useSystemConfigStore((state) => state.preferredCurrency)
   const { t } = useTranslation()
   const navigate = useNavigate()
   const params = route.useParams()

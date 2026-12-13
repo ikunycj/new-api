@@ -26,7 +26,7 @@ import { useThemeCustomization } from '@/context/theme-customization-provider'
 import { useTheme } from '@/context/theme-provider'
 import { DEFAULT_TIME_GRANULARITY } from '@/features/dashboard/constants'
 import { processChartData } from '@/features/dashboard/lib'
-import type { DashboardMetric, QuotaDataItem } from '@/features/dashboard/types'
+import type { ConsoleChartRange, DashboardMetric, QuotaDataItem } from '@/features/dashboard/types'
 import { useThemeRadiusPx } from '@/lib/theme-radius'
 import type { TimeGranularity } from '@/lib/time'
 import { VCHART_OPTION } from '@/lib/vchart'
@@ -36,6 +36,7 @@ let themeManagerPromise: Promise<
 > | null = null
 
 interface ConsumptionDistributionChartProps {
+  consoleRange?: ConsoleChartRange
   data: QuotaDataItem[]
   loading?: boolean
   timeGranularity?: TimeGranularity
@@ -85,9 +86,10 @@ export function ConsumptionDistributionChart(
         timeGranularity,
         t,
         chartRadius,
-        props.metric
+        props.metric,
+        props.consoleRange
       ),
-    [props.data, props.loading, props.metric, timeGranularity, t, chartRadius]
+    [props.data, props.loading, props.metric, timeGranularity, t, chartRadius, props.consoleRange]
   )
   const spec = chartData.spec_area
   const specType = typeof spec?.type === 'string' ? spec.type : 'area'

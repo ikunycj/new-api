@@ -18,16 +18,15 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
-import { getDefaultDisplayCurrency } from '@/lib/currency'
+import { useDisplayCurrency } from '@/lib/currency'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   SORT_OPTIONS,
   DEFAULT_TOKEN_UNIT,
   VIEW_MODES,
-  type PricingCurrency,
   type SortOption,
   type ViewMode,
 } from '../constants'
@@ -40,7 +39,6 @@ type FilterState = {
   vendors?: string[]
   groups?: string[]
   tokenUnit?: TokenUnit
-  currency?: PricingCurrency
   view?: ViewMode
 }
 
@@ -60,7 +58,6 @@ function parseSearchValues(value?: string): string[] | undefined {
 }
 
 export function useFilters(models: PricingDisplayModel[]) {
-  const { i18n } = useTranslation()
   const { data: leaderboards } = useModelLeaderboards()
   const search = useSearch({ from: '/pricing/' })
   const [filterState, setFilterState] = useState<FilterState>(() => ({
@@ -69,7 +66,6 @@ export function useFilters(models: PricingDisplayModel[]) {
     vendors: parseSearchValues(search.vendor),
     groups: parseSearchValues(search.group),
     tokenUnit: search.tokenUnit,
-    currency: search.currency,
     view: search.view,
   }))
 
@@ -101,8 +97,7 @@ export function useFilters(models: PricingDisplayModel[]) {
   )
   const tokenUnit: TokenUnit =
     filterState.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
-  const displayCurrency =
-    filterState.currency ?? getDefaultDisplayCurrency(i18n.language)
+  const displayCurrency = useDisplayCurrency(search.currency)
   const viewMode = normalizeViewMode(filterState.view)
 
   const updateFilters = useCallback((updates: Record<string, unknown>) => {
@@ -151,10 +146,7 @@ export function useFilters(models: PricingDisplayModel[]) {
       updateFilters({ tokenUnit: v === DEFAULT_TOKEN_UNIT ? undefined : v }),
     [updateFilters]
   )
-  const setDisplayCurrency = useCallback(
-    (value: PricingCurrency) => updateFilters({ currency: value }),
-    [updateFilters]
-  )
+  const setDisplayCurrency = useSystemConfigStore((state) => state.setPreferredCurrency)
   const setViewMode = useCallback(
     (v: ViewMode) =>
       updateFilters({ view: v === VIEW_MODES.CARD ? undefined : v }),

@@ -70,6 +70,7 @@ function parsePaymentMethods(
       return {
         name: typeof item.name === 'string' ? item.name : '',
         type,
+        remark: typeof item.remark === 'string' ? item.remark.trim() : undefined,
         icon: typeof item.icon === 'string' ? item.icon : undefined,
         min_topup:
           type === 'stripe' && normalizedMinTopup <= 0
@@ -91,6 +92,7 @@ function parseWaffoPayMethods(data: unknown): WaffoPayMethod[] {
       icon: typeof item.icon === 'string' ? item.icon : undefined,
       payMethodType:
         typeof item.payMethodType === 'string' ? item.payMethodType : undefined,
+      remark: typeof item.remark === 'string' ? item.remark.trim() : undefined,
       payMethodName:
         typeof item.payMethodName === 'string' ? item.payMethodName : undefined,
     }))

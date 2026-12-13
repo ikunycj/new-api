@@ -6,8 +6,8 @@
     <meta name="google" content="notranslate" />
 
     <!-- Primary Meta Tags -->
-    <title>IKUN LOVE API</title>
-    <meta name="title" content="IKUN LOVE API" />
+    <title>IKUN LOVE</title>
+    <meta name="title" content="IKUN LOVE" />
     <meta
       name="description"
       content="Unified AI API gateway and admin dashboard."
@@ -17,7 +17,10 @@
     <script>
       (() => {
         const root = document.documentElement
-        const mode = root.dataset.themeMode || 'system'
+        const savedMode = document.cookie.match(
+          /(?:^|;\s*)vite-ui-theme=(light|dark|system)(?:;|$)/
+        )
+        const mode = savedMode?.[1] || root.dataset.themeMode || 'system'
         const isDark =
           mode === 'dark' ||
           (mode === 'system' &&

@@ -229,6 +229,7 @@ export interface CreemPaymentRequest {
  * Payment method configuration
  */
 export interface PaymentMethod {
+  remark?: string
   /** Display name of payment method */
   name: string
   /** Payment method type identifier */
@@ -243,6 +244,7 @@ export interface PaymentMethod {
  * Waffo payment method configuration
  */
 export interface WaffoPayMethod {
+  remark?: string
   /** Display name of payment method */
   name: string
   /** Optional icon path */

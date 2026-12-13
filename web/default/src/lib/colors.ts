@@ -133,6 +133,14 @@ export const ANNOUNCEMENT_TYPE_COLORS: Record<AnnouncementType, string> = {
   error: 'bg-destructive',
 }
 
+export const announcementCardColors: Record<AnnouncementType, string> = {
+  default: 'bg-neutral/5',
+  ongoing: 'bg-info/5',
+  success: 'bg-success/5',
+  warning: 'bg-warning/5',
+  error: 'bg-destructive/5',
+}
+
 /**
  * Get announcement status color class
  */

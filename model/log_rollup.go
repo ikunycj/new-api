@@ -16,6 +16,8 @@ import (
 
 const logRollupStateID = 1
 
+var errConsoleDayPending = errors.New("控制台统计尚未覆盖该日期")
+
 // ChannelUsageRollup is one complete local calendar day for one channel.
 // Costs are reduced to additive values, so the table has no pricing dimensions.
 type ChannelUsageRollup struct {
@@ -64,6 +66,11 @@ func nextLocalDay(start int64) int64 {
 }
 
 func ensureLogRollupState(tx *gorm.DB, cutoff int64) (*LogRollupState, error) {
+	var state LogRollupState
+	result := lockForUpdate(tx).Where("id = ?", logRollupStateID).Limit(1).Find(&state)
+	if result.Error != nil || result.RowsAffected > 0 {
+		return &state, result.Error
+	}
 	initialReady := cutoff
 	var firstLog struct{ CreatedAt int64 }
 	if err := tx.Model(&Log{}).Where("type = ?", LogTypeConsume).Order("created_at ASC").Select("created_at").Limit(1).Scan(&firstLog).Error; err != nil {
@@ -76,7 +83,6 @@ func ensureLogRollupState(tx *gorm.DB, cutoff int64) (*LogRollupState, error) {
         VALUES (?, ?, 0, ?) ON CONFLICT (id) DO NOTHING`, logRollupStateID, initialReady, common.GetTimestamp()).Error; err != nil {
 		return nil, err
 	}
-	var state LogRollupState
 	if err := lockForUpdate(tx).First(&state, logRollupStateID).Error; err != nil {
 		return nil, err
 	}
@@ -103,13 +109,18 @@ func getLogRollupState(ctx context.Context) (LogRollupState, error) {
 }
 
 func parseFrozenPricing(raw string) (groupRatio, rate, cnyScale float64, incomplete bool) {
+	groupRatio, rate, cnyScale, incomplete, _ = parseConsolePricing(raw)
+	return
+}
+
+func parseConsolePricing(raw string) (groupRatio, rate, cnyScale float64, incomplete, floating bool) {
 	var values map[string]json.RawMessage
 	if strings.TrimSpace(raw) == "" || common.Unmarshal([]byte(raw), &values) != nil {
-		return 0, 0, 0, true
+		return 0, 0, 0, true, false
 	}
 	groupRatio, err := strconv.ParseFloat(rawJSONText(values["group_ratio"]), 64)
 	if err != nil || groupRatio <= 0 || math.IsNaN(groupRatio) || math.IsInf(groupRatio, 0) {
-		return 0, 0, 0, true
+		return 0, 0, 0, true, false
 	}
 	cnyScale, rate = 1, 1
 	cutover := rawJSONText(values["legacy_quota_cutover_rate"])
@@ -117,16 +128,18 @@ func parseFrozenPricing(raw string) (groupRatio, rate, cnyScale float64, incompl
 		rate = operation_setting.USDExchangeRate
 		if snapshot := rawJSONText(values["usd_exchange_rate"]); snapshot != "" {
 			rate, err = strconv.ParseFloat(snapshot, 64)
+		} else {
+			floating = true
 		}
 		if err != nil || rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
-			return 0, 0, 0, true
+			return 0, 0, 0, true, false
 		}
-		return groupRatio, rate, rate, false
+		return groupRatio, rate, rate, false, floating
 	}
 	if cutover != "" {
 		cnyScale, err = strconv.ParseFloat(cutover, 64)
 		if err != nil || cnyScale <= 0 || math.IsNaN(cnyScale) || math.IsInf(cnyScale, 0) {
-			return 0, 0, 0, true
+			return 0, 0, 0, true, false
 		}
 		rate = cnyScale
 	}
@@ -135,10 +148,10 @@ func parseFrozenPricing(raw string) (groupRatio, rate, cnyScale float64, incompl
 		if parseErr == nil && billingRate > 0 && !math.IsNaN(billingRate) && !math.IsInf(billingRate, 0) {
 			rate = billingRate
 		} else if cutover == "" {
-			return 0, 0, 0, true
+			return 0, 0, 0, true, false
 		}
 	}
-	return groupRatio, rate, cnyScale, false
+	return groupRatio, rate, cnyScale, false, false
 }
 
 func channelUsageBaseCosts(quota int64, groupRatio, rate, cnyScale float64) (usd, cny float64) {
@@ -195,6 +208,22 @@ func rebuildLogRollupDay(ctx context.Context, dayStart int64) (int, error) {
 		}
 		if dayStart < state.ExcludedBefore || dayStart != state.ReadyBefore {
 			return nil
+		}
+		if tx.Migrator().HasTable(&consoleLogState{}) {
+			var projection consoleLogState
+			if err := tx.Where("id=1").Find(&projection).Error; err != nil {
+				return err
+			}
+			if projection.StartAt > 0 && dayStart >= projection.StartAt {
+				if projection.CompleteBefore < nextLocalDay(dayStart) {
+					return errConsoleDayPending
+				}
+				processed, err = publishChannelUsageDay(tx, dayStart)
+				if err != nil {
+					return err
+				}
+				return tx.Model(&LogRollupState{}).Where("id = ?", logRollupStateID).Updates(map[string]any{"ready_before": nextLocalDay(dayStart), "updated_at": common.GetTimestamp()}).Error
+			}
 		}
 		// Aggregate additive fields in PostgreSQL first. Grouping by the raw
 		// pricing JSON keeps malformed historical values tolerant: the small
@@ -271,7 +300,19 @@ func RunLogRollup(ctx context.Context, budget time.Duration) (LogRollupResult, e
 		budget = 30 * time.Second
 	}
 	deadline := time.Now().Add(budget)
+	useConsole := LOG_DB.WithContext(ctx).Migrator().HasTable(&consoleLogState{})
 	for time.Now().Before(deadline) {
+		if useConsole {
+			updated, count, err := reconcileConsoleDay(ctx)
+			if err != nil {
+				return result, err
+			}
+			if updated {
+				result.DaysProcessed++
+				result.RowsProcessed += count
+				continue
+			}
+		}
 		state, err := getLogRollupState(ctx)
 		if err != nil {
 			return result, err
@@ -282,6 +323,10 @@ func RunLogRollup(ctx context.Context, budget time.Duration) (LogRollupResult, e
 			return result, nil
 		}
 		processed, err := rebuildLogRollupDay(ctx, state.ReadyBefore)
+		if errors.Is(err, errConsoleDayPending) {
+			result.ReadyBefore = state.ReadyBefore
+			return result, nil
+		}
 		if err != nil {
 			return result, err
 		}

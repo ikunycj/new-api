@@ -109,7 +109,7 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 		require.NoError(t, session.Save())
 		c.Status(http.StatusNoContent)
 	})
-	indexPage := []byte(`<!doctype html><html><head><title>IKUN LOVE API</title><!--new-api-bootstrap--></head><body><div id="root" translate="no"></div></body></html>`)
+	indexPage := []byte(`<!doctype html><html><head><title>IKUN LOVE</title><!--new-api-bootstrap--></head><body><div id="root" translate="no"></div></body></html>`)
 	SetRouter(engine, WebAssets{IndexPage: indexPage, BuildFS: fstest.MapFS{
 		"web/default/dist/index.html": {Data: indexPage},
 	}})

@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { getDefaultDisplayCurrency } from '@/lib/currency'
+import { useDisplayCurrency } from '@/lib/currency'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { Badge } from '@/components/ui/badge'
@@ -47,14 +47,15 @@ function ModelPrice(props: {
   officialPricesUSD: readonly number[]
   discountRatio: number
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const currency = useDisplayCurrency()
   const usdExchangeRate = useSystemConfigStore(
     (state) => state.config.currency.usdExchangeRate
   )
   const price = getFeaturedPriceDisplay(
     props.officialPricesUSD,
     props.discountRatio,
-    getDefaultDisplayCurrency(i18n.language) === 'CNY'
+    currency === 'CNY'
       ? usdExchangeRate
       : undefined
   )
@@ -88,7 +89,8 @@ function ModelPreviewCard(props: {
   model: FeaturedModel
   targetPath: '/pricing' | '/docs'
 }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const currency = useDisplayCurrency()
 
   return (
     <Card className='h-full min-h-72 rounded-lg' data-card-hover='true'>
@@ -134,7 +136,7 @@ function ModelPreviewCard(props: {
 
       <CardFooter className='justify-between gap-3'>
         <span className='text-muted-foreground text-xs'>
-          {t('Per 1M tokens')} · {getDefaultDisplayCurrency(i18n.language)}
+          {t('Per 1M tokens')} · {currency}
         </span>
         <a
           href={props.model.sourceUrl}

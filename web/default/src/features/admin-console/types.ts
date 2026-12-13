@@ -40,6 +40,11 @@ export interface AdminConsoleTokenStats extends AdminConsolePeriodStats {
   cache_hit_rate: number
 }
 
+export interface AdminConsoleRequestStats extends AdminConsolePeriodStats {
+  success: number
+  failed: number
+}
+
 export interface AdminConsoleUserStats {
   today: number
   total: number
@@ -52,6 +57,7 @@ export interface AdminConsoleRevenueStats {
   today: number
   month: number
   total: number
+  order_count: number
 }
 
 export interface AdminConsolePerformanceStats {
@@ -86,13 +92,27 @@ export interface AdminConsoleSystemLoad {
   storage_usage_percent: number
 }
 
+export interface AdminConsoleCoverage {
+  status: 'ready' | 'partial' | 'pending' | 'missing'
+  start: number
+  end: number
+  logs_complete_before: number
+  wallet_complete_before: number
+  published_at: number
+  correcting: boolean
+  reason: string
+}
+
 export interface AdminConsoleStats {
+  coverage: AdminConsoleCoverage
   api_keys: AdminConsoleKeyStats
   channels: AdminConsoleChannelStats
-  requests: AdminConsolePeriodStats
+  requests: AdminConsoleRequestStats
   users: AdminConsoleUserStats
   tokens: AdminConsoleTokenStats
   quota: AdminConsolePeriodStats
+  estimated_net_profit_cny: number | null
+  profit_unavailable_reason?: string
   revenue: AdminConsoleRevenueStats
   performance: AdminConsolePerformanceStats
   system_load: AdminConsoleSystemLoad
@@ -100,12 +120,12 @@ export interface AdminConsoleStats {
 
 export interface AdminConsoleDataState {
   stats?: AdminConsoleStats
+  statsUnavailable?: string
   realtimeStats?: AdminConsoleRealtimeStats
   systemLoad?: AdminConsoleSystemLoad
   statsLoading: boolean
   realtimeStatsLoading: boolean
   systemLoadLoading: boolean
-  statsError: boolean
   realtimeStatsError: boolean
   systemLoadError: boolean
 }

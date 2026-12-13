@@ -20,12 +20,18 @@ import { Megaphone } from 'lucide-react'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { AnnouncementStars } from '@/components/announcement-stars'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
+import { useAnnouncementPages } from '@/features/dashboard/hooks/use-announcement-pages'
 import { getPreviewText } from '@/features/dashboard/lib'
 import type { AnnouncementItem } from '@/features/dashboard/types'
-import { getAnnouncementColorClass } from '@/lib/colors'
+import { useAnnouncementClock } from '@/hooks/use-announcement-clock'
+import {
+  getAnnouncementColorType,
+  getAnnouncementImportance,
+} from '@/lib/announcement-importance'
+import { announcementCardColors, getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -33,21 +39,32 @@ import { PanelWrapper } from '../ui/panel-wrapper'
 import { AnnouncementDetailModal } from './announcement-detail-dialog'
 
 const AnnouncementStatusDot = memo(function AnnouncementStatusDot(props: {
-  type?: string
+  importance: number
 }) {
   return (
-    <span
-      className={cn(
-        'mt-1.5 inline-block size-2 shrink-0 rounded-full',
-        getAnnouncementColorClass(props.type)
-      )}
-    />
+    <span className='mt-1 flex w-10 shrink-0 flex-col items-center gap-1'>
+      <span
+        className={cn(
+          'inline-block size-2 rounded-full',
+          getAnnouncementColorClass(getAnnouncementColorType(props.importance))
+        )}
+      />
+      <AnnouncementStars
+        importance={props.importance}
+        className='gap-0 text-[8px]'
+      />
+    </span>
   )
 })
 
 export function AnnouncementsPanel() {
   const { t } = useTranslation()
-  const { items: list, loading } = useAnnouncements()
+  const { data, isPending: loading } = useAnnouncementPages(true, 100)
+  const announcements = data?.pages[0]?.items ?? []
+  const now = useAnnouncementClock(announcements)
+  const list = announcements.filter(
+    (item) => !item.expiresAt || Date.parse(item.expiresAt) > now
+  )
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -75,21 +92,23 @@ export function AnnouncementsPanel() {
       contentClassName='p-0'
     >
       <ScrollArea className='h-72'>
-        <div>
+        <div className='grid gap-2 p-3'>
           {list.map((item: AnnouncementItem, idx: number) => {
             const key = item.id ?? `announcement-${idx}`
+            const importance = getAnnouncementImportance(item)
+            const colorType = getAnnouncementColorType(importance)
             return (
               <button
                 key={key}
                 type='button'
                 onClick={() => handleAnnouncementClick(item)}
                 className={cn(
-                  'group hover:bg-muted/40 w-full px-3 py-3 text-left transition-colors sm:px-5 sm:py-3.5',
-                  idx < list.length - 1 && 'border-border/60 border-b'
+                  'group border-border/50 hover:border-border w-full rounded-lg border p-3 text-left transition-colors',
+                  announcementCardColors[colorType]
                 )}
               >
                 <div className='flex items-start gap-2.5'>
-                  <AnnouncementStatusDot type={item.type} />
+                  <AnnouncementStatusDot importance={importance} />
                   <div className='flex min-w-0 flex-1 flex-col gap-1'>
                     <p className='line-clamp-1 text-sm font-medium'>
                       {getPreviewText(item.content)}

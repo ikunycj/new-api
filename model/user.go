@@ -197,7 +197,9 @@ func generateDefaultSidebarConfigForRole(userRole int) string {
 	}
 
 	// 管理员区域 - 根据角色决定
-	if userRole == common.RoleAdminUser {
+	if userRole == common.RoleAgent {
+		defaultConfig["admin"] = map[string]bool{"enabled": true, "user": true, "agent_system_info": true}
+	} else if userRole == common.RoleAdminUser {
 		// 管理员可以访问管理员区域，但不能访问系统设置
 		defaultConfig["admin"] = map[string]interface{}{
 			"enabled":    true,
@@ -687,6 +689,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		return ErrUsernameEmpty
 	}
 	if err = tx.Model(&current).Omit(
+		"role", // Role/membership changes are applied together by SetUserRoleWithTx.
 		"quota", "used_quota", "request_count",
 		"created_at", "created_ip",
 		"last_login_at", "last_login_ip",

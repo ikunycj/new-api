@@ -19,7 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute } from '@tanstack/react-router'
 
 import { About } from '@/features/about'
+import { aboutContentQuery } from '@/features/about/api'
 
 export const Route = createFileRoute('/about/')({
+  beforeLoad: ({ context, preload }) => {
+    if (!preload) {
+      void context.queryClient.prefetchQuery(aboutContentQuery)
+    }
+  },
   component: About,
 })

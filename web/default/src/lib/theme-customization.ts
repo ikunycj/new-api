@@ -25,9 +25,14 @@ For commercial licensing, please contact support@quantumnous.com
 
 export const THEME_PRESETS = [
   {
+    value: 'ikun-love',
+    name: 'IKUN LOVE',
+    swatches: ['oklch(0.6652 0.1968 37.66)', 'oklch(0.7293 0.1063 215.98)'],
+  },
+  {
     value: 'default',
-    name: 'Default',
-    swatches: ['oklch(0.72 0.18 250)', 'oklch(0.7 0.12 280)'],
+    name: 'Minimal',
+    swatches: ['oklch(0.692 0.141 243.716)', 'oklch(0.95 0 0)'],
   },
   {
     // Inspired by Anthropic's official brand language: warm cream canvas
@@ -77,14 +82,47 @@ export const THEME_PRESETS = [
     name: 'Lavender Dream',
     swatches: ['oklch(0.5709 0.1808 306.89)', 'oklch(0.811 0.0589 201.14)'],
   },
-  {
-    value: 'ikun-love',
-    name: 'IKUN LOVE',
-    swatches: ['oklch(0.6652 0.1968 37.66)', 'oklch(0.7293 0.1063 215.98)'],
-  },
 ] as const
 
-export type ThemePreset = (typeof THEME_PRESETS)[number]['value']
+export type ThemePreset = (typeof THEME_PRESETS)[number]['value'] | 'custom'
+export const CUSTOM_COLOR_KEYS = [
+  'primary',
+  'secondary',
+  'background',
+  'foreground',
+  'border',
+  'success',
+  'warning',
+  'destructive',
+  'info',
+] as const
+export type CustomPalette = Record<(typeof CUSTOM_COLOR_KEYS)[number], string>
+export type CustomColors = { light: CustomPalette; dark: CustomPalette }
+
+export const DEFAULT_CUSTOM_COLORS: CustomColors = {
+  light: {
+    primary: '#2563eb',
+    secondary: '#e0e7ff',
+    background: '#ffffff',
+    foreground: '#171717',
+    border: '#d4d4d8',
+    success: '#15803d',
+    warning: '#d97706',
+    destructive: '#dc2626',
+    info: '#0369a1',
+  },
+  dark: {
+    primary: '#93c5fd',
+    secondary: '#27354b',
+    background: '#18181b',
+    foreground: '#fafafa',
+    border: '#52525b',
+    success: '#4ade80',
+    warning: '#fbbf24',
+    destructive: '#f87171',
+    info: '#38bdf8',
+  },
+}
 export type ThemeRadius = 'default' | 'none' | 'sm' | 'md' | 'lg' | 'xl'
 export type ThemeScale = 'default' | 'sm' | 'lg' | 'xl'
 export type ContentLayout = 'full' | 'centered'
@@ -118,6 +156,7 @@ export type ResolvedThemeFont = Exclude<ThemeFont, 'default'>
 export type ThemeCustomization = {
   mode: ThemeMode
   preset: ThemePreset
+  customColors?: CustomColors
   font: ThemeFont
   radius: ThemeRadius
   scale: ThemeScale
@@ -129,7 +168,7 @@ export type ThemeCustomization = {
 
 export const DEFAULT_THEME_CUSTOMIZATION: ThemeCustomization = {
   mode: 'system',
-  preset: 'default',
+  preset: 'ikun-love',
   font: 'default',
   radius: 'default',
   scale: 'default',

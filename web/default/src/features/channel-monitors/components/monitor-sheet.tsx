@@ -252,7 +252,7 @@ export function ChannelMonitorSheet(props: ChannelMonitorSheetProps) {
                 </div>
                 <MonitorHistoryBars
                   results={props.monitor.recent_results}
-                  compact
+                  size='compact'
                 />
               </div>
             )}

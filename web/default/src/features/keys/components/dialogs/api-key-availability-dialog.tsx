@@ -21,7 +21,6 @@ import {
   ArrowDown01Icon,
   Copy01Icon,
   DashboardSpeed01Icon,
-  InformationCircleIcon,
   ReloadIcon,
   Tick02Icon,
 } from '@hugeicons/core-free-icons'
@@ -40,6 +39,7 @@ import {
   AlertTitle,
 } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 import {
   Command,
   CommandEmpty,
@@ -48,6 +48,12 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Empty,
   EmptyDescription,
@@ -72,17 +78,23 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
+import { useApiKeyTestStore } from '@/stores/api-key-test-store'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   buildApiKeyTestCurlCommand,
+  fetchApiKeyFingerprintChallenge,
+  getApiKeyTestModels,
   getApiKeys,
   isApiKeyTestEndpoint,
-  selectApiKeyTestModel,
-  testApiKeyModel,
+  supportsApiKeyTestMode,
   type ApiKeyModel,
   type ApiKeyModelsResult,
-  type ApiKeyModelTestResult,
   type ApiKeyTestEndpoint,
+  type ApiKeyTestMode,
+  type ApiKeyTestScenario,
+  type ApiKeyTestShell,
 } from '../../api'
 import { API_KEY_STATUS } from '../../constants'
 import { useApiKeyModelCatalog } from '../../hooks/use-api-key-model-catalog'
@@ -92,6 +104,11 @@ import { ApiKeyAvailabilityResult } from './api-key-availability-result'
 
 const EMPTY_MODELS: ApiKeyModel[] = []
 const EMPTY_ENDPOINTS: ApiKeyTestEndpoint[] = []
+const TEST_TERMINALS = [
+  { shell: 'posix', label: 'macOS / Linux (Bash / zsh)' },
+  { shell: 'powershell', label: 'Windows PowerShell' },
+  { shell: 'cmd', label: 'Windows CMD' },
+] satisfies { shell: ApiKeyTestShell; label: string }[]
 
 type ApiKeyAvailabilityDialogProps = {
   apiBaseUrl: string
@@ -319,23 +336,28 @@ function ApiKeyCombobox(props: ApiKeyComboboxProps) {
 }
 
 export function ApiKeyAvailabilityDialog(props: ApiKeyAvailabilityDialogProps) {
+  const userId = useAuthStore((state) => state.auth.user?.id)
   return (
     <ApiKeyAvailabilityDialogContent
-      key={props.apiKey?.id ?? 'global'}
+      key={JSON.stringify([userId, props.apiBaseUrl, props.apiKey?.id])}
       {...props}
-      apiKey={props.apiKey}
+      userId={userId}
     />
   )
 }
 
-function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
+function ApiKeyAvailabilityDialogContent(
+  props: ApiKeyAvailabilityDialogProps & { userId?: number }
+) {
   const { t } = useTranslation()
   const { resolveRealKey, visibleApiKeys, refreshTrigger } = useApiKeys()
-  const requestVersionRef = useRef(0)
   const resolveRealKeyRef = useRef(resolveRealKey)
-  const [selectedApiKeyId, setSelectedApiKeyId] = useState<number | null>(
-    props.apiKey?.id ?? null
+  const [chosenKeyId, setChosenKeyId] = useState<number | null>(null)
+  const latestKeyId = useApiKeyTestStore(
+    (state) =>
+      state.records.find((test) => test.apiBaseUrl === props.apiBaseUrl)?.keyId
   )
+  const preferredKeyId = chosenKeyId ?? props.apiKey?.id ?? latestKeyId
   const [selectedTokenKey, setSelectedTokenKey] = useState(
     props.apiKey?.id && props.tokenKey ? props.tokenKey : ''
   )
@@ -343,19 +365,16 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
   const [isResolvingKey, setIsResolvingKey] = useState(false)
   const [keyResolutionFailed, setKeyResolutionFailed] = useState(false)
   const [selectedModelId, setSelectedModelId] = useState('')
+  const [selectedMode, setSelectedMode] = useState<ApiKeyTestMode | null>(null)
   const [selectedEndpoint, setSelectedEndpoint] =
     useState<ApiKeyTestEndpoint | null>(null)
-  const [isTesting, setIsTesting] = useState(false)
-  const [testResult, setTestResult] = useState<ApiKeyModelTestResult | null>(
-    null
-  )
   const { copiedText, copyToClipboard } = useCopyToClipboard({
     successMessage: t('Code copied'),
     errorMessage: t('Could not copy code'),
   })
 
   const apiKeysQuery = useQuery({
-    queryKey: ['api-key-availability-keys', refreshTrigger],
+    queryKey: ['api-key-availability-keys', props.userId, refreshTrigger],
     enabled: props.open,
     queryFn: async () => {
       const pageSize = 100
@@ -406,9 +425,19 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
       .sort((left, right) => left.name.localeCompare(right.name))
   }, [apiKeysQuery.data, props.apiKey, visibleApiKeys])
 
-  const selectedApiKey = availableApiKeys.find(
-    (apiKey) => apiKey.id === selectedApiKeyId
+  const selectedApiKey =
+    availableApiKeys.find((apiKey) => apiKey.id === preferredKeyId) ??
+    (preferredKeyId && apiKeysQuery.isPending ? undefined : availableApiKeys[0])
+  const selectedApiKeyId = selectedApiKey?.id
+  const record = useApiKeyTestStore((state) =>
+    state.records.find(
+      (test) =>
+        test.apiBaseUrl === props.apiBaseUrl &&
+        test.keyId === (selectedApiKeyId ?? preferredKeyId)
+    )
   )
+  const saved = record?.pending ?? record?.completed
+  const isTesting = Boolean(record?.pending)
   const apiKeysFailure =
     apiKeysQuery.data?.success === false ? apiKeysQuery.data : null
 
@@ -417,25 +446,8 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
   }, [resolveRealKey])
 
   useEffect(() => {
-    if (
-      !props.open ||
-      availableApiKeys.length === 0 ||
-      availableApiKeys.some((apiKey) => apiKey.id === selectedApiKeyId)
-    ) {
-      return
-    }
+    if (!props.open || selectedApiKeyId === undefined) return
 
-    const defaultApiKey =
-      availableApiKeys.find((apiKey) => apiKey.id === props.apiKey?.id) ??
-      availableApiKeys[0]
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSelectedApiKeyId(defaultApiKey.id)
-  }, [availableApiKeys, props.apiKey?.id, props.open, selectedApiKeyId])
-
-  useEffect(() => {
-    if (!props.open || selectedApiKeyId === null) return
-
-    const requestVersion = ++requestVersionRef.current
     let cancelled = false
     setIsResolvingKey(true)
     setKeyResolutionFailed(false)
@@ -450,7 +462,7 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
     }
 
     void resolveRealKeyRef.current(selectedApiKeyId).then((key) => {
-      if (cancelled || requestVersionRef.current !== requestVersion) return
+      if (cancelled) return
       setSelectedTokenKey(key ?? '')
       setKeyResolutionFailed(!key)
       setIsResolvingKey(false)
@@ -475,45 +487,96 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
   })
 
   const modelsResult = modelsQuery.data
+  const { data: leaderboards, isLoading: loadingLeaderboard } =
+    useModelLeaderboards(props.open)
+  const loadingModels = modelsQuery.isPending || loadingLeaderboard
+  const recommendedModels = leaderboards?.recommended_models
   const models = useMemo(() => {
-    if (!modelsResult?.success) return EMPTY_MODELS
-    return modelsResult.models
-      .filter((model) =>
-        model.supportedEndpointTypes.some(isApiKeyTestEndpoint)
-      )
-      .sort((left, right) => left.id.localeCompare(right.id))
-  }, [modelsResult])
+    if (!modelsResult?.success || loadingLeaderboard) return EMPTY_MODELS
+    return getApiKeyTestModels(modelsResult.models, recommendedModels ?? [])
+  }, [modelsResult, recommendedModels, loadingLeaderboard])
   const modelsFailure: Extract<ApiKeyModelsResult, { success: false }> | null =
     modelsResult?.success === false ? modelsResult : null
-  const selectedModel = selectApiKeyTestModel(
-    models,
-    selectedModelId,
-    selectedApiKey
-  )
+  const preferredModelId = selectedModelId || saved?.model
+  const selectedModel =
+    models.find((model) => model.id === preferredModelId) ?? models[0]
   const availableEndpoints =
     selectedModel?.supportedEndpointTypes.filter(isApiKeyTestEndpoint) ??
     EMPTY_ENDPOINTS
+  const preferredEndpoint = selectedEndpoint ?? saved?.endpoint
   const activeEndpoint =
-    selectedEndpoint && availableEndpoints.includes(selectedEndpoint)
-      ? selectedEndpoint
+    preferredEndpoint && availableEndpoints.includes(preferredEndpoint)
+      ? preferredEndpoint
       : availableEndpoints[0]
-  const curlCommand = useMemo(() => {
+  const preferredMode = selectedMode ?? saved?.mode ?? 'availability'
+  const activeMode =
+    activeEndpoint && supportsApiKeyTestMode(activeEndpoint, preferredMode)
+      ? preferredMode
+      : 'availability'
+  const completed = record?.completed
+  const showResult =
+    completed &&
+    !isTesting &&
+    ((!selectedModelId && !selectedEndpoint && !selectedMode) ||
+      (completed.model === selectedModel?.id &&
+        completed.endpoint === activeEndpoint &&
+        completed.mode === activeMode))
+  const modeItems = [
+    { value: 'availability', label: t('Availability test') },
+    { value: 'fingerprint', label: t('Fingerprint test') },
+    { value: 'pelican', label: t('Pelican test') },
+  ] satisfies { value: ApiKeyTestMode; label: string }[]
+  const supportedModes = modeItems.filter(
+    ({ value }) =>
+      activeEndpoint && supportsApiKeyTestMode(activeEndpoint, value)
+  )
+  const challengeQuery = useQuery({
+    queryKey: ['api-key-fingerprint-challenge', selectedApiKeyId, props.open],
+    queryFn: fetchApiKeyFingerprintChallenge,
+    enabled: props.open && activeMode === 'fingerprint',
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+  const scenario = useMemo<ApiKeyTestScenario | null>(() => {
+    if (activeMode !== 'fingerprint') return { mode: activeMode }
+    if (!challengeQuery.data) return null
+    return { mode: activeMode, ...challengeQuery.data }
+  }, [activeMode, challengeQuery.data])
+  const challengeFailed = activeMode === 'fingerprint' && challengeQuery.isError
+  const terminalCommands = useMemo(() => {
     if (
       !props.apiBaseUrl ||
       !selectedTokenKey ||
       !selectedModel ||
-      !activeEndpoint
+      !activeEndpoint ||
+      !scenario
     ) {
-      return null
+      return []
     }
 
-    return buildApiKeyTestCurlCommand(
-      props.apiBaseUrl,
-      selectedTokenKey,
-      selectedModel.id,
-      activeEndpoint
-    )
-  }, [activeEndpoint, props.apiBaseUrl, selectedModel, selectedTokenKey])
+    return TEST_TERMINALS.flatMap(({ shell, label }) => {
+      const command = buildApiKeyTestCurlCommand(
+        props.apiBaseUrl,
+        selectedTokenKey,
+        selectedModel.id,
+        activeEndpoint,
+        shell,
+        scenario
+      )
+      return command ? [{ shell, label, command }] : []
+    })
+  }, [
+    activeEndpoint,
+    props.apiBaseUrl,
+    scenario,
+    selectedModel,
+    selectedTokenKey,
+  ])
+  const isWindows = /\bWindows\b/i.test(globalThis.navigator?.userAgent ?? '')
+  const defaultTerminal = terminalCommands.find(
+    ({ shell }) => shell === (isWindows ? 'cmd' : 'posix')
+  )
   const endpointItems = useMemo(
     () =>
       availableEndpoints.map((endpointType) => ({
@@ -524,16 +587,14 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
   )
 
   const resetInteractionState = () => {
-    requestVersionRef.current += 1
-    setSelectedApiKeyId(null)
+    setChosenKeyId(null)
     setSelectedTokenKey('')
     setKeyResolutionAttempt(0)
     setIsResolvingKey(false)
     setKeyResolutionFailed(false)
     setSelectedModelId('')
     setSelectedEndpoint(null)
-    setIsTesting(false)
-    setTestResult(null)
+    setSelectedMode(null)
   }
 
   const handleOpenChange = (open: boolean) => {
@@ -543,33 +604,26 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
 
   const handleApiKeyChange = (apiKey: ApiKey) => {
     if (apiKey.id === selectedApiKeyId) return
-    requestVersionRef.current += 1
-    setSelectedApiKeyId(apiKey.id)
+    setChosenKeyId(apiKey.id)
     setSelectedTokenKey('')
     setKeyResolutionAttempt(0)
     setIsResolvingKey(false)
     setKeyResolutionFailed(false)
     setSelectedModelId('')
     setSelectedEndpoint(null)
-    setTestResult(null)
+    setSelectedMode(null)
   }
 
   const handleModelChange = (model: ApiKeyModel) => {
-    requestVersionRef.current += 1
-    setIsTesting(false)
     setSelectedModelId(model.id)
     setSelectedEndpoint(
       model.supportedEndpointTypes.find(isApiKeyTestEndpoint) ?? null
     )
-    setTestResult(null)
   }
 
   const handleEndpointChange = (endpointType: string | null) => {
     if (!endpointType) return
-    requestVersionRef.current += 1
-    setIsTesting(false)
     setSelectedEndpoint(endpointType as ApiKeyTestEndpoint)
-    setTestResult(null)
   }
 
   const handleTest = async () => {
@@ -578,39 +632,31 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
       !activeEndpoint ||
       !selectedApiKey ||
       !selectedTokenKey ||
+      !scenario ||
       isResolvingKey ||
       isTesting
     ) {
       return
     }
 
-    const requestVersion = ++requestVersionRef.current
-    setIsTesting(true)
-    setTestResult(null)
-
-    const result = await testApiKeyModel(
-      props.apiBaseUrl,
-      selectedTokenKey,
-      selectedModel.id,
-      activeEndpoint
-    )
-    if (requestVersionRef.current !== requestVersion) return
-
-    setTestResult(result)
-    setIsTesting(false)
-  }
-
-  const handleCopyCurl = () => {
-    if (!curlCommand) return
-    void copyToClipboard(curlCommand)
+    await useApiKeyTestStore
+      .getState()
+      .start(
+        props.apiBaseUrl,
+        selectedApiKey.id,
+        selectedTokenKey,
+        selectedModel.id,
+        activeEndpoint,
+        scenario
+      )
   }
 
   let testButtonLabel = t('Start test')
   if (isTesting) {
     testButtonLabel = t('Testing...')
-  } else if (isResolvingKey || modelsQuery.isPending) {
+  } else if (isResolvingKey || loadingModels || challengeQuery.isLoading) {
     testButtonLabel = t('Loading...')
-  } else if (testResult) {
+  } else if (showResult) {
     testButtonLabel = t('Test again')
   }
 
@@ -736,7 +782,7 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
         <AlertDescription>{t('Not available')}</AlertDescription>
       </Alert>
     )
-  } else if (modelsQuery.isPending) {
+  } else if (loadingModels) {
     modelTestContent = (
       <div
         className='flex flex-col gap-4'
@@ -800,8 +846,8 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
   } else {
     modelTestContent = (
       <>
-        <div className='flex flex-col gap-4'>
-          <div className='flex flex-col gap-2'>
+        <div className='grid min-w-0 gap-4 sm:grid-cols-2'>
+          <div className='flex min-w-0 flex-col gap-2 sm:col-span-2'>
             <Label htmlFor='api-key-test-model'>{t('Test Model')}</Label>
             <ModelCombobox
               models={models}
@@ -847,61 +893,131 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
               </p>
             )}
           </div>
+          <div className='flex min-w-0 flex-col gap-2'>
+            <Label htmlFor='api-key-test-mode'>{t('Test Mode')}</Label>
+            <Select
+              items={supportedModes}
+              value={activeMode}
+              disabled={isTesting || supportedModes.length < 2}
+              onValueChange={(value) => {
+                if (!value || value === activeMode) return
+                setSelectedMode(value)
+              }}
+            >
+              <SelectTrigger id='api-key-test-mode' className='w-full min-w-0'>
+                <SelectValue className='min-w-0 truncate' />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger={false}>
+                <SelectGroup>
+                  {supportedModes.map(({ value, label }) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
-        <Alert>
-          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden='true' />
-          <AlertTitle>{t('Notice')}</AlertTitle>
-          <AlertDescription>
-            {t(
-              'The test sends a real model request and consumes quota. Image models may cost more.'
-            )}
-          </AlertDescription>
-        </Alert>
-
-        <ApiKeyAvailabilityResult
-          model={selectedModel.id}
-          result={testResult}
-        />
+        {challengeFailed && (
+          <Alert variant='destructive'>
+            <HugeiconsIcon icon={AlertCircleIcon} aria-hidden='true' />
+            <AlertTitle>{t('Failed to load fingerprint challenge')}</AlertTitle>
+            <AlertAction>
+              <Button
+                variant='outline'
+                size='sm'
+                disabled={challengeQuery.isFetching}
+                onClick={() => void challengeQuery.refetch()}
+              >
+                {t('Retry')}
+              </Button>
+            </AlertAction>
+          </Alert>
+        )}
+        {!challengeFailed && !isTesting && !showResult && (
+          <ApiKeyAvailabilityResult
+            model={selectedModel.id}
+            mode={activeMode}
+            result={null}
+          />
+        )}
       </>
     )
   }
 
   const footer = (
     <>
-      <Button variant='outline' onClick={() => handleOpenChange(false)}>
+      {defaultTerminal ? (
+        <ButtonGroup aria-label={t('Copy ready-to-run curl')}>
+          <Button
+            variant='outline'
+            title={defaultTerminal.label}
+            disabled={isResolvingKey}
+            onClick={() => void copyToClipboard(defaultTerminal.command)}
+          >
+            <HugeiconsIcon
+              icon={
+                terminalCommands.some(({ command }) => command === copiedText)
+                  ? Tick02Icon
+                  : Copy01Icon
+              }
+              data-icon='inline-start'
+              aria-hidden='true'
+            />
+            {t('Copy ready-to-run curl')}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant='outline' size='icon' />}
+              aria-label={t('Terminal')}
+              title={t('Terminal')}
+              disabled={isResolvingKey}
+            >
+              <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden='true' />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end'>
+              {terminalCommands.map(({ shell, label, command }) => (
+                <DropdownMenuItem
+                  key={shell}
+                  onClick={() => void copyToClipboard(command)}
+                >
+                  {label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ButtonGroup>
+      ) : null}
+      <Button
+        variant='outline'
+        onClick={() => {
+          if (record?.pending) useApiKeyTestStore.getState().cancel(record)
+          handleOpenChange(false)
+        }}
+      >
         {t('Cancel')}
       </Button>
-      {curlCommand ? (
-        <Button
-          variant='outline'
-          onClick={handleCopyCurl}
-          disabled={isResolvingKey}
-          aria-label={t('Copy ready-to-run curl')}
-        >
-          <HugeiconsIcon
-            icon={copiedText === curlCommand ? Tick02Icon : Copy01Icon}
-            data-icon='inline-start'
-            aria-hidden='true'
-          />
-          {t('Copy ready-to-run curl')}
-        </Button>
-      ) : null}
       <Button
         onClick={() => void handleTest()}
         disabled={
           isTesting ||
           isResolvingKey ||
-          modelsQuery.isPending ||
+          loadingModels ||
           modelsQuery.isError ||
           Boolean(modelsFailure) ||
           !selectedApiKey ||
           !selectedTokenKey ||
           !selectedModel ||
+          !scenario ||
           !activeEndpoint
         }
       >
-        {isTesting || isResolvingKey || modelsQuery.isPending ? (
+        {isTesting ||
+        isResolvingKey ||
+        loadingModels ||
+        challengeQuery.isLoading ? (
           <Spinner data-icon='inline-start' />
         ) : (
           <HugeiconsIcon
@@ -932,9 +1048,6 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
           <span>{t('Test API availability')}</span>
         </span>
       }
-      description={t(
-        'Select an API key and a supported model, then send a short test request.'
-      )}
       contentClassName='sm:max-w-xl'
       titleClassName='pr-10'
       bodyClassName='flex flex-col gap-4'
@@ -970,6 +1083,13 @@ function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
 
       {apiKeySelectionContent}
       {modelTestContent}
+      {showResult && (
+        <ApiKeyAvailabilityResult
+          model={completed.model}
+          mode={completed.mode}
+          result={completed.result}
+        />
+      )}
     </Dialog>
   )
 }

@@ -16,11 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { queryOptions } from '@tanstack/react-query'
+
 import { api } from '@/lib/api'
 
 import type { AboutResponse } from './types'
 
-export async function getAboutContent() {
-  const res = await api.get<AboutResponse>('/api/about')
-  return res.data
-}
+export const aboutContentQuery = queryOptions({
+  queryKey: ['about-content'],
+  queryFn: async () => {
+    const res = await api.get<AboutResponse>('/api/about')
+    return res.data
+  },
+})

@@ -22,6 +22,12 @@ import type { TimeGranularity } from '@/lib/time'
 // Quota & Usage Data Types
 // ============================================================================
 
+export interface ConsoleChartRange {
+  scope: 'console'
+  start_timestamp: number
+  end_timestamp: number
+}
+
 export interface QuotaDataItem {
   id?: number
   user_id?: number
@@ -250,12 +256,23 @@ export interface ProcessedUserChartData {
 // ============================================================================
 
 export interface AnnouncementItem {
-  id?: number
+  id?: number | string
   content: string
   publishDate?: string
+  expiresAt?: string
+  pinned?: boolean
+  silent?: boolean
+  importance?: number
   type?: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
   extra?: string
 }
+
+export type AnnouncementIndexEntry = Partial<
+  Pick<
+    AnnouncementItem,
+    'id' | 'content' | 'publishDate' | 'expiresAt' | 'extra' | 'type'
+  >
+>
 
 // ============================================================================
 // FAQ Types

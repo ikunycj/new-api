@@ -23,6 +23,7 @@ import type {
   BatchDeleteParams,
   BatchSetTagParams,
   Channel,
+  ChannelPageMetrics,
   ChannelBalanceResponse,
   ChannelIQTestEngine,
   ChannelIQTestHistory,
@@ -93,6 +94,20 @@ export async function getChannelDefaultBaseUrls(): Promise<string[]> {
   const res = await api.get('/api/channel/default_base_urls')
   if (!res.data.success) throw new Error(res.data.message)
   return res.data.data
+}
+
+export async function getChannelPageMetrics(
+  ids: number[], group: string, model: string, signal: AbortSignal
+): Promise<Record<number, ChannelPageMetrics>> {
+  const metrics: Record<number, ChannelPageMetrics> = {}
+  for (let offset = 0; offset < ids.length; offset += 1000) {
+    const res = await api.post('/api/channel/runtime-metrics', {
+      ids: ids.slice(offset, offset + 1000), group, model,
+    }, channelActionConfig({ signal }))
+    if (!res.data.success) throw new Error(res.data.message)
+    Object.assign(metrics, res.data.data)
+  }
+  return metrics
 }
 
 /**

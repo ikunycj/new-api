@@ -19,70 +19,83 @@ For commercial licensing, please contact support@quantumnous.com
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-interface NotificationState {
-  // Last read Notice content signature (full trimmed message)
-  lastReadNotice: string
-  // Array of read announcement keys (id or content hash)
-  readAnnouncementKeys: string[]
-  // Timestamp of last "Close Today" action
-  closedUntilDate: string | null
+import type { AnnouncementIndexEntry } from '@/features/dashboard/types'
 
-  // Actions
-  markNoticeRead: (noticeContent: string) => void
-  markAnnouncementsRead: (keys: string[]) => void
-  setClosedUntilDate: (date: string | null) => void
-  isAnnouncementRead: (key: string) => boolean
-  isNoticeClosed: () => boolean
+export function getAnnouncementKey(item: AnnouncementIndexEntry): string {
+  if (item.id !== undefined && item.id !== null) {
+    return `id:${item.id}`
+  }
+
+  // Older announcements have no ID. Keep their existing acknowledgment keys.
+  const content = JSON.stringify([
+    item.publishDate,
+    item.content,
+    item.extra,
+    item.type,
+  ])
+  let hash = 0
+  for (let i = 0; i < content.length; i++) {
+    hash = ((hash << 5) - hash + content.charCodeAt(i)) | 0
+  }
+  return `hash:${hash.toString(36)}`
 }
 
-/**
- * Notification store for tracking read status of Notice and Announcements
- * Persists to localStorage to maintain state across sessions
- */
+interface NotificationState {
+  acknowledged: Record<string, string[]>
+  acknowledge: (reader: string, keys: string[]) => void
+}
+
+export function mergeAnnouncementAcknowledgments(
+  persistedState: unknown
+): Pick<NotificationState, 'acknowledged'> {
+  const state =
+    typeof persistedState === 'object' && persistedState !== null
+      ? (persistedState as Record<string, unknown>)
+      : {}
+  const acknowledged: Record<string, string[]> = {}
+
+  for (const records of [state.acknowledged, state.dismissedPopups]) {
+    if (
+      typeof records !== 'object' ||
+      records === null ||
+      Array.isArray(records)
+    ) {
+      continue
+    }
+    for (const [reader, keys] of Object.entries(records)) {
+      if (!Array.isArray(keys)) continue
+      acknowledged[reader] = [
+        ...new Set([
+          ...(acknowledged[reader] ?? []),
+          ...keys.filter((key): key is string => typeof key === 'string'),
+        ]),
+      ]
+    }
+  }
+
+  return { acknowledged }
+}
+
 export const useNotificationStore = create<NotificationState>()(
   persist(
-    (set, get) => ({
-      lastReadNotice: '',
-      readAnnouncementKeys: [],
-      closedUntilDate: null,
-
-      markNoticeRead: (noticeContent: string) => {
-        // Persist the full trimmed content so edits beyond 100 chars register
-        const normalizedContent = noticeContent.trim()
-        set({ lastReadNotice: normalizedContent })
-      },
-
-      markAnnouncementsRead: (keys: string[]) => {
+    (set) => ({
+      acknowledged: {},
+      acknowledge: (reader, keys) => {
         set((state) => ({
-          readAnnouncementKeys: [
-            ...new Set([...state.readAnnouncementKeys, ...keys]),
-          ],
+          acknowledged: {
+            ...state.acknowledged,
+            [reader]: [
+              ...new Set([...(state.acknowledged[reader] ?? []), ...keys]),
+            ],
+          },
         }))
-      },
-
-      setClosedUntilDate: (date: string | null) => {
-        set({ closedUntilDate: date })
-      },
-
-      isAnnouncementRead: (key: string) => {
-        return get().readAnnouncementKeys.includes(key)
-      },
-
-      isNoticeClosed: () => {
-        const { closedUntilDate } = get()
-        if (!closedUntilDate) return false
-
-        const today = new Date().toDateString()
-        return closedUntilDate === today
       },
     }),
     {
-      name: 'notification-storage',
-      partialize: (state) => ({
-        lastReadNotice: state.lastReadNotice,
-        readAnnouncementKeys: state.readAnnouncementKeys,
-        closedUntilDate: state.closedUntilDate,
-      }),
+      name: 'announcement-acknowledgments',
+      version: 1,
+      partialize: (state) => ({ acknowledged: state.acknowledged }),
+      migrate: mergeAnnouncementAcknowledgments,
     }
   )
 )

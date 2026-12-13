@@ -17,18 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Plus, Trash2, Save } from 'lucide-react'
+import { Plus } from 'lucide-react'
+import { nanoid } from 'nanoid'
 import { useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
 
+import { AnnouncementStars } from '@/components/announcement-stars'
 import { StaticDataTable } from '@/components/data-table/static/static-data-table'
-import { StaticRowActions } from '@/components/data-table/static/static-row-actions'
 import { DateTimePicker } from '@/components/datetime-picker'
 import { Dialog } from '@/components/dialog'
-import { StatusBadge } from '@/components/status-badge'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,7 +40,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
@@ -50,7 +49,6 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -59,18 +57,32 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import { getAnnouncementBodyText } from '@/features/dashboard/lib/text'
+import { useAnnouncementClock } from '@/hooks/use-announcement-clock'
+import { getAnnouncementImportance } from '@/lib/announcement-importance'
 import dayjs from '@/lib/dayjs'
 
+import { FormDirtyIndicator } from '../components/form-dirty-indicator'
 import { SettingsSwitchField } from '../components/settings-form-layout'
+import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
 
 type Announcement = {
-  id: number
+  id?: number | string
+  expiresAt?: string
+  withdrawn?: boolean
+  pinned?: boolean
   content: string
   publishDate: string
-  type: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
+  importance: number
   extra?: string
 }
 
@@ -79,55 +91,34 @@ type AnnouncementsSectionProps = {
   data: string
 }
 
-const announcementSchema = z.object({
-  content: z
-    .string()
-    .min(1, 'Content is required')
-    .max(500, 'Content must be less than 500 characters'),
-  publishDate: z.string().min(1, 'Publish date is required'),
-  type: z.enum(['default', 'ongoing', 'success', 'warning', 'error']),
-  extra: z
-    .string()
-    .max(100, 'Extra must be less than 100 characters')
-    .optional(),
-})
+const announcementSchema = z
+  .object({
+    content: z.string().min(1, '请输入标题').max(500, '标题最多 500 个字符'),
+    publishDate: z.string().min(1, 'Publish date is required'),
+    expiresAt: z.string().optional(),
+    pinned: z.boolean(),
+    importance: z.number().int().min(1).max(5),
+    extra: z.string().optional(),
+  })
+  .refine(
+    (item) =>
+      !item.expiresAt ||
+      Date.parse(item.expiresAt) > Date.parse(item.publishDate),
+    {
+      path: ['expiresAt'],
+      message: '下架时间必须晚于发布时间',
+    }
+  )
 
 type AnnouncementFormValues = z.infer<typeof announcementSchema>
 
 const ANNOUNCEMENT_FORM_ID = 'announcement-form'
+const ANNOUNCEMENT_DATE_FORMAT = 'YYYY-MM-DD HH:mm'
 
-const typeOptions = [
-  {
-    value: 'default',
-    label: 'Default',
-    color: 'bg-gray-500',
-    badgeVariant: 'neutral' as const,
-  },
-  {
-    value: 'ongoing',
-    label: 'Ongoing',
-    color: 'bg-blue-500',
-    badgeVariant: 'info' as const,
-  },
-  {
-    value: 'success',
-    label: 'Success',
-    color: 'bg-green-500',
-    badgeVariant: 'success' as const,
-  },
-  {
-    value: 'warning',
-    label: 'Warning',
-    color: 'bg-orange-500',
-    badgeVariant: 'warning' as const,
-  },
-  {
-    value: 'error',
-    label: 'Error',
-    color: 'bg-red-500',
-    badgeVariant: 'danger' as const,
-  },
-]
+const importanceOptions = [1, 2, 3, 4, 5].map((value) => ({
+  value,
+  label: <AnnouncementStars importance={value} />,
+}))
 
 export function AnnouncementsSection({
   enabled,
@@ -135,45 +126,50 @@ export function AnnouncementsSection({
 }: AnnouncementsSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
-  const [announcements, setAnnouncements] = useState<Announcement[]>([])
+  const [draft, setDraft] = useState(data)
+  useEffect(() => setDraft(data), [data])
+  const hasChanges = draft !== data
   const [isEnabled, setIsEnabled] = useState(enabled)
-  const [hasChanges, setHasChanges] = useState(false)
-  const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [showDialog, setShowDialog] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [editingAnnouncement, setEditingAnnouncement] =
     useState<Announcement | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<'single' | 'batch'>('single')
 
   const form = useForm<AnnouncementFormValues>({
     resolver: zodResolver(announcementSchema),
     defaultValues: {
       content: '',
       publishDate: new Date().toISOString(),
-      type: 'default',
+      expiresAt: undefined,
+      pinned: true,
+      importance: 1,
       extra: '',
     },
   })
 
-  useEffect(() => {
+  const announcements = useMemo<Announcement[]>(() => {
     try {
-      const parsed = JSON.parse(data || '[]')
-      if (Array.isArray(parsed)) {
-        setAnnouncements(
-          parsed.map((item, idx) => ({
-            ...item,
-            id: item.id || idx + 1,
-          }))
-        )
-      }
+      const parsed = JSON.parse(draft || '[]')
+      if (!Array.isArray(parsed)) return []
+      return parsed.map((item) => {
+        const { type, ...fields } = item
+        // Older announcements without an ID include type in their read key.
+        if (item.id == null && type !== undefined) fields.type = type
+        return { ...fields, importance: getAnnouncementImportance(item) }
+      })
     } catch {
-      setAnnouncements([])
+      return []
     }
-  }, [data])
+  }, [draft])
+  const now = useAnnouncementClock(announcements)
 
   useEffect(() => {
     setIsEnabled(enabled)
   }, [enabled])
+
+  const saveAnnouncements = () => {
+    updateOption.mutate({ key: 'console_setting.announcements', value: draft })
+  }
 
   const handleToggleEnabled = async (checked: boolean) => {
     try {
@@ -193,7 +189,9 @@ export function AnnouncementsSection({
     form.reset({
       content: '',
       publishDate: new Date().toISOString(),
-      type: 'default',
+      expiresAt: undefined,
+      pinned: true,
+      importance: 1,
       extra: '',
     })
     setShowDialog(true)
@@ -204,7 +202,9 @@ export function AnnouncementsSection({
     form.reset({
       content: announcement.content,
       publishDate: announcement.publishDate,
-      type: announcement.type,
+      expiresAt: announcement.expiresAt,
+      pinned: announcement.pinned ?? false,
+      importance: announcement.importance,
       extra: announcement.extra || '',
     })
     setShowDialog(true)
@@ -212,80 +212,41 @@ export function AnnouncementsSection({
 
   const handleDelete = (announcement: Announcement) => {
     setEditingAnnouncement(announcement)
-    setDeleteTarget('single')
     setShowDeleteDialog(true)
   }
 
-  const handleBatchDelete = () => {
-    if (selectedIds.length === 0) {
-      toast.error(t('Please select items to delete'))
-      return
-    }
-    setDeleteTarget('batch')
-    setShowDeleteDialog(true)
+  const setAnnouncementFlag = (
+    announcement: Announcement,
+    flag: 'pinned' | 'withdrawn',
+    checked: boolean
+  ) => {
+    const updated = announcements.map((item) =>
+      item === announcement ? { ...item, [flag]: checked } : item
+    )
+    setDraft(JSON.stringify(updated))
   }
 
   const confirmDelete = () => {
-    if (deleteTarget === 'single' && editingAnnouncement) {
-      setAnnouncements((prev) =>
-        prev.filter((item) => item.id !== editingAnnouncement.id)
-      )
-      setHasChanges(true)
-      toast.success(t('Announcement deleted. Click "Save Settings" to apply.'))
-    } else if (deleteTarget === 'batch') {
-      setAnnouncements((prev) =>
-        prev.filter((item) => !selectedIds.includes(item.id))
-      )
-      setSelectedIds([])
-      setHasChanges(true)
-      toast.success(
-        t('{{count}} announcements deleted. Click "Save Settings" to apply.', {
-          count: selectedIds.length,
-        })
-      )
-    }
+    if (!editingAnnouncement) return
+    const remaining = announcements.filter(
+      (item) => item !== editingAnnouncement
+    )
+    setDraft(JSON.stringify(remaining))
     setShowDeleteDialog(false)
     setEditingAnnouncement(null)
   }
 
   const handleSubmitForm = (values: AnnouncementFormValues) => {
     if (editingAnnouncement) {
-      setAnnouncements((prev) =>
-        prev.map((item) =>
-          item.id === editingAnnouncement.id ? { ...item, ...values } : item
-        )
+      const updated = announcements.map((item) =>
+        item === editingAnnouncement ? { ...item, ...values } : item
       )
-      toast.success(t('Announcement updated. Click "Save Settings" to apply.'))
+      setDraft(JSON.stringify(updated))
     } else {
-      const newId = Math.max(...announcements.map((item) => item.id), 0) + 1
-      setAnnouncements((prev) => [...prev, { id: newId, ...values }])
-      toast.success(t('Announcement added. Click "Save Settings" to apply.'))
+      const newId = nanoid()
+      setDraft(JSON.stringify([...announcements, { id: newId, ...values }]))
     }
-    setHasChanges(true)
     setShowDialog(false)
-  }
-
-  const handleSaveAll = async () => {
-    try {
-      await updateOption.mutateAsync({
-        key: 'console_setting.announcements',
-        value: JSON.stringify(announcements),
-      })
-      setHasChanges(false)
-      toast.success(t('Announcements saved successfully'))
-    } catch {
-      toast.error(t('Failed to save announcements'))
-    }
-  }
-
-  const toggleSelectAll = (checked: boolean) => {
-    setSelectedIds(checked ? announcements.map((item) => item.id) : [])
-  }
-
-  const toggleSelectOne = (id: number, checked: boolean) => {
-    setSelectedIds((prev) =>
-      checked ? [...prev, id] : prev.filter((item) => item !== id)
-    )
   }
 
   const sortedAnnouncements = useMemo(() => {
@@ -296,49 +257,21 @@ export function AnnouncementsSection({
     })
   }, [announcements])
 
-  const getRelativeTime = (date: string) => {
-    const now = new Date()
-    const past = new Date(date)
-    const diffMs = now.getTime() - past.getTime()
-    const diffMins = Math.floor(diffMs / 60000)
-    const diffHours = Math.floor(diffMins / 60)
-    const diffDays = Math.floor(diffHours / 24)
-
-    if (diffMins < 60) return `${diffMins}m ago`
-    if (diffHours < 24) return `${diffHours}h ago`
-    return `${diffDays}d ago`
-  }
-
   return (
     <SettingsSection title={t('Announcements')}>
-      <div className='space-y-4'>
-        <h3 className='text-base font-semibold'>{t('Announcements')}</h3>
+      <SettingsPageFormActions
+        onSave={saveAnnouncements}
+        isSaving={updateOption.isPending}
+        isSaveDisabled={!hasChanges}
+        saveLabel='Save'
+      />
+      <FormDirtyIndicator isDirty={hasChanges} />
+      <fieldset className='min-w-0 space-y-4' disabled={updateOption.isPending}>
         <div className='flex flex-wrap items-center justify-between gap-2'>
-          <div className='flex flex-wrap items-center gap-2'>
-            <Button onClick={handleAdd} size='sm'>
-              <Plus className='mr-2 h-4 w-4' />
-              {t('Add Announcement')}
-            </Button>
-            <Button
-              onClick={handleBatchDelete}
-              size='sm'
-              variant='destructive'
-              disabled={selectedIds.length === 0}
-            >
-              <Trash2 className='mr-2 h-4 w-4' />
-              {t('Delete (')}
-              {selectedIds.length})
-            </Button>
-            <Button
-              onClick={handleSaveAll}
-              size='sm'
-              variant='secondary'
-              disabled={!hasChanges || updateOption.isPending}
-            >
-              <Save className='mr-2 h-4 w-4' />
-              {updateOption.isPending ? t('Saving...') : t('Save Settings')}
-            </Button>
-          </div>
+          <Button type='button' onClick={handleAdd} size='sm'>
+            <Plus className='mr-2 h-4 w-4' />
+            {t('Add Announcement')}
+          </Button>
           <SettingsSwitchField
             checked={isEnabled}
             onCheckedChange={handleToggleEnabled}
@@ -349,93 +282,140 @@ export function AnnouncementsSection({
 
         <StaticDataTable
           data={sortedAnnouncements}
-          getRowKey={(announcement) => announcement.id}
+          getRowKey={(announcement, index) => announcement.id ?? index}
           emptyContent={t(
             'No announcements yet. Click "Add Announcement" to create one.'
           )}
           columns={[
             {
-              id: 'select',
-              header: (
-                <Checkbox
-                  checked={
-                    selectedIds.length === announcements.length &&
-                    announcements.length > 0
-                  }
-                  onCheckedChange={toggleSelectAll}
-                />
-              ),
-              className: 'w-12',
-              cell: (announcement) => (
-                <Checkbox
-                  checked={selectedIds.includes(announcement.id)}
-                  onCheckedChange={(checked) =>
-                    toggleSelectOne(announcement.id, checked as boolean)
-                  }
-                />
-              ),
-            },
-            {
               id: 'content',
-              header: t('Content'),
+              header: t('Title'),
               cellClassName: 'max-w-xs truncate',
               cell: (announcement) => announcement.content,
             },
             {
               id: 'publish-date',
               header: t('Publish Date'),
-              cell: (announcement) => (
-                <div className='flex flex-col gap-1'>
-                  <span className='text-sm font-medium'>
-                    {getRelativeTime(announcement.publishDate)}
-                  </span>
-                  <span className='text-muted-foreground text-xs'>
-                    {dayjs(announcement.publishDate).format(
-                      'YYYY-MM-DD HH:mm:ss'
-                    )}
-                  </span>
-                </div>
-              ),
+              cell: (announcement) =>
+                dayjs(announcement.publishDate).format(
+                  ANNOUNCEMENT_DATE_FORMAT
+                ),
             },
             {
-              id: 'type',
-              header: t('Type'),
+              id: 'expires-at',
+              header: '下架时间',
+              cell: (announcement) =>
+                announcement.expiresAt
+                  ? dayjs(announcement.expiresAt).format(
+                      ANNOUNCEMENT_DATE_FORMAT
+                    )
+                  : '永久',
+            },
+            {
+              id: 'importance',
+              header: '重要星级',
               cell: (announcement) => (
-                <StatusBadge
-                  label={
-                    typeOptions.find((opt) => opt.value === announcement.type)
-                      ?.label
-                  }
-                  variant={
-                    typeOptions.find((opt) => opt.value === announcement.type)
-                      ?.badgeVariant ?? 'neutral'
-                  }
-                  copyable={false}
-                />
+                <AnnouncementStars importance={announcement.importance} />
               ),
             },
             {
               id: 'extra',
-              header: t('Extra'),
+              header: t('Content'),
               cellClassName: 'text-muted-foreground max-w-xs truncate',
-              cell: (announcement) => announcement.extra || '-',
+              cell: (announcement) => {
+                const text = getAnnouncementBodyText(announcement.extra ?? '')
+                if (!text.trim()) return <span>-</span>
+                return (
+                  <Tooltip>
+                    <TooltipTrigger
+                      delay={0}
+                      render={<span tabIndex={0} className='block truncate' />}
+                    >
+                      {text}
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <span className='max-h-[min(40dvh,20rem)] overflow-y-auto overscroll-contain wrap-anywhere whitespace-pre-wrap'>
+                        {text}
+                      </span>
+                    </TooltipContent>
+                  </Tooltip>
+                )
+              },
+            },
+            {
+              id: 'publication-settings',
+              header: '发布设置',
+              cell: (announcement) => {
+                const expired = Boolean(
+                  announcement.expiresAt &&
+                  Date.parse(announcement.expiresAt) <= now
+                )
+                const scheduled = Date.parse(announcement.publishDate) > now
+                return (
+                  <div className='flex items-center gap-2'>
+                    <label className='flex cursor-pointer items-center gap-1.5 text-xs whitespace-nowrap'>
+                      <Switch
+                        size='sm'
+                        checked={announcement.pinned ?? false}
+                        onCheckedChange={(pinned) =>
+                          setAnnouncementFlag(announcement, 'pinned', pinned)
+                        }
+                        className='data-checked:bg-green-600 data-unchecked:bg-gray-400 dark:data-unchecked:bg-gray-600'
+                      />
+                      弹窗公告
+                    </label>
+                    <label
+                      className='flex items-center gap-1.5 text-xs whitespace-nowrap'
+                      title={expired ? '修改下架时间后可重新上架' : undefined}
+                    >
+                      <Switch
+                        size='sm'
+                        disabled={expired}
+                        checked={!expired && !announcement.withdrawn}
+                        onCheckedChange={(listed) =>
+                          setAnnouncementFlag(
+                            announcement,
+                            'withdrawn',
+                            !listed
+                          )
+                        }
+                        className='data-checked:bg-green-600 data-unchecked:bg-gray-400 dark:data-unchecked:bg-gray-600'
+                      />
+                      {scheduled ? '定时上架' : '上架'}
+                    </label>
+                  </div>
+                )
+              },
             },
             {
               id: 'actions',
               header: t('Actions'),
+              className: 'w-px text-center',
               cell: (announcement) => (
-                <StaticRowActions
-                  editLabel={t('Edit')}
-                  deleteLabel={t('Delete')}
-                  menuLabel={t('Open menu')}
-                  onEdit={() => handleEdit(announcement)}
-                  onDelete={() => handleDelete(announcement)}
-                />
+                <div className='flex items-center justify-center gap-1'>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    onClick={() => handleEdit(announcement)}
+                  >
+                    {t('Edit')}
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    className='text-destructive hover:text-destructive'
+                    onClick={() => handleDelete(announcement)}
+                  >
+                    {t('Delete')}
+                  </Button>
+                </div>
               ),
             },
           ]}
         />
-      </div>
+      </fieldset>
 
       <Dialog
         open={showDialog}
@@ -475,19 +455,10 @@ export function AnnouncementsSection({
               name='content'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Content')}</FormLabel>
+                  <FormLabel>{t('Title')}</FormLabel>
                   <FormControl>
-                    <Textarea
-                      placeholder={t(
-                        'Enter announcement content (supports Markdown/HTML)'
-                      )}
-                      rows={4}
-                      {...field}
-                    />
+                    <Textarea rows={4} {...field} />
                   </FormControl>
-                  <FormDescription>
-                    {t('Maximum 500 characters. Supports Markdown and HTML.')}
-                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -518,42 +489,83 @@ export function AnnouncementsSection({
             />
             <FormField
               control={form.control}
-              name='type'
+              name='expiresAt'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Type')}</FormLabel>
+                  <FormLabel>下架时间</FormLabel>
+                  <FormControl>
+                    <DateTimePicker
+                      value={field.value ? new Date(field.value) : undefined}
+                      onChange={(date) => field.onChange(date?.toISOString())}
+                      placeholder='永久'
+                    />
+                  </FormControl>
+                  <div
+                    role='group'
+                    aria-label='快捷设置下架时间'
+                    className='flex flex-wrap gap-1.5'
+                  >
+                    {[1, 7, 30].map((days) => (
+                      <Button
+                        key={days}
+                        type='button'
+                        variant='outline'
+                        size='sm'
+                        onClick={() => {
+                          const now = dayjs()
+                          const publication = dayjs(
+                            form.getValues('publishDate')
+                          )
+                          const start = publication.isAfter(now)
+                            ? publication
+                            : now
+                          field.onChange(start.add(days, 'day').toISOString())
+                        }}
+                      >
+                        {days}天后
+                      </Button>
+                    ))}
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='pinned'
+              render={({ field }) => (
+                <FormItem className='flex items-center gap-3'>
+                  <FormLabel>弹窗公告</FormLabel>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='importance'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>重要星级</FormLabel>
                   <Select
-                    items={typeOptions.map((option) => ({
-                      value: option.value,
-                      label: (
-                        <div className='flex items-center gap-2'>
-                          <div
-                            className={`h-3 w-3 rounded-full ${option.color}`}
-                          />
-                          {option.label}
-                        </div>
-                      ),
-                    }))}
+                    items={importanceOptions}
                     onValueChange={field.onChange}
                     value={field.value}
                   >
                     <FormControl>
                       <SelectTrigger>
-                        <SelectValue
-                          placeholder={t('Select announcement type')}
-                        />
+                        <SelectValue />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent alignItemWithTrigger={false}>
                       <SelectGroup>
-                        {typeOptions.map((option) => (
+                        {importanceOptions.map((option) => (
                           <SelectItem key={option.value} value={option.value}>
-                            <div className='flex items-center gap-2'>
-                              <div
-                                className={`h-3 w-3 rounded-full ${option.color}`}
-                              />
-                              {option.label}
-                            </div>
+                            {option.label}
                           </SelectItem>
                         ))}
                       </SelectGroup>
@@ -568,18 +580,11 @@ export function AnnouncementsSection({
               name='extra'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Extra Notes (Optional)')}</FormLabel>
+                  <FormLabel>{t('Content')}</FormLabel>
                   <FormControl>
-                    <Input
-                      placeholder={t('Additional information')}
-                      {...field}
-                    />
+                    <Textarea rows={8} {...field} />
                   </FormControl>
-                  <FormDescription>
-                    {t(
-                      'Optional supplementary information (max 100 characters)'
-                    )}
-                  </FormDescription>
+                  <FormDescription>可填写多行文本或 HTML。</FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -593,11 +598,7 @@ export function AnnouncementsSection({
           <AlertDialogHeader>
             <AlertDialogTitle>{t('Are you sure?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleteTarget === 'single'
-                ? t('This announcement will be removed from the list.')
-                : t('{{count}} announcements will be removed from the list.', {
-                    count: selectedIds.length,
-                  })}
+              {t('This announcement will be removed from the list.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
