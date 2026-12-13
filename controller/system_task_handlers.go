@@ -23,7 +23,32 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
 	service.RegisterSystemTaskHandler(logRollupHandler{})
+	service.RegisterSystemTaskHandler(consoleRollupHandler{})
 	service.RegisterSystemTaskHandler(modelLeaderboardSyncHandler{})
+}
+
+type consoleRollupHandler struct{}
+
+func (consoleRollupHandler) Type() string { return model.SystemTaskTypeConsoleRollup }
+func (consoleRollupHandler) Enabled() bool {
+	return common.UsingMainDatabase(common.DatabaseTypePostgreSQL) && common.UsingLogDatabase(common.DatabaseTypePostgreSQL)
+}
+func (consoleRollupHandler) Interval() time.Duration { return 15 * time.Minute }
+func (consoleRollupHandler) NewPayload() any         { return nil }
+func (h consoleRollupHandler) Due(now time.Time, latest *model.SystemTask) bool {
+	return latest == nil || latest.CreatedAt < now.Truncate(h.Interval()).Unix()
+}
+
+func (h consoleRollupHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	boundary := time.Now().Truncate(h.Interval()).Unix()
+	result, err := model.RunConsoleRollup(ctx, boundary)
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, result, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, result, nil)
 }
 
 type logRollupHandler struct{}

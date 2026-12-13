@@ -40,6 +40,7 @@ export async function getUserQuotaDates(
     end_timestamp: number;
     default_time?: string;
     username?: string;
+    scope?: 'console';
   },
   isAdmin = false,
 ) {
@@ -74,6 +75,7 @@ export async function getUserInFlight() {
 export async function getUserQuotaDataByUsers(params: {
   start_timestamp: number;
   end_timestamp: number;
+  scope?: 'console';
 }) {
   const res = await api.get<{ success: boolean; data: QuotaDataItem[] }>(
     '/api/data/users',

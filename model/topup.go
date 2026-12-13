@@ -27,7 +27,8 @@ type TopUp struct {
 	CompleteTime     int64   `json:"complete_time"`
 	Status           string  `json:"status"`
 
-	BuyerIdentityHash string `json:"-" gorm:"size:64"`
+	BuyerIdentityHash string         `json:"-" gorm:"size:64"`
+	RollupXID         topUpRollupXID `json:"-" gorm:"column:rollup_xid;type:bigint;<-:update"`
 }
 
 const (

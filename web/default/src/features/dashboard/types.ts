@@ -22,6 +22,12 @@ import type { TimeGranularity } from '@/lib/time'
 // Quota & Usage Data Types
 // ============================================================================
 
+export interface ConsoleChartRange {
+  scope: 'console'
+  start_timestamp: number
+  end_timestamp: number
+}
+
 export interface QuotaDataItem {
   id?: number
   user_id?: number

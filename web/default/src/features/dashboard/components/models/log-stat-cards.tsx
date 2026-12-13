@@ -22,7 +22,8 @@ import {
   DashboardSpeed01Icon,
   Layers01Icon,
 } from '@hugeicons/core-free-icons'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IconBadge } from '@/components/ui/icon-badge'
@@ -48,6 +49,7 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
 import { computeTimeRange } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 interface LogStatCardsBaseProps {
   filters?: DashboardFilters
@@ -125,60 +127,35 @@ function SystemLoadMetric(props: { label: string; value: number }) {
 export function LogStatCards(props: LogStatCardsProps) {
   const { i18n } = useTranslation()
   const statCardsConfig = useModelStatCardsConfig()
-  const [stats, setStats] = useState<{
-    totalQuota: number
-    totalCount: number
-    totalTokens: number
-  } | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
-
-  const [timeRangeMinutes, setTimeRangeMinutes] = useState(0)
-
   const { filters, onDataUpdate } = props
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const timeRange = useMemo(
+    () =>
+      computeTimeRange(
+        getDefaultDays(filters?.time_granularity),
+        filters?.start_timestamp,
+        filters?.end_timestamp
+      ),
+    [filters?.start_timestamp, filters?.end_timestamp, filters?.time_granularity]
+  )
+  const params = buildQueryParams(timeRange, filters)
+  const timeRangeMinutes = (timeRange.end_timestamp - timeRange.start_timestamp) / 60
+  const { data, isLoading: loading, isError: error } = useQuery({
+    queryKey: ['dashboard', 'quota-dates', props.includeAdminData, userId, params],
+    queryFn: async () => (await getUserQuotaDates(params)).data,
+    enabled: !props.includeAdminData,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  })
+  const stats = useMemo(() => calculateDashboardStats(data ?? []), [data])
 
   useEffect(() => {
-    const abortController = new AbortController()
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setLoading(true)
-
-    setError(false)
-    onDataUpdate?.([], true)
-
-    const timeRange = computeTimeRange(
-      getDefaultDays(filters?.time_granularity),
-      filters?.start_timestamp,
-      filters?.end_timestamp
-    )
-    const timeDiff = (timeRange.end_timestamp - timeRange.start_timestamp) / 60
-    setTimeRangeMinutes(timeDiff)
-
-    void getUserQuotaDates(
-      buildQueryParams(timeRange, filters),
-      props.includeAdminData
-    )
-      .then((res) => {
-        if (abortController.signal.aborted) return
-        const data = res?.data || []
-        setStats(calculateDashboardStats(data))
-        onDataUpdate?.(data, false)
-      })
-      .catch(() => {
-        if (abortController.signal.aborted) return
-        setStats(null)
-        setError(true)
-        onDataUpdate?.([], false)
-      })
-      .finally(() => {
-        if (!abortController.signal.aborted) {
-          setLoading(false)
-        }
-      })
-
-    return () => {
-      abortController.abort()
-    }
-  }, [filters, onDataUpdate, props.includeAdminData])
+    onDataUpdate?.(data ?? [], loading)
+  }, [data, loading, onDataUpdate])
 
   const adaptedStats = {
     rpm: stats?.totalCount ?? 0,
@@ -221,11 +198,8 @@ export function LogStatCards(props: LogStatCardsProps) {
       realtimeStats?.current_concurrency ?? 0,
       locale
     )
-    const adminLoading = adminData.statsLoading
-    const adminError = adminData.statsError
     const realtimeLoading = adminData.realtimeStatsLoading
     const realtimeError = adminData.realtimeStatsError
-    const cardLoading = adminLoading || realtimeLoading
     let systemLoadDetail = '实时采样 · 每 5 秒更新'
     if (adminData.systemLoadLoading) {
       systemLoadDetail = '正在读取实时负载…'
@@ -238,12 +212,10 @@ export function LogStatCards(props: LogStatCardsProps) {
       {
         title: '实时并发',
         value: realtimeError ? '--' : concurrency.displayValue,
-        detail: adminError
-          ? '统计数据加载失败'
-          : `P50 ${formatCompactNumber(adminStats?.performance.concurrency_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.concurrency_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.concurrency_p99 ?? 0, locale)}`,
+        detail: adminData.statsUnavailable ?? `P50 ${formatCompactNumber(adminStats?.performance.concurrency_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.concurrency_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.concurrency_p99 ?? 0, locale)}`,
         icon: Activity01Icon,
         tone: 'chart-2',
-        loading: cardLoading,
+        loading: realtimeLoading,
       },
       {
         title: '实时负载',
@@ -271,22 +243,18 @@ export function LogStatCards(props: LogStatCardsProps) {
       {
         title: '实时 RPM',
         value: realtimeError ? '--' : rpm.displayValue,
-        detail: adminError
-          ? '统计数据加载失败'
-          : `P50 ${formatCompactNumber(adminStats?.performance.today_rpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.today_rpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.today_rpm_p99 ?? 0, locale)}`,
+        detail: adminData.statsUnavailable ?? `P50 ${formatCompactNumber(adminStats?.performance.today_rpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.today_rpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.today_rpm_p99 ?? 0, locale)}`,
         icon: ChartUpIcon,
         tone: 'chart-2',
-        loading: cardLoading,
+        loading: realtimeLoading,
       },
       {
         title: '实时 TPM',
         value: realtimeError ? '--' : tpm.displayValue,
-        detail: adminError
-          ? '统计数据加载失败'
-          : `P50 ${formatCompactNumber(adminStats?.performance.today_tpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.today_tpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.today_tpm_p99 ?? 0, locale)}`,
+        detail: adminData.statsUnavailable ?? `P50 ${formatCompactNumber(adminStats?.performance.today_tpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.today_tpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.today_tpm_p99 ?? 0, locale)}`,
         icon: Layers01Icon,
         tone: 'chart-5',
-        loading: cardLoading,
+        loading: realtimeLoading,
       },
     ]
 

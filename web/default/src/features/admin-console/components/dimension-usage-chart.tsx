@@ -39,7 +39,7 @@ import {
 import { formatChannelDisplayName } from '@/features/admin-console/channel-display'
 import { getPricingGroups } from '@/features/channels/api'
 import { processChartData } from '@/features/dashboard/lib'
-import type { DashboardMetric, QuotaDataItem } from '@/features/dashboard/types'
+import type { ConsoleChartRange, DashboardMetric, QuotaDataItem } from '@/features/dashboard/types'
 import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
 import { useThemeRadiusPx } from '@/lib/theme-radius'
 import { formatChartTime, type TimeGranularity } from '@/lib/time'
@@ -56,8 +56,7 @@ interface DimensionUsageChartProps {
   loading?: boolean
   timeGranularity: TimeGranularity
   metric?: DashboardMetric
-  startTimestamp?: number
-  endTimestamp?: number
+  consoleRange: ConsoleChartRange
 }
 
 interface UsageTooltipItem {
@@ -90,36 +89,27 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
     refetchInterval: false,
     refetchIntervalInBackground: false,
   })
-  const cacheTrendEnabled =
-    !props.loading &&
-    props.startTimestamp !== undefined &&
-    props.endTimestamp !== undefined
+  const { start_timestamp, end_timestamp } = props.consoleRange
   const timezoneOffset = new Date().getTimezoneOffset()
   const cacheTrendQuery = useQuery({
     queryKey: [
       'admin-console-cache-trend',
       props.dimension,
-      props.startTimestamp,
-      props.endTimestamp,
+      start_timestamp,
+      end_timestamp,
       props.timeGranularity,
       timezoneOffset,
     ],
-    queryFn: () => {
-      if (
-        props.startTimestamp === undefined ||
-        props.endTimestamp === undefined
-      ) {
-        return Promise.resolve([])
-      }
-      return getAdminConsoleCacheTrend({
+    queryFn: () =>
+      getAdminConsoleCacheTrend({
         dimension: props.dimension,
-        start_timestamp: props.startTimestamp,
-        end_timestamp: props.endTimestamp,
+        start_timestamp,
+        end_timestamp,
         granularity: props.timeGranularity,
         timezone_offset: timezoneOffset,
-      })
-    },
-    enabled: cacheTrendEnabled,
+      }),
+    enabled: !props.loading,
+    retry: false,
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',
@@ -193,12 +183,14 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
         props.timeGranularity,
         t,
         chartRadius,
-        props.metric
+        props.metric,
+        props.consoleRange
       ),
     [
       chartRadius,
       dimensionData,
       dimensionLoading,
+      props.consoleRange,
       props.metric,
       props.timeGranularity,
       t,
@@ -413,7 +405,7 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
               curveType: 'monotone',
             },
           },
-          point: { visible: false },
+          point: chartData.spec_area.point,
           tooltip: {
             dimension: { visible: false },
             mark: {
@@ -492,7 +484,7 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
   ])
   let chartContent = themeReady ? (
     <VChart
-      key={`${props.dimension}-${props.metric}-${props.timeGranularity}-${props.startTimestamp}-${props.endTimestamp}-${resolvedTheme}`}
+      key={`${props.dimension}-${props.metric}-${props.timeGranularity}-${start_timestamp}-${end_timestamp}-${resolvedTheme}`}
       spec={{
         ...spec,
         title: { visible: false },
@@ -557,6 +549,9 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
             合计 {chartData.totalCountDisplay}
           </span>
         </div>
+        {cacheTrendQuery.isError && (
+          <p role='alert' className='text-destructive pl-8 text-xs'>缓存趋势加载失败</p>
+        )}
         {cacheTrendHasSeries && (
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 pl-8 text-xs tabular-nums'>
             <span>

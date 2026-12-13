@@ -377,6 +377,9 @@ func migrateDB() error {
 	if err := removeRetiredOptions(); err != nil {
 		return err
 	}
+	if err := migrateConsoleMain(); err != nil {
+		return err
+	}
 	return migratePublicSiteDocuments()
 }
 
@@ -502,6 +505,9 @@ func migrateDBFast() error {
 		return err
 	}
 	if err := removeRetiredOptions(); err != nil {
+		return err
+	}
+	if err := migrateConsoleMain(); err != nil {
 		return err
 	}
 	if err := migratePublicSiteDocuments(); err != nil {
@@ -900,6 +906,11 @@ func migrateLOGDB() error {
 	}
 	if err := LOG_DB.AutoMigrate(&Log{}); err != nil {
 		return err
+	}
+	if common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
+		if err := migrateConsoleLogs(LOG_DB); err != nil {
+			return err
+		}
 	}
 	if common.UsingLogDatabase(common.DatabaseTypePostgreSQL) && logRollupEnabled() {
 		// The previous development-only schema used an ID checkpoint and price

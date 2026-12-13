@@ -184,7 +184,22 @@ func ensureLogRequestId(log *Log) {
 
 func createLog(log *Log) error {
 	ensureLogRequestId(log)
-	return LOG_DB.Create(log).Error
+	err := LOG_DB.Create(log).Error
+	if err == nil || !common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
+		return err
+	}
+	switch log.Type {
+	case LogTypeConsume, LogTypeError, LogTypeRefund:
+		// Record the gap only after the source write has failed. A statistics
+		// outage must never make a successful log write fail.
+		day := localDayStart(time.Unix(log.CreatedAt, 0))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		gapErr := LOG_DB.WithContext(ctx).Exec(`INSERT INTO console_days (bucket_start, dirty, sealed, missing)
+			VALUES (?,false,false,true) ON CONFLICT (bucket_start) DO UPDATE SET missing=true`, day).Error
+		return fmt.Errorf("写入日志失败，统计日期起点 %d，请核对明细: %w", day, errors.Join(err, gapErr))
+	}
+	return err
 }
 
 // FillUsersLastUsedAt supplies historical values for users created before the
@@ -1029,6 +1044,9 @@ func DeleteOldLogBatch(ctx context.Context, targetTimestamp int64, limit int) (i
 		return total, nil
 	}
 
+	if common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
+		return deletePublishedLogBatch(ctx, targetTimestamp, limit)
+	}
 	result := LOG_DB.WithContext(ctx).Where("created_at < ?", targetTimestamp).Limit(limit).Delete(&Log{})
 	if nil != result.Error {
 		return 0, result.Error

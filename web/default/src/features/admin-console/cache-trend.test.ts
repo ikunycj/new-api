@@ -6,6 +6,19 @@ import { formatChartTime } from '@/lib/time'
 import { buildCacheTrendChartValues, summarizeCacheTrend } from './cache-trend'
 
 describe('admin console cache trend chart values', () => {
+  test('keeps cache points on the published usage axis across New Year', () => {
+    const values = buildCacheTrendChartValues(
+      [{ created_at: 1, model_name: 'paid' }],
+      [
+        { Time: '12-31 23:00', Model: 'paid' },
+        { Time: '01-01 00:00', Model: 'paid' },
+      ],
+      [],
+      'hour'
+    )
+    assert.deepEqual(values.map((point) => point.Time), ['12-31 23:00', '01-01 00:00'])
+  })
+
   test('fills zero rates when the cache trend has no points', () => {
     const values = buildCacheTrendChartValues(
       [
