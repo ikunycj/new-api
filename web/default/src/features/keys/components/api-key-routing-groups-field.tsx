@@ -16,22 +16,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import {
   Check,
   ChevronsUpDown,
   CircleDollarSign,
+  ExternalLink,
   GripVertical,
   Route,
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
 import { Reorder, useDragControls } from 'motion/react'
-import { useMemo, useState, type ComponentProps } from 'react'
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Command,
   CommandEmpty,
@@ -40,18 +43,24 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
-import { Input } from '@/components/ui/input'
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { GroupTestButton } from '@/features/channel-monitors/components/group-test-button'
+import { MonitorHistoryBars } from '@/features/channel-monitors/components/monitor-status'
+import { formatMonitorAvailability } from '@/features/channel-monitors/lib/format'
+import type {
+  ChannelMonitorResult,
+  GroupStatusMonitor,
+} from '@/features/channel-monitors/types'
+import { getUserModels } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
@@ -60,7 +69,9 @@ import { MAX_GROUP_CANDIDATES } from '../lib'
 export type ApiKeyRoutingGroupOption = {
   value: string
   label: string
-  desc?: string
+  remark?: string
+  recentResults?: ChannelMonitorResult[]
+  monitor?: GroupStatusMonitor
   ratio?: number | string
 }
 
@@ -69,20 +80,77 @@ type ApiKeyRoutingGroupsFieldProps = Pick<
   'id' | 'aria-describedby' | 'aria-invalid' | 'onBlur' | 'ref'
 > & {
   disabled?: boolean
-  isLoadingModels?: boolean
   modelsByGroup?: Record<string, string[]>
   onValueChange: (value: string[]) => void
   options: ApiKeyRoutingGroupOption[]
+  placeholder?: string
   value: string[]
+}
+
+function GroupName(props: { name: string; remark?: string }) {
+  const name = (
+    <span
+      className={cn(
+        'min-w-0 truncate text-base font-semibold',
+        props.remark && 'max-w-[65%] shrink-0'
+      )}
+    >
+      {props.name}
+    </span>
+  )
+  if (!props.remark) return name
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        delay={0}
+        render={
+          <span className='flex max-w-full min-w-0 items-baseline gap-1.5' />
+        }
+      >
+        {name}
+        <span className='text-muted-foreground min-w-0 truncate text-xs'>
+          {props.remark}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        <p className='max-w-64 wrap-anywhere whitespace-pre-wrap'>
+          {props.remark}
+        </p>
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 function GroupRatioBadge(props: { ratio?: number | string }) {
   if (props.ratio === undefined || props.ratio === '') return null
 
   return (
-    <Badge variant='outline' className='shrink-0 tabular-nums'>
+    <Badge
+      variant='secondary'
+      className='bg-muted text-foreground/80 shrink-0 px-1.5 tabular-nums'
+    >
       {props.ratio}x
     </Badge>
+  )
+}
+
+function GroupModelList(props: { group: string }) {
+  const { t } = useTranslation()
+  const models = useQuery({
+    queryKey: ['user-models', props.group],
+    queryFn: () => getUserModels(props.group),
+  })
+
+  if (models.isPending) return t('Loading...')
+  if (models.isError || !models.data.success) return t('Failed to fetch models')
+  if (!models.data.data?.length) return t('No models available')
+
+  return (
+    <ul className='max-h-48 min-w-0 space-y-0.5 overflow-y-auto overscroll-contain font-mono wrap-anywhere'>
+      {models.data.data.map((model) => (
+        <li key={model}>{model}</li>
+      ))}
+    </ul>
   )
 }
 
@@ -90,13 +158,146 @@ type RoutingGroupRowProps = {
   disabled?: boolean
   group: string
   index: number
-  isLoadingModels?: boolean
-  modelCount?: number
+  showTestButton: boolean
   onMove: (index: number, direction: -1 | 1) => void
-  onMoveTo: (group: string, targetIndex: number) => void
   onRemove: (group: string) => void
   option?: ApiKeyRoutingGroupOption
   total: number
+}
+
+type RoutingGroupCardProps = {
+  option: ApiKeyRoutingGroupOption
+  showTestButton: boolean
+  className?: string
+} & (
+  | {
+      mode: 'search'
+      selected: boolean
+      disabled?: boolean
+      onSelect: () => void
+    }
+  | { mode: 'selected'; dragHandle: ReactNode; removeButton: ReactNode }
+)
+
+function RoutingGroupCard(props: RoutingGroupCardProps) {
+  const { t } = useTranslation()
+  const option = props.option
+  const content = (
+    <>
+      <div className='col-start-1 row-span-2 row-start-1 grid place-items-center'>
+        {props.mode === 'selected' ? (
+          props.dragHandle
+        ) : (
+          <span
+            aria-hidden='true'
+            className={cn(
+              'border-foreground/35 grid size-4 place-items-center rounded-sm border',
+              props.selected &&
+                'border-primary bg-primary text-primary-foreground'
+            )}
+          >
+            {props.selected && <Check className='size-3' strokeWidth={3} />}
+          </span>
+        )}
+      </div>
+      <div
+        className={cn(
+          'col-start-2 row-start-1 flex min-w-0 items-center',
+          !option.recentResults && 'row-span-2'
+        )}
+      >
+        <GroupName name={option.label} remark={option.remark} />
+      </div>
+      <div
+        className={cn(
+          'col-start-3 row-start-1 flex items-center',
+          !props.showTestButton && 'row-span-2'
+        )}
+      >
+        <GroupRatioBadge ratio={option.ratio} />
+      </div>
+      {option.recentResults && (
+        <div className='col-span-2 col-start-2 row-start-2 min-w-0'>
+          <GroupTestHistory results={option.recentResults} />
+        </div>
+      )}
+    </>
+  )
+  const contentLayout =
+    'row-span-2 grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)_auto] grid-rows-subgrid items-center gap-x-1.5 gap-y-0.5'
+  return (
+    <div
+      className={cn(
+        'border-foreground/25 bg-card has-[[cmdk-item][data-selected=true]]:border-primary/60 has-[[cmdk-item][data-selected=true]]:bg-muted/50 grid min-h-16 grid-cols-[minmax(0,1fr)_auto_1.75rem] gap-x-1 gap-y-0.5 rounded-lg border px-1 py-1.5 motion-safe:transition-colors',
+        props.className
+      )}
+    >
+      {props.mode === 'search' ? (
+        <CommandItem
+          value={option.value}
+          data-checked={props.selected}
+          disabled={props.disabled}
+          onSelect={props.onSelect}
+          className={cn(
+            contentLayout,
+            'cursor-pointer p-0 data-selected:bg-transparent [&>svg:last-child]:hidden'
+          )}
+        >
+          {content}
+        </CommandItem>
+      ) : (
+        <div className={contentLayout}>{content}</div>
+      )}
+      {props.showTestButton && (
+        <div
+          className='col-start-2 row-span-2 row-start-1 grid grid-rows-subgrid items-center'
+          onKeyDown={(event) => {
+            if (
+              props.mode === 'search' &&
+              (event.key === 'Enter' || event.key === ' ')
+            ) {
+              event.stopPropagation()
+            }
+          }}
+        >
+          <GroupTestButton
+            monitor={option.monitor}
+            size='xs'
+            className='min-w-14 tabular-nums'
+            label={t('Test')}
+          />
+          <Tooltip>
+            <TooltipTrigger
+              delay={0}
+              render={
+                <Link
+                  to='/pricing'
+                  search={{ group: option.value }}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  className={cn(
+                    buttonVariants({ variant: 'ghost', size: 'xs' }),
+                    'text-muted-foreground hover:text-primary'
+                  )}
+                />
+              }
+            >
+              {t('Model')}
+              <ExternalLink aria-hidden='true' />
+            </TooltipTrigger>
+            <TooltipContent>
+              <GroupModelList group={option.value} />
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
+      {props.mode === 'selected' && (
+        <div className='col-start-3 row-span-2 row-start-1 self-center'>
+          {props.removeButton}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function RoutingGroupRow(props: RoutingGroupRowProps) {
@@ -105,7 +306,6 @@ function RoutingGroupRow(props: RoutingGroupRowProps) {
   const [isDragging, setIsDragging] = useState(false)
   const groupLabel = props.option?.label ?? props.group
   const canReorder = !props.disabled && props.total > 1
-  const orderLabel = t('Order for {{group}}', { group: groupLabel })
 
   return (
     <Reorder.Item
@@ -115,117 +315,106 @@ function RoutingGroupRow(props: RoutingGroupRowProps) {
       dragControls={dragControls}
       onDragStart={() => setIsDragging(true)}
       onDragEnd={() => setIsDragging(false)}
-      whileDrag={{
-        scale: 1.025,
-        zIndex: 20,
-        boxShadow:
-          '0 18px 36px rgb(0 0 0 / 0.2), 0 0 0 3px color-mix(in oklch, var(--primary) 35%, transparent)',
-      }}
-      className={cn(
-        'bg-muted/30 relative grid min-h-16 grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md border px-2 py-2 transition-[border-color,background-color,box-shadow] sm:grid-cols-[auto_auto_minmax(0,1fr)_auto_auto] sm:gap-3 sm:px-3',
-        isDragging &&
-          'border-primary bg-background ring-primary/30 cursor-grabbing shadow-xl ring-2'
-      )}
+      whileDrag={{ zIndex: 20 }}
+      className='relative rounded-lg'
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type='button'
-              variant='outline'
-              size='icon-sm'
-              disabled={!canReorder}
-              className='border-primary/25 bg-background hover:border-primary hover:bg-primary/10 hover:text-primary size-10 cursor-grab touch-none shadow-sm active:cursor-grabbing disabled:cursor-default sm:size-8'
-              aria-label={t('Drag to reorder {{group}}', {
-                group: groupLabel,
-              })}
-              onPointerDown={(event) => {
-                if (!canReorder) return
-                if (event.pointerType === 'mouse' && event.button !== 0) return
-                dragControls.start(event)
-              }}
-              onKeyDown={(event) => {
-                if (!canReorder) return
-                if (event.key === 'ArrowUp') {
-                  event.preventDefault()
-                  props.onMove(props.index, -1)
-                } else if (event.key === 'ArrowDown') {
-                  event.preventDefault()
-                  props.onMove(props.index, 1)
-                }
-              }}
-            />
-          }
-        >
-          <GripVertical className='size-5' aria-hidden='true' />
-        </TooltipTrigger>
-        <TooltipContent>
-          {t('Drag to reorder {{group}}', { group: groupLabel })}
-        </TooltipContent>
-      </Tooltip>
-
-      <Input
-        type='number'
-        min={1}
-        max={props.total}
-        value={props.index + 1}
-        disabled={!canReorder}
-        aria-label={orderLabel}
-        title={orderLabel}
-        className='h-9 w-14 px-1 text-center font-semibold tabular-nums sm:h-8 sm:w-12'
-        onChange={(event) => {
-          const priority = Number.parseInt(event.target.value, 10)
-          if (
-            !canReorder ||
-            !Number.isInteger(priority) ||
-            priority < 1 ||
-            priority > props.total
-          ) {
-            return
-          }
-          props.onMoveTo(props.group, priority - 1)
-        }}
+      <RoutingGroupCard
+        mode='selected'
+        option={props.option ?? { value: props.group, label: groupLabel }}
+        showTestButton={props.showTestButton && !!props.option}
+        className={
+          isDragging
+            ? 'border-primary ring-primary/25 cursor-grabbing ring-2'
+            : undefined
+        }
+        dragHandle={
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon-sm'
+                  disabled={!canReorder}
+                  className='bg-muted text-foreground/70 hover:bg-primary/10 hover:text-primary h-9 w-7 cursor-grab touch-none rounded-md active:cursor-grabbing disabled:cursor-default [&_svg]:size-5'
+                  aria-keyshortcuts='ArrowUp ArrowDown'
+                  aria-label={t('Drag to reorder {{group}}', {
+                    group: groupLabel,
+                  })}
+                  onPointerDown={(event) => {
+                    if (!canReorder) return
+                    if (event.pointerType === 'mouse' && event.button !== 0) {
+                      return
+                    }
+                    dragControls.start(event)
+                  }}
+                  onKeyDown={(event) => {
+                    if (!canReorder) return
+                    if (event.key === 'ArrowUp') {
+                      event.preventDefault()
+                      props.onMove(props.index, -1)
+                    } else if (event.key === 'ArrowDown') {
+                      event.preventDefault()
+                      props.onMove(props.index, 1)
+                    }
+                  }}
+                />
+              }
+            >
+              <GripVertical strokeWidth={3} aria-hidden='true' />
+            </TooltipTrigger>
+            <TooltipContent>
+              {t('Drag to reorder {{group}}', { group: groupLabel })}
+            </TooltipContent>
+          </Tooltip>
+        }
+        removeButton={
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon-sm'
+                  className='text-muted-foreground hover:bg-destructive/10 hover:text-destructive size-7'
+                  aria-label={t('Remove {{group}}', { group: groupLabel })}
+                  disabled={props.disabled}
+                  onClick={() => props.onRemove(props.group)}
+                />
+              }
+            >
+              <Trash2 aria-hidden='true' />
+            </TooltipTrigger>
+            <TooltipContent>{t('Remove')}</TooltipContent>
+          </Tooltip>
+        }
       />
-
-      <div className='min-w-0'>
-        <div className='flex min-w-0 flex-wrap items-center gap-2'>
-          <span className='truncate font-medium'>{groupLabel}</span>
-          <GroupRatioBadge ratio={props.option?.ratio} />
-        </div>
-        {(props.option?.desc || props.modelCount !== undefined) && (
-          <div className='text-muted-foreground mt-0.5 flex items-center gap-2 text-xs'>
-            {props.option?.desc && (
-              <span className='truncate'>{props.option.desc}</span>
-            )}
-            {props.isLoadingModels && <Skeleton className='h-3 w-16' />}
-            {!props.isLoadingModels && props.modelCount !== undefined && (
-              <span className='shrink-0'>
-                {t('{{count}} models', { count: props.modelCount })}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type='button'
-              variant='ghost'
-              size='icon-sm'
-              className='col-start-4 row-start-1 size-10 sm:col-auto sm:row-auto sm:size-7'
-              aria-label={t('Remove {{group}}', { group: groupLabel })}
-              disabled={props.disabled}
-              onClick={() => props.onRemove(props.group)}
-            />
-          }
-        >
-          <Trash2 aria-hidden='true' />
-        </TooltipTrigger>
-        <TooltipContent>{t('Remove')}</TooltipContent>
-      </Tooltip>
     </Reorder.Item>
+  )
+}
+
+function GroupTestHistory(props: { results: ChannelMonitorResult[] }) {
+  const { t } = useTranslation()
+  const recentResults = props.results.slice(-30)
+  const successful = recentResults.filter((result) => result.success).length
+  const rate = recentResults.length
+    ? (successful * 100) / recentResults.length
+    : null
+  return (
+    <div className='flex min-w-0 items-center gap-1.5 text-xs'>
+      <div className='w-40 min-w-0'>
+        <MonitorHistoryBars results={recentResults} size='mini' />
+      </div>
+      <strong
+        className='text-foreground shrink-0 font-medium tabular-nums'
+        title={t('Success rate over the last 30 tests')}
+      >
+        <span className='sr-only'>
+          {t('Success rate over the last 30 tests')}{' '}
+        </span>
+        {formatMonitorAvailability(rate)}
+      </strong>
+    </div>
   )
 }
 
@@ -253,7 +442,7 @@ export function ApiKeyRoutingGroupsField(props: ApiKeyRoutingGroupsFieldProps) {
       const searchable = [
         option.value,
         option.label,
-        option.desc ?? '',
+        option.remark ?? '',
         String(option.ratio ?? ''),
       ]
         .join(' ')
@@ -316,30 +505,6 @@ export function ApiKeyRoutingGroupsField(props: ApiKeyRoutingGroupsFieldProps) {
     )
   }
 
-  const moveGroupTo = (sourceGroup: string, targetIndex: number) => {
-    const sourceIndex = props.value.indexOf(sourceGroup)
-    if (
-      sourceIndex < 0 ||
-      targetIndex < 0 ||
-      targetIndex >= props.value.length ||
-      sourceIndex === targetIndex
-    ) {
-      return
-    }
-
-    const next = [...props.value]
-    const [movedGroup] = next.splice(sourceIndex, 1)
-    next.splice(targetIndex, 0, movedGroup)
-    props.onValueChange(next)
-    const groupLabel = optionByValue.get(movedGroup)?.label ?? movedGroup
-    setAnnouncement(
-      t('{{group}} is now priority {{priority}}', {
-        group: groupLabel,
-        priority: targetIndex + 1,
-      })
-    )
-  }
-
   const removeGroup = (group: string) => {
     props.onValueChange(props.value.filter((item) => item !== group))
   }
@@ -354,19 +519,22 @@ export function ApiKeyRoutingGroupsField(props: ApiKeyRoutingGroupsFieldProps) {
               variant='outline'
               role='combobox'
               aria-expanded={open}
-              aria-label={props.id ? undefined : t('Available groups')}
+              aria-label={
+                props.placeholder ??
+                (props.id ? undefined : t('Available groups'))
+              }
               aria-describedby={props['aria-describedby']}
               aria-invalid={props['aria-invalid']}
               id={props.id}
               onBlur={props.onBlur}
               ref={props.ref}
               disabled={props.disabled}
-              className='h-10 w-full justify-between px-3'
+              className='h-auto min-h-10 w-full justify-between px-3 py-2'
             />
           }
         >
-          <span className='text-muted-foreground min-w-0 flex-1 truncate text-left text-xs'>
-            {t('Search and add groups')}
+          <span className='text-muted-foreground min-w-0 flex-1 text-start text-xs whitespace-normal'>
+            {props.placeholder ?? t('Search and add groups')}
           </span>
           <span className='flex shrink-0 items-center gap-2'>
             <Badge variant='secondary'>
@@ -379,7 +547,10 @@ export function ApiKeyRoutingGroupsField(props: ApiKeyRoutingGroupsFieldProps) {
           className='w-[var(--anchor-width)] overflow-hidden p-0'
           onWheel={(event) => event.stopPropagation()}
         >
-          <Command shouldFilter={false}>
+          <Command
+            shouldFilter={false}
+            className='px-0 [&_[data-slot=command-input-wrapper]]:px-0'
+          >
             <CommandInput
               value={searchValue}
               onValueChange={setSearchValue}
@@ -387,40 +558,23 @@ export function ApiKeyRoutingGroupsField(props: ApiKeyRoutingGroupsFieldProps) {
             />
             <CommandList className='max-h-80'>
               <CommandEmpty>{t('No group found.')}</CommandEmpty>
-              <CommandGroup>
+              <CommandGroup className='px-0 [&_[cmdk-group-items]]:space-y-1.5'>
                 {filteredOptions.map((option) => {
                   const selected = props.value.includes(option.value)
                   return (
-                    <CommandItem
+                    <RoutingGroupCard
                       key={option.value}
-                      value={option.value}
+                      mode='search'
+                      option={option}
+                      selected={selected}
                       disabled={
                         props.disabled ||
                         (!selected &&
                           props.value.length >= MAX_GROUP_CANDIDATES)
                       }
                       onSelect={() => handleSelect(option.value)}
-                      className='items-start gap-3 px-3 py-3'
-                    >
-                      <Check
-                        className={cn(
-                          'mt-0.5',
-                          selected ? 'opacity-100' : 'opacity-0'
-                        )}
-                        aria-hidden='true'
-                      />
-                      <span className='min-w-0 flex-1'>
-                        <span className='block truncate font-medium'>
-                          {option.label}
-                        </span>
-                        {option.desc && (
-                          <span className='text-muted-foreground block truncate text-xs'>
-                            {option.desc}
-                          </span>
-                        )}
-                      </span>
-                      <GroupRatioBadge ratio={option.ratio} />
-                    </CommandItem>
+                      showTestButton={props.modelsByGroup !== undefined}
+                    />
                   )
                 })}
               </CommandGroup>
@@ -444,12 +598,8 @@ export function ApiKeyRoutingGroupsField(props: ApiKeyRoutingGroupsFieldProps) {
             total={props.value.length}
             disabled={props.disabled}
             option={optionByValue.get(group)}
-            modelCount={
-              props.modelsByGroup && (props.modelsByGroup[group]?.length ?? 0)
-            }
-            isLoadingModels={props.isLoadingModels}
+            showTestButton={props.modelsByGroup !== undefined}
             onMove={moveGroup}
-            onMoveTo={moveGroupTo}
             onRemove={removeGroup}
           />
         ))}

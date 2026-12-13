@@ -41,11 +41,10 @@ function formValues(
     remain_quota_dollars: 10,
     expired_time: undefined,
     unlimited_quota: true,
-    model_limits: [],
+    model_limits: null,
     allow_ips: '',
     group_candidates: groupCandidates,
     cross_group_retry: crossGroupRetry,
-    tokenCount: 1,
   }
 }
 
@@ -120,6 +119,44 @@ describe('API key routing form mapping', () => {
 
     assert.deepEqual(defaults.group_candidates, [])
     assert.equal(defaults.cross_group_retry, false)
+  })
+
+  test('defaults to all models and rejects an explicitly empty selection', () => {
+    const values = {
+      ...getApiKeyFormDefaultValues(),
+      name: 'key',
+      group_candidates: ['standard'],
+    }
+    const payload = transformFormDataToPayload(values)
+    assert.equal(payload.model_limits_enabled, false)
+    assert.equal(payload.model_limits, '')
+
+    const result = getApiKeyFormSchema(identityT).safeParse({
+      ...values,
+      model_limits: [],
+    })
+    assert.equal(result.success, false)
+    if (!result.success) {
+      assert.deepEqual(result.error.issues[0]?.path, ['model_limits'])
+    }
+  })
+
+  test('preserves the effective model permissions when editing a key', () => {
+    const stored = apiKey({
+      model_limits_enabled: true,
+      model_limits: 'first,second',
+    })
+    const limited = transformApiKeyToFormDefaults(stored)
+    assert.deepEqual(limited.model_limits, ['first', 'second'])
+    const payload = transformFormDataToPayload(limited)
+    assert.equal(payload.model_limits_enabled, true)
+    assert.equal(payload.model_limits, 'first,second')
+
+    const unlimited = transformApiKeyToFormDefaults({
+      ...stored,
+      model_limits_enabled: false,
+    })
+    assert.equal(unlimited.model_limits, null)
   })
 
   test('maps one selected group', () => {

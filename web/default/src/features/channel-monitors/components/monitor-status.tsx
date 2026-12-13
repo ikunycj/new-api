@@ -49,7 +49,7 @@ export function MonitorStatusBadge(props: MonitorStatusBadgeProps) {
 
 type MonitorHistoryBarsProps = {
   results: ChannelMonitorResult[]
-  compact?: boolean
+  size?: 'mini' | 'compact'
 }
 
 export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
@@ -63,8 +63,12 @@ export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
   return (
     <div
       className={cn(
-        'grid w-full grid-cols-[repeat(30,minmax(3px,1fr))] items-end gap-1',
-        props.compact ? 'h-5' : 'h-7'
+        'grid w-full items-end',
+        props.size === 'mini'
+          ? 'h-2.5 grid-cols-[repeat(30,minmax(0,1fr))] gap-px'
+          : 'grid-cols-[repeat(30,minmax(3px,1fr))] gap-1',
+        props.size === 'compact' && 'h-5',
+        !props.size && 'h-7'
       )}
       aria-label={t('Latest 30 test results')}
     >
@@ -80,10 +84,14 @@ export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
             title={title}
             className={cn(
               'w-full rounded-[2px]',
-              props.compact ? 'max-h-4' : 'max-h-6',
               !result && 'bg-muted h-2',
               result?.success && 'bg-success h-full',
-              result && !result.success && 'bg-destructive h-2.5'
+              result && !result.success && 'bg-destructive h-2.5',
+              props.size === 'mini' && 'max-h-2 rounded-[1px]',
+              props.size === 'mini' && !result && 'h-1',
+              props.size === 'mini' && result && !result.success && 'h-[5px]',
+              props.size === 'compact' && 'max-h-4',
+              !props.size && 'max-h-6'
             )}
           />
         )

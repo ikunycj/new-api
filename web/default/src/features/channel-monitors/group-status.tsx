@@ -20,14 +20,12 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   Activity01Icon,
   Alert02Icon,
-  ClockIcon,
   RefreshIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { toast } from 'sonner'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -58,15 +56,13 @@ import { useIsAdmin } from '@/hooks/use-admin'
 import { getUserGroups } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
-import {
-  getGroupStatus,
-  GroupStatusTestCooldownError,
-  runGroupStatusTest,
-} from './api'
+import { getGroupStatus } from './api'
+import { GroupTestButton } from './components/group-test-button'
 import {
   MonitorHistoryBars,
   MonitorStatusBadge,
 } from './components/monitor-status'
+import { useGroupTestResult } from './hooks/use-group-test-result'
 import { formatMonitorAvailability } from './lib/format'
 import type { GroupStatusMonitor } from './types'
 
@@ -208,44 +204,12 @@ type GroupStatusCardProps = {
 
 function GroupStatusCard(props: GroupStatusCardProps) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const [cooldownUntil, setCooldownUntil] = useState(0)
-  const testMutation = useMutation({
-    mutationFn: () => runGroupStatusTest(props.monitor.id),
-    onSuccess: async (response) => {
-      setCooldownUntil(response.next_test_at)
-      await queryClient.invalidateQueries({ queryKey: ['group-status'] })
-      if (response.result.success) {
-        toast.success(t('Availability test succeeded'))
-      } else {
-        toast.error(t('Availability test failed'))
-      }
-    },
-    onError: (error) => {
-      if (error instanceof GroupStatusTestCooldownError) {
-        setCooldownUntil(error.nextTestAt)
-        toast.error(
-          t('Test again in {{seconds}}s', {
-            seconds: Math.max(1, error.nextTestAt - props.now),
-          })
-        )
-        return
-      }
-      toast.error(error.message || t('Operation failed'))
-    },
-  })
   const availability = getAvailability(props.monitor, props.periodHours)
   const availabilityLabel = getAvailabilityLabel(t, props.periodHours)
   let statusLabel = t('Not tested')
   if (props.monitor.status === 'success') statusLabel = t('Operational')
   if (props.monitor.status === 'failed') statusLabel = t('Failed')
-  const nextUserTestAt = Math.max(
-    cooldownUntil,
-    props.monitor.user_test_available_at ?? 0,
-    testMutation.data?.next_test_at ?? 0
-  )
-  const retrySeconds = Math.max(0, nextUserTestAt - props.now)
-  const userTestResult = testMutation.data?.result
+  const userTestResult = useGroupTestResult(props.monitor.id)
   let footerStatus = statusLabel
   let footerStatusTone = ''
   if (props.monitor.status === 'failed') footerStatusTone = 'text-destructive'
@@ -258,20 +222,6 @@ function GroupStatusCard(props: GroupStatusCardProps) {
     footerStatusTone = userTestResult.success
       ? 'text-success'
       : 'text-destructive'
-  }
-  let testButtonLabel = t('Run test now')
-  let testButtonIcon = (
-    <HugeiconsIcon icon={Activity01Icon} data-icon='inline-start' />
-  )
-  if (retrySeconds > 0) {
-    testButtonLabel = t('Test again in {{seconds}}s', {
-      seconds: retrySeconds,
-    })
-    testButtonIcon = <HugeiconsIcon icon={ClockIcon} data-icon='inline-start' />
-  }
-  if (testMutation.isPending) {
-    testButtonLabel = t('Testing...')
-    testButtonIcon = <Spinner data-icon='inline-start' />
   }
 
   return (
@@ -352,19 +302,7 @@ function GroupStatusCard(props: GroupStatusCardProps) {
             {footerStatus}
           </span>
         </div>
-        <Button
-          variant='outline'
-          className='min-w-32'
-          disabled={
-            !props.monitor.can_test ||
-            testMutation.isPending ||
-            retrySeconds > 0
-          }
-          onClick={() => testMutation.mutate()}
-        >
-          {testButtonIcon}
-          {testButtonLabel}
-        </Button>
+        <GroupTestButton monitor={props.monitor} className='min-w-32' />
       </CardFooter>
     </Card>
   )

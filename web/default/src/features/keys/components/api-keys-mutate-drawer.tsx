@@ -21,6 +21,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import {
   ChevronDown,
   KeyRound,
+  ListChecks,
   Route,
   Settings2,
   WalletCards,
@@ -40,8 +41,8 @@ import {
   sideDrawerHeaderClassName,
   sideDrawerSwitchItemClassName,
 } from '@/components/drawer-layout'
-import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Collapsible,
   CollapsibleContent,
@@ -68,8 +69,11 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { getGroupStatus } from '@/features/channel-monitors/api'
+import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
+import { sortModelsByRank } from '@/lib/model-sort'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -83,6 +87,7 @@ import {
   transformApiKeyToFormDefaults,
 } from '../lib'
 import type { ApiKey } from '../types'
+import { ApiKeyModelPicker } from './api-key-model-picker'
 import {
   ApiKeyRoutingGroupsField,
   type ApiKeyRoutingGroupOption,
@@ -116,23 +121,36 @@ export function ApiKeysMutateDrawer({
   })
 
   const groupsRaw = groupsData?.data
-  const groups = useMemo<ApiKeyRoutingGroupOption[]>(
-    () =>
-      Object.entries(groupsRaw ?? {})
-        .filter(([key]) => key !== 'auto')
-        .sort(
-          ([, left], [, right]) =>
-            (left.order ?? Number.MAX_SAFE_INTEGER) -
-            (right.order ?? Number.MAX_SAFE_INTEGER)
-        )
-        .map(([key, info]) => ({
-          value: key,
-          label: info.desc || key,
-          desc: info.remark || info.desc || key,
-          ratio: info.ratio,
-        })),
-    [groupsRaw]
-  )
+  const status = useQuery({
+    queryKey: ['group-status'],
+    queryFn: getGroupStatus,
+    enabled: open,
+    refetchOnWindowFocus: false,
+  })
+  const groups = useMemo<ApiKeyRoutingGroupOption[]>(() => {
+    const monitors = new Map(
+      status.data
+        ?.filter((monitor) => monitor.can_test)
+        .map((monitor) => [monitor.pricing_group, monitor])
+    )
+    return Object.entries(groupsRaw ?? {})
+      .filter(([key]) => key !== 'auto')
+      .sort(
+        ([, left], [, right]) =>
+          (left.order ?? Number.MAX_SAFE_INTEGER) -
+          (right.order ?? Number.MAX_SAFE_INTEGER)
+      )
+      .map(([key, info]) => ({
+        value: key,
+        label: info.desc || key,
+        remark: info.remark || undefined,
+        ratio: info.ratio,
+        monitor: monitors.get(key),
+        recentResults: status.data
+          ? (monitors.get(key)?.recent_results ?? [])
+          : undefined,
+      }))
+  }, [groupsRaw, status.data])
   const defaultGroup = useMemo(
     () =>
       groups.find((group) => group.value === accountGroup)?.value ??
@@ -165,49 +183,25 @@ export function ApiKeysMutateDrawer({
     try {
       const basePayload = transformFormDataToPayload(data)
 
-      if (isUpdate && currentRow) {
-        const result = await updateApiKey({
-          ...basePayload,
-          id: currentRow.id,
-        })
-        if (result.success) {
-          toast.success(t(SUCCESS_MESSAGES.API_KEY_UPDATED))
-          onOpenChange(false)
-          triggerRefresh()
-        } else {
-          toast.error(result.message || t(ERROR_MESSAGES.UPDATE_FAILED))
-        }
-      } else {
-        // Create mode - handle batch creation
-        const count = data.tokenCount || 1
-        let successCount = 0
-
-        for (let i = 0; i < count; i++) {
-          const result = await createApiKey({
-            ...basePayload,
-            name:
-              i === 0 && data.name
-                ? data.name
-                : `${data.name || 'default'}-${Math.random().toString(36).slice(2, 8)}`,
-          })
-          if (result.success) {
-            successCount++
-          } else {
-            toast.error(result.message || t(ERROR_MESSAGES.CREATE_FAILED))
-            break
-          }
-        }
-
-        if (successCount > 0) {
-          toast.success(
-            t('Successfully created {{count}} API Key(s)', {
-              count: successCount,
-            })
-          )
-          onOpenChange(false)
-          triggerRefresh()
-        }
+      const result = currentRow
+        ? await updateApiKey({ ...basePayload, id: currentRow.id })
+        : await createApiKey(basePayload)
+      if (!result.success) {
+        const error = isUpdate
+          ? ERROR_MESSAGES.UPDATE_FAILED
+          : ERROR_MESSAGES.CREATE_FAILED
+        toast.error(result.message || t(error))
+        return
       }
+      toast.success(
+        t(
+          isUpdate
+            ? SUCCESS_MESSAGES.API_KEY_UPDATED
+            : SUCCESS_MESSAGES.API_KEY_CREATED
+        )
+      )
+      onOpenChange(false)
+      triggerRefresh()
     } catch {
       toast.error(t(ERROR_MESSAGES.UNEXPECTED))
     } finally {
@@ -248,35 +242,64 @@ export function ApiKeysMutateDrawer({
     : t('Enter quota in {{currency}}', { currency: currencyLabel })
   const selectedGroups = form.watch('group_candidates')
   const selectedModelLimits = form.watch('model_limits')
-  const modelQueryGroups = useMemo(
-    () => (selectedGroups.length > 0 ? selectedGroups : ['']),
-    [selectedGroups]
+  const { data: leaderboards } = useModelLeaderboards(open)
+  const recommendedModels = leaderboards?.recommended_models
+  const recommendedModelSet = useMemo(
+    () => new Set(recommendedModels),
+    [recommendedModels]
   )
-  const modelQueries = useQueries({
-    queries: modelQueryGroups.map((group) => ({
-      queryKey: ['user-models', group || 'all'],
-      queryFn: () => getUserModels(group || undefined),
-      enabled: open,
-      staleTime: 0,
-    })),
-  })
-  const modelsByGroup = useMemo(() => {
-    const result: Record<string, string[]> = {}
-    for (const [index, group] of modelQueryGroups.entries()) {
-      if (!group) continue
-      result[group] = modelQueries[index]?.data?.data ?? []
+  const { modelsByGroup, models, isLoadingModels, modelCatalogFailed } =
+    useQueries({
+      queries: selectedGroups.map((group) => ({
+        queryKey: ['user-models', group],
+        queryFn: () => getUserModels(group),
+        enabled: open,
+        staleTime: 0,
+      })),
+      combine: (queries) => {
+        const modelsByGroup: Record<string, string[]> = {}
+        const union = new Set<string>()
+        for (const [index, query] of queries.entries()) {
+          const groupModels = query.data?.data ?? []
+          modelsByGroup[selectedGroups[index]] = groupModels
+          for (const model of groupModels) union.add(model)
+        }
+        return {
+          modelsByGroup,
+          models: [...union],
+          isLoadingModels: queries.some((query) => query.isPending),
+          modelCatalogFailed: queries.some(
+            (query) => query.isError || query.data?.success === false
+          ),
+        }
+      },
+    })
+  const rankedModels = useMemo(
+    () => sortModelsByRank(models, recommendedModels ?? [], (model) => model),
+    [models, recommendedModels]
+  )
+  useEffect(() => {
+    if (
+      !open ||
+      selectedModelLimits === null ||
+      isLoadingModels ||
+      modelCatalogFailed
+    ) {
+      return
     }
-    return result
-  }, [modelQueries, modelQueryGroups])
-  const models = useMemo(() => {
-    const union = new Set<string>()
-    for (const query of modelQueries) {
-      for (const model of query.data?.data ?? []) union.add(model)
+    const available = new Set(models)
+    const retained = selectedModelLimits.filter((model) => available.has(model))
+    if (retained.length !== selectedModelLimits.length) {
+      form.setValue('model_limits', retained, { shouldValidate: true })
     }
-    for (const model of selectedModelLimits) union.add(model)
-    return [...union]
-  }, [modelQueries, selectedModelLimits])
-  const isLoadingModels = modelQueries.some((query) => query.isLoading)
+  }, [
+    form,
+    open,
+    models,
+    selectedModelLimits,
+    isLoadingModels,
+    modelCatalogFailed,
+  ])
   const unlimitedQuota = form.watch('unlimited_quota')
 
   const handleGroupSelectionChange = (value: string[]) => {
@@ -393,57 +416,35 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
-
-              {!isUpdate && (
-                <FormField
-                  control={form.control}
-                  name='tokenCount'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t('Quantity')}</FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type='number'
-                          min='1'
-                          placeholder={t('Number of keys to create')}
-                          onChange={(e) =>
-                            field.onChange(
-                              Number.parseInt(e.target.value, 10) || 1
-                            )
-                          }
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        {t(
-                          'Create multiple API keys at once (random suffix will be added to names)'
-                        )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
             </SideDrawerSection>
 
             <SideDrawerSection>
               <SideDrawerSectionHeader
-                title={t('Model groups and routing')}
+                title={t('Group selection')}
+                description={t(
+                  'Drag groups to set their priority. Retryable failures move to the next group that supports the model.'
+                )}
                 icon={<Route className='size-4' />}
                 iconTone='info'
               />
+              {status.isError && (
+                <p className='text-destructive text-xs' role='status'>
+                  {t('Failed to load group status')}
+                </p>
+              )}
               <FormField
                 control={form.control}
                 name='group_candidates'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('Available groups')}</FormLabel>
                     <FormControl>
                       <ApiKeyRoutingGroupsField
+                        placeholder={t(
+                          'Add one or more groups to retry in order'
+                        )}
                         options={groups}
                         value={field.value}
                         modelsByGroup={modelsByGroup}
-                        isLoadingModels={isLoadingModels}
                         onValueChange={(value) => {
                           field.onChange(value)
                           handleGroupSelectionChange(value)
@@ -454,17 +455,80 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
-              <FormDescription>
-                {t(
-                  'The first group is used first; retryable failures follow the order below.'
+            </SideDrawerSection>
+
+            <SideDrawerSection>
+              <FormField
+                control={form.control}
+                name='model_limits'
+                render={({ field }) => (
+                  <FormItem>
+                    <div className='flex items-center justify-between gap-3'>
+                      <SideDrawerSectionHeader
+                        title={t('Model list')}
+                        description={t(
+                          'Models from all selected groups are included by default. Choose which models this key can use.'
+                        )}
+                        icon={<ListChecks className='size-4' />}
+                        iconTone='info'
+                      />
+                      <label className='flex shrink-0 items-center gap-2 text-sm'>
+                        <Checkbox
+                          checked={field.value === null}
+                          disabled={selectedGroups.length === 0}
+                          indeterminate={Boolean(field.value?.length)}
+                          onCheckedChange={(checked) =>
+                            field.onChange(checked ? null : [])
+                          }
+                        />
+                        {t('Select all')}
+                      </label>
+                    </div>
+                    <FormControl>
+                      <ApiKeyModelPicker
+                        models={rankedModels}
+                        recommended={recommendedModelSet}
+                        selected={field.value ?? models}
+                        onChange={(next) =>
+                          field.onChange(
+                            next.length > 0 && next.length === models.length
+                              ? null
+                              : next
+                          )
+                        }
+                        disabled={
+                          isLoadingModels ||
+                          modelCatalogFailed ||
+                          !models.length
+                        }
+                      />
+                    </FormControl>
+                    {isLoadingModels && (
+                      <FormDescription>{t('Loading')}</FormDescription>
+                    )}
+                    {modelCatalogFailed && (
+                      <FormDescription>
+                        {t('Failed to fetch models')}
+                      </FormDescription>
+                    )}
+                    {!isLoadingModels &&
+                      !modelCatalogFailed &&
+                      !models.length && (
+                        <FormDescription>
+                          {selectedGroups.length
+                            ? t('No available models')
+                            : t('Select a group')}
+                        </FormDescription>
+                      )}
+                    <FormMessage />
+                  </FormItem>
                 )}
-              </FormDescription>
+              />
             </SideDrawerSection>
 
             <SideDrawerSection>
               <SideDrawerSectionHeader
                 title={t('Quota Settings')}
-                description={t('Set quota amount and limits')}
                 icon={<WalletCards className='size-4' />}
                 iconTone='success'
               />
@@ -552,33 +616,6 @@ export function ApiKeysMutateDrawer({
                   <div className='flex flex-col gap-4 pt-2'>
                     <FormField
                       control={form.control}
-                      name='model_limits'
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t('Model Limits')}</FormLabel>
-                          <FormControl>
-                            <MultiSelect
-                              options={models.map((m) => ({
-                                label: m,
-                                value: m,
-                              }))}
-                              selected={field.value}
-                              onChange={field.onChange}
-                              placeholder={t(
-                                'Select models (empty for allow all)'
-                              )}
-                            />
-                          </FormControl>
-                          <FormDescription>
-                            {t('Limit which models can be used with this key')}
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-
-                    <FormField
-                      control={form.control}
                       name='allow_ips'
                       render={({ field }) => (
                         <FormItem>
@@ -617,9 +654,13 @@ export function ApiKeysMutateDrawer({
             {t('Close')}
           </SheetClose>
           <Button
-            type='button'
-            onClick={form.handleSubmit(onSubmit, onInvalid)}
-            disabled={isSubmitting}
+            type='submit'
+            form='api-key-form'
+            disabled={
+              isSubmitting ||
+              (selectedModelLimits !== null &&
+                (isLoadingModels || modelCatalogFailed))
+            }
             className='w-full sm:w-auto'
           >
             {isSubmitting ? t('Saving...') : t('Save changes')}
