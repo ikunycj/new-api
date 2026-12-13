@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
+import { ROLE } from '@/lib/roles'
+
 import { transformFormDataToPayload } from './user-form'
 
 describe('user form payload', () => {
@@ -32,5 +34,28 @@ describe('user form payload', () => {
     })
 
     assert.equal(payload.group, 'premium')
+  })
+
+  test('sends editable roles when saving a role change', () => {
+    for (const role of [ROLE.USER, ROLE.AGENT, ROLE.ADMIN]) {
+      const payload = transformFormDataToPayload(
+        { username: 'alice', role },
+        { userId: 2, roleChanged: true }
+      )
+      assert.equal(payload.role, role)
+    }
+  })
+
+  test('omits role for profile-only updates and never submits super admin', () => {
+    const profileUpdate = transformFormDataToPayload(
+      { username: 'alice', role: ROLE.ADMIN },
+      { userId: 2 }
+    )
+    const rootUpdate = transformFormDataToPayload(
+      { username: 'root', role: ROLE.SUPER_ADMIN },
+      { userId: 1, roleChanged: true }
+    )
+    assert.equal(Object.hasOwn(profileUpdate, 'role'), false)
+    assert.equal(Object.hasOwn(rootUpdate, 'role'), false)
   })
 })

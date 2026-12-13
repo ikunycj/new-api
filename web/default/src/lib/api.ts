@@ -103,6 +103,10 @@ api.interceptors.response.use(
     return response
   },
   (error) => {
+    if (axios.isCancel(error)) {
+      return Promise.reject(error)
+    }
+
     const skip = error?.config?.skipErrorHandler
     const status = error?.response?.status
 
@@ -258,7 +262,9 @@ export async function getUserGroups(): Promise<{
 
 // Get system status
 export async function getStatus() {
-  const res = await api.get('/api/status')
+  const res = await api.get('/api/status', {
+    params: { announcement_view: 'header' },
+  })
   return res.data?.data as Record<string, unknown>
 }
 

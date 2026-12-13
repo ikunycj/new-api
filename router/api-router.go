@@ -22,6 +22,7 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/setup", controller.GetSetup)
 		apiRouter.POST("/setup", anonymousRequestBodyLimit, controller.PostSetup)
 		apiRouter.GET("/status", controller.GetStatus)
+		apiRouter.GET("/announcements", controller.GetAnnouncements)
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
 		apiRouter.GET("/admin/console", middleware.AdminAuth(), controller.GetAdminConsole)
 		apiRouter.GET("/admin/realtime", middleware.AdminAuth(), controller.GetAdminConsoleRealtime)
@@ -155,6 +156,10 @@ func SetApiRouter(router *gin.Engine) {
 			}
 		}
 
+		apiRouter.GET("/affiliate/invited-users", middleware.AgentAuth(), controller.GetAgentInvitedUsers)
+		apiRouter.GET("/affiliate/invite-activities", middleware.AgentAuth(), controller.GetAgentReferralActivities)
+		apiRouter.GET("/affiliate/site-info", middleware.AgentAuth(), controller.GetAffiliateSiteInfo)
+		apiRouter.PUT("/affiliate/site-info", middleware.AgentAuth(), controller.UpdateAffiliateSiteInfo)
 		affiliateRoute := apiRouter.Group("/affiliate")
 		affiliateRoute.Use(middleware.UserAuth())
 		{
@@ -287,6 +292,9 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			tokenRoute.GET("/", controller.GetAllTokens)
 			tokenRoute.GET("/search", middleware.SearchRateLimit(), controller.SearchTokens)
+			tokenRoute.GET("/tests/fingerprint/challenge", middleware.DisableCache(), controller.GetTokenFingerprintChallenge)
+			tokenRoute.POST("/tests/fingerprint/analyze", middleware.SearchRateLimit(), controller.AnalyzeTokenFingerprint)
+			tokenRoute.POST("/tests/pelican/validate", middleware.SearchRateLimit(), controller.ValidateTokenPelican)
 			tokenRoute.GET("/:id", controller.GetToken)
 			tokenRoute.POST("/:id/key", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKey)
 			tokenRoute.POST("/", controller.AddToken)

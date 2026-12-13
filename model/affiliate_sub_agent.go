@@ -86,14 +86,14 @@ func saveAffiliateSubAgentsWithTx(tx *gorm.DB, parentUserID int, adminUserID int
 	// Serialize changes that share a parent or child so two concurrent saves
 	// cannot give a child two parents or introduce another level.
 	var users []User
-	if err := lockForUpdate(tx).Select("id").Where("id IN ?", userIDs).Order("id ASC").Find(&users).Error; err != nil {
+	if err := lockForUpdate(tx).Select("id", "role").Where("id IN ?", userIDs).Order("id ASC").Find(&users).Error; err != nil {
 		return err
 	}
-	active := make(map[int]bool, len(users))
+	active := make(map[int]int, len(users))
 	for _, user := range users {
-		active[user.Id] = true
+		active[user.Id] = user.Role
 	}
-	if !active[parentUserID] {
+	if _, ok := active[parentUserID]; !ok {
 		return errors.New("代理人不存在")
 	}
 
@@ -106,8 +106,13 @@ func saveAffiliateSubAgentsWithTx(tx *gorm.DB, parentUserID int, adminUserID int
 			}
 			continue
 		}
-		if !active[childID] {
+		if _, ok := active[childID]; !ok {
 			return fmt.Errorf("子代理 %d 不存在", childID)
+		}
+		if active[childID] == common.RoleCommonUser {
+			if err := tx.Model(&User{}).Where("id = ?", childID).Update("role", common.RoleAgent).Error; err != nil {
+				return err
+			}
 		}
 		var association AffiliateSubAgent
 		err := tx.Where("child_user_id = ?", childID).Take(&association).Error
@@ -150,15 +155,16 @@ func saveAffiliateSubAgentsWithTx(tx *gorm.DB, parentUserID int, adminUserID int
 func deleteAffiliateAgent(userID int) error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		var user User
-		err := lockForUpdate(tx).Unscoped().Select("id").Where("id = ?", userID).Take(&user).Error
+		err := lockForUpdate(tx).Unscoped().Select("id", "role").Where("id = ?", userID).Take(&user).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if err := tx.Where("child_user_id = ? OR parent_user_id = ?", userID, userID).
-			Delete(&AffiliateSubAgent{}).Error; err != nil {
-			return err
+		if user.Role == common.RoleAgent {
+			if err := tx.Unscoped().Model(&user).Update("role", common.RoleCommonUser).Error; err != nil {
+				return err
+			}
 		}
-		return tx.Where("user_id = ?", userID).Delete(&AffiliateUserOverride{}).Error
+		return removeAffiliateMembershipWithTx(tx, userID)
 	})
 }
 

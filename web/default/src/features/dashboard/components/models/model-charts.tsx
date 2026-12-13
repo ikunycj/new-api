@@ -26,7 +26,7 @@ import { useThemeCustomization } from '@/context/theme-customization-provider'
 import { useTheme } from '@/context/theme-provider'
 import { DEFAULT_TIME_GRANULARITY } from '@/features/dashboard/constants'
 import { processChartData } from '@/features/dashboard/lib'
-import type { QuotaDataItem } from '@/features/dashboard/types'
+import type { ConsoleChartRange, QuotaDataItem } from '@/features/dashboard/types'
 import { useThemeRadiusPx } from '@/lib/theme-radius'
 import type { TimeGranularity } from '@/lib/time'
 import { VCHART_OPTION } from '@/lib/vchart'
@@ -36,6 +36,7 @@ let themeManagerPromise: Promise<
 > | null = null
 
 interface ModelChartsProps {
+  consoleRange?: ConsoleChartRange
   data: QuotaDataItem[]
   loading?: boolean
   timeGranularity?: TimeGranularity
@@ -82,9 +83,11 @@ export function ModelCharts(props: ModelChartsProps) {
         props.loading ? [] : props.data,
         timeGranularity,
         t,
-        chartRadius
+        chartRadius,
+        'quota',
+        props.consoleRange
       ),
-    [props.data, props.loading, timeGranularity, t, chartRadius]
+    [props.data, props.loading, timeGranularity, t, chartRadius, props.consoleRange]
   )
 
   const spec = chartData.spec_model_line

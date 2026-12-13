@@ -20,6 +20,7 @@ import { dataScheme as vchartDefaultDataScheme } from '@visactor/vchart/esm/them
 
 import { MAX_CHART_TREND_POINTS } from '@/features/dashboard/constants'
 import type {
+  ConsoleChartRange,
   QuotaDataItem,
   ProcessedChartData,
   ProcessedUserChartData,
@@ -67,6 +68,27 @@ function renderQuotaCompat(rawQuota: number, digits = 4): string {
   return symbol + fixed
 }
 
+function publishedChartTimes(
+  times: Map<string, number>,
+  range: ConsoleChartRange,
+  granularity: TimeGranularity
+) {
+  // The API end is inclusive. Only pad published hours, keeping every real bucket.
+  const lastHour = Math.floor(range.end_timestamp / 3600) * 3600
+  const step = granularity === 'week' ? 604800 : 3600
+  for (
+    let hour = lastHour;
+    hour >= range.start_timestamp && times.size < MAX_CHART_TREND_POINTS;
+    hour -= step
+  ) {
+    const label = formatChartTime(hour, granularity)
+    times.set(label, hour)
+  }
+
+  // Axis labels omit the year, so order buckets by their original timestamps.
+  return [...times].sort((a, b) => a[1] - b[1]).map(([label]) => label)
+}
+
 /**
  * Process and aggregate chart data
  */
@@ -75,7 +97,8 @@ export function processChartData(
   timeGranularity: TimeGranularity = 'day',
   t?: TFunction,
   chartCornerRadius?: number,
-  metric: DashboardMetric = 'quota'
+  metric: DashboardMetric = 'quota',
+  consoleRange?: ConsoleChartRange
 ): ProcessedChartData {
   const tt: TFunction = t ?? ((x) => x)
   const otherLabel = tt('Other')
@@ -234,6 +257,7 @@ export function processChartData(
   const quotaPerUnit = config.quotaPerUnit
 
   // Aggregate all metrics by time and model
+  const observedTimes = new Map<string, number>()
   const timeModelMap = new Map<
     string,
     Map<string, { quota: number; count: number; tokens: number }>
@@ -246,6 +270,7 @@ export function processChartData(
   data.forEach((item) => {
     const timestamp = Number(item.created_at)
     const timeKey = formatChartTime(timestamp, timeGranularity)
+    if (consoleRange) observedTimes.set(timeKey, timestamp)
     const model = item.model_name || 'Unknown'
     const quota =
       metric === 'tokens'
@@ -278,7 +303,6 @@ export function processChartData(
   })
 
   const allModels = [...modelTotalsMap.keys()]
-  const sortedTimes = [...timeModelMap.keys()].sort()
   const sortedModels = [...allModels].sort()
   const modelColorDomain = [...new Set([...sortedModels, otherLabel])]
   const modelColorRange = getDashboardChartColors(modelColorDomain.length)
@@ -293,7 +317,11 @@ export function processChartData(
 
   // Pad time points if too few (default 7 points)
   const MAX_TREND_POINTS = MAX_CHART_TREND_POINTS
-  const fillTimePoints = (times: string[]) => {
+  const fillTimePoints = () => {
+    if (consoleRange) {
+      return publishedChartTimes(observedTimes, consoleRange, timeGranularity)
+    }
+    const times = [...timeModelMap.keys()].sort()
     if (times.length >= MAX_TREND_POINTS) return times
     const lastTime = Math.max(
       ...data.map((item) => Number(item.created_at) || 0)
@@ -307,9 +335,10 @@ export function processChartData(
         timeGranularity
       )
     )
-    return padded
+    return padded.sort()
   }
-  const chartTimes = fillTimePoints(sortedTimes)
+  const chartTimes = fillTimePoints()
+  const showSinglePoint = chartTimes.length === 1
 
   const totalTimes = [...modelTotalsMap.values()].reduce(
     (sum, x) => sum + (Number(x.quota) || 0),
@@ -358,7 +387,6 @@ export function processChartData(
     timeData = timeData.map((item) => ({ ...item, TimeSum: timeSum }))
     lineValues.push(...timeData)
   })
-  lineValues.sort((a, b) => a.Time.localeCompare(b.Time))
 
   // Area chart: top models by quota + "Other" bucket (too many series = unreadable)
   const MAX_AREA_MODELS = 15
@@ -400,7 +428,6 @@ export function processChartData(
       })
     }
   })
-  areaValues.sort((a, b) => a.Time.localeCompare(b.Time))
 
   const bucketSecondsByGranularity: Record<TimeGranularity, number> = {
     hour: 3_600,
@@ -437,7 +464,6 @@ export function processChartData(
       }
     )
   })
-  throughputValues.sort((a, b) => a.Time.localeCompare(b.Time))
 
   // Rank bar: model call count ranking (top 20 + "Other" bucket)
   const MAX_RANK_MODELS = 20
@@ -579,7 +605,7 @@ export function processChartData(
           curveType: 'monotone',
         },
       },
-      point: { visible: false },
+      point: { visible: showSinglePoint },
       background: { fill: 'transparent' },
       animation: true,
     },
@@ -637,7 +663,7 @@ export function processChartData(
           curveType: 'monotone',
         },
       },
-      point: { visible: false },
+      point: { visible: showSinglePoint },
       background: { fill: 'transparent' },
       animation: true,
     },
@@ -695,7 +721,8 @@ export function processUserChartData(
   timeGranularity: TimeGranularity = 'day',
   t?: TFunction,
   limit = 10,
-  metric: DashboardMetric = 'quota'
+  metric: DashboardMetric = 'quota',
+  consoleRange?: ConsoleChartRange
 ): ProcessedUserChartData {
   const tt: TFunction = t ?? ((x) => x)
   const { config } = getCurrencyDisplay()
@@ -778,12 +805,12 @@ export function processUserChartData(
   )
 
   const timeUserMap = new Map<string, Map<string, number>>()
-  const allTimePoints = new Set<string>()
+  const allTimePoints = new Map<string, number>()
 
   data.forEach((item) => {
     const ts = Number(item.created_at)
     const timeKey = formatChartTime(ts, timeGranularity)
-    allTimePoints.add(timeKey)
+    allTimePoints.set(timeKey, ts)
     const user = item.username || 'unknown'
     if (!topUserSet.has(user)) return
     const map = timeUserMap.get(timeKey) ?? new Map()
@@ -795,7 +822,9 @@ export function processUserChartData(
     map.set(user, (map.get(user) || 0) + value)
   })
 
-  const sortedTimePoints = [...allTimePoints].sort()
+  const sortedTimePoints = consoleRange
+    ? publishedChartTimes(allTimePoints, consoleRange, timeGranularity)
+    : [...allTimePoints.keys()].sort()
   const trendValues: Array<{
     Time: string
     User: string
@@ -952,7 +981,7 @@ export function processUserChartData(
           curveType: 'monotone',
         },
       },
-      point: { visible: false },
+      point: { visible: Boolean(consoleRange) && sortedTimePoints.length === 1 },
       color: { specified: userColorMap },
       background: { fill: 'transparent' },
       animation: true,

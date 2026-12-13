@@ -46,7 +46,12 @@ type preparedOptionUpdate struct {
 func GetSiteThemeCustomization() system_setting.SiteThemeCustomization {
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
-	return siteThemeCustomization
+	theme := siteThemeCustomization
+	if theme.CustomColors != nil {
+		colors := *theme.CustomColors
+		theme.CustomColors = &colors
+	}
+	return theme
 }
 
 const (

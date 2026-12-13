@@ -20,7 +20,6 @@ import { z } from 'zod'
 
 import {
   type PermissionCatalog,
-  type AdminPermissionMatrix,
   normalizeAdminPermissions,
 } from '@/lib/admin-permissions'
 import { quotaUnitsToDollars } from '@/lib/format'
@@ -73,8 +72,15 @@ export const USER_FORM_DEFAULT_VALUES: UserFormValues = {
  */
 export function transformFormDataToPayload(
   data: UserFormValues,
-  userId?: number,
-  catalog?: PermissionCatalog
+  {
+    userId,
+    roleChanged = false,
+    catalog,
+  }: {
+    userId?: number
+    roleChanged?: boolean
+    catalog?: PermissionCatalog
+  } = {}
 ): UserFormData & { id?: number } {
   const payload: UserFormData & { id?: number } = {
     username: data.username,
@@ -82,14 +88,14 @@ export function transformFormDataToPayload(
     password: data.password || undefined,
   }
 
-  const role = userId === undefined ? data.role || 1 : (data.role ?? 0)
+  const role = data.role ?? ROLE.USER
 
   // Only send the permission matrix when the target is an admin and the catalog
   // is available; without the catalog we cannot build a full matrix, so we omit
   // the field (the backend then leaves existing permissions untouched).
-  if (role >= ROLE.ADMIN && catalog) {
+  if (role >= ROLE.ADMIN && catalog?.resources.length) {
     payload.admin_permissions = normalizeAdminPermissions(
-      data.admin_permissions as AdminPermissionMatrix | undefined,
+      data.admin_permissions,
       catalog
     )
   }
@@ -103,6 +109,12 @@ export function transformFormDataToPayload(
     payload.group = data.group
     payload.remark = data.remark || undefined
     payload.id = userId
+    if (
+      roleChanged &&
+      (role === ROLE.USER || role === ROLE.AGENT || role === ROLE.ADMIN)
+    ) {
+      payload.role = role
+    }
   }
 
   return payload
@@ -122,6 +134,7 @@ export function transformUserToFormDefaults(user: User): UserFormValues {
     quota_dollars: quotaUnitsToDollars(user.quota),
     group: user.group || DEFAULT_GROUP,
     remark: user.remark || '',
-    admin_permissions: user.admin_permissions ?? {},
+    admin_permissions:
+      user.role >= ROLE.ADMIN ? (user.admin_permissions ?? {}) : {},
   }
 }

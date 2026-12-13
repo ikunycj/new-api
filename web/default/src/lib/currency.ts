@@ -79,6 +79,7 @@ For commercial licensing, please contact support@quantumnous.com
  * 5. **Effective exchange rate**: When quotaDisplayType is 'USD', use rate of 1 regardless of config
  */
 import i18next from 'i18next'
+import { useTranslation } from 'react-i18next'
 
 import {
   useSystemConfigStore,
@@ -101,7 +102,15 @@ export function getDefaultDisplayCurrency(
   }
 }
 
+export function useDisplayCurrency(initialCurrency?: 'USD' | 'CNY') {
+  const preferred = useSystemConfigStore((state) => state.preferredCurrency)
+  const { i18n } = useTranslation()
+  return preferred ?? initialCurrency ?? getDefaultDisplayCurrency(i18n.language)
+}
+
 export interface CurrencyFormatOptions {
+  /** Minimum decimal places for monetary amounts in standard notation */
+  minimumFractionDigits?: number
   /** Fraction digits to use when |value| >= 1 */
   digitsLarge?: number
   /** Fraction digits to use when |value| < 1 */
@@ -152,6 +161,7 @@ type DisplayMeta =
     }
 
 const DEFAULT_FORMAT_OPTIONS: ResolvedCurrencyFormatOptions = {
+  minimumFractionDigits: 0,
   digitsLarge: 2,
   digitsSmall: 4,
   abbreviate: true,
@@ -181,16 +191,16 @@ export function parseCurrencyDisplayType(
 }
 
 function getConfig(): CurrencyConfig {
-  const { config } = useSystemConfigStore.getState()
+  const { config, preferredCurrency } = useSystemConfigStore.getState()
   const currency = config?.currency ?? DEFAULT_CURRENCY_CONFIG
   return {
     ...DEFAULT_CURRENCY_CONFIG,
     ...currency,
     quotaDisplayType:
-      i18next.language &&
+      (preferredCurrency || i18next.language) &&
       (currency.quotaDisplayType === 'CNY' ||
         currency.quotaDisplayType === 'USD')
-        ? getDefaultDisplayCurrency()
+        ? preferredCurrency ?? getDefaultDisplayCurrency()
         : currency.quotaDisplayType,
     quotaPerUnit:
       currency?.quotaPerUnit && currency.quotaPerUnit > 0
@@ -260,6 +270,9 @@ function mergeOptions(
 ): ResolvedCurrencyFormatOptions {
   if (!options) return DEFAULT_FORMAT_OPTIONS
   return {
+    minimumFractionDigits:
+      options.minimumFractionDigits ??
+      DEFAULT_FORMAT_OPTIONS.minimumFractionDigits,
     digitsLarge: options.digitsLarge ?? DEFAULT_FORMAT_OPTIONS.digitsLarge,
     digitsSmall: options.digitsSmall ?? DEFAULT_FORMAT_OPTIONS.digitsSmall,
     abbreviate: options.abbreviate ?? DEFAULT_FORMAT_OPTIONS.abbreviate,
@@ -330,12 +343,15 @@ function formatCurrencyValue(
   const digits =
     Math.abs(value) >= 1 ? options.digitsLarge : options.digitsSmall
   const adjustedValue = adjustForMinimum(value, digits, options.minimumNonZero)
+  const minimumFractionDigits = options.compact
+    ? 0
+    : Math.min(options.minimumFractionDigits, digits)
 
   if (meta.kind === 'currency') {
     if (!options.showSymbol) {
       return new Intl.NumberFormat(options.locale, {
         notation: options.compact ? 'compact' : 'standard',
-        minimumFractionDigits: 0,
+        minimumFractionDigits,
         maximumFractionDigits: options.compact ? 1 : digits,
       }).format(adjustedValue)
     }
@@ -345,7 +361,7 @@ function formatCurrencyValue(
       currency: meta.currencyCode,
       currencyDisplay: 'narrowSymbol',
       notation: options.compact ? 'compact' : 'standard',
-      minimumFractionDigits: 0,
+      minimumFractionDigits,
       maximumFractionDigits: options.compact ? 1 : digits,
     }).format(adjustedValue)
     return formatted
@@ -353,7 +369,7 @@ function formatCurrencyValue(
 
   const decimal = new Intl.NumberFormat(options.locale, {
     notation: options.compact ? 'compact' : 'standard',
-    minimumFractionDigits: 0,
+    minimumFractionDigits,
     maximumFractionDigits: options.compact ? 1 : digits,
   }).format(adjustedValue)
 

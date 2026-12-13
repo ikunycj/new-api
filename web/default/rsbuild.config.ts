@@ -16,6 +16,10 @@ export default defineConfig(({ envMode }) => {
     'http://localhost:3000'
 
   const isProd = envMode === 'production'
+  // The local backend selects affiliate branding by the incoming Host.
+  const localBackend = ['localhost', '127.0.0.1', '[::1]'].includes(
+    new URL(serverUrl).hostname
+  )
   const devProxy = Object.fromEntries(
     [
       '/api',
@@ -26,7 +30,7 @@ export default defineConfig(({ envMode }) => {
       '/robots.txt',
       '/sitemap.xml',
       '/llms-full.txt',
-    ].map((key) => [key, { target: serverUrl, changeOrigin: true }])
+    ].map((key) => [key, { target: serverUrl, changeOrigin: !localBackend }])
   ) as Record<string, { target: string; changeOrigin: boolean }>
 
   return {

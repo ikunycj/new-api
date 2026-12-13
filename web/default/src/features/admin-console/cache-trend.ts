@@ -107,8 +107,10 @@ export function buildCacheTrendChartValues(
   if (times.size === 0) return []
 
   const values: CacheTrendChartValue[] = []
-  for (const time of [...times].sort()) {
-    for (const model of [...models].sort()) {
+  // The usage series already orders labels by timestamp, including across years.
+  const sortedModels = [...models].sort()
+  for (const time of times) {
+    for (const model of sortedModels) {
       const metrics = cacheMetrics.get(cacheTrendKey(time, model))
       values.push({
         Time: time,

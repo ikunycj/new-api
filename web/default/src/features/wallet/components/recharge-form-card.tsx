@@ -51,6 +51,40 @@ import { CreemProductsSection } from './creem-products-section'
 const presetGridClassName =
   'grid grid-cols-2 gap-1.5 @min-[20rem]:grid-cols-3 @min-[30rem]:grid-cols-6'
 
+function PaymentMethodLabel(props: {
+  name: string
+  remark?: string
+  minimumLabel?: string
+}) {
+  return (
+    <span className='flex min-w-0 flex-1 items-center gap-x-1.5'>
+      <span
+        className={cn(
+          'flex min-w-0 flex-col items-start gap-0.5',
+          props.remark && 'max-w-[55%] shrink-0'
+        )}
+      >
+        <span className='max-w-full truncate' title={props.name}>
+          {props.name}
+        </span>
+        {props.minimumLabel && (
+          <span className='text-muted-foreground max-w-full truncate text-[11px] leading-4 font-normal'>
+            {props.minimumLabel}
+          </span>
+        )}
+      </span>
+      {props.remark && (
+        <span
+          title={props.remark}
+          className='text-muted-foreground line-clamp-2 min-w-0 text-xs leading-4 font-normal wrap-anywhere whitespace-pre-line'
+        >
+          {props.remark}
+        </span>
+      )}
+    </span>
+  )
+}
+
 interface RechargeFormCardProps {
   topupInfo: TopupInfo | null
   presetAmounts: PresetAmount[]
@@ -269,24 +303,32 @@ export function RechargeFormCard({
                     disabled={!!paymentLoading}
                   />
                 </div>
-                <ToggleGroup
-                  aria-label={t('Currency')}
-                  value={[rechargeCurrency]}
-                  onValueChange={([value]) => {
-                    if (value === 'CNY' || value === 'USD') {
-                      onRechargeCurrencyChange(value)
-                    }
-                  }}
-                  disabled={!!paymentLoading}
-                  variant='outline'
-                >
-                  <ToggleGroupItem className='h-9 sm:h-10' value='CNY'>
-                    CNY
-                  </ToggleGroupItem>
-                  <ToggleGroupItem className='h-9 sm:h-10' value='USD'>
-                    USD
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                <div className='flex flex-col gap-2.5 sm:gap-3'>
+                  <span
+                    id='topup-payment-currency-label'
+                    className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
+                  >
+                    {t('Payment currency')}
+                  </span>
+                  <ToggleGroup
+                    aria-labelledby='topup-payment-currency-label'
+                    value={[rechargeCurrency]}
+                    onValueChange={([value]) => {
+                      if (value === 'CNY' || value === 'USD') {
+                        onRechargeCurrencyChange(value)
+                      }
+                    }}
+                    disabled={!!paymentLoading}
+                    variant='outline'
+                  >
+                    <ToggleGroupItem className='h-9 sm:h-10' value='CNY'>
+                      ¥ CNY
+                    </ToggleGroupItem>
+                    <ToggleGroupItem className='h-9 sm:h-10' value='USD'>
+                      $ USD
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
                 <div
                   aria-live='polite'
                   className='bg-muted/30 flex min-h-9 items-center gap-2 rounded-md border px-3 sm:min-h-10'
@@ -339,7 +381,8 @@ export function RechargeFormCard({
                               ? `${method.name}. ${disabledReason}`
                               : method.name
                           }
-                          className='min-h-14 min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left'
+                          aria-description={method.remark}
+                          className='h-auto min-h-14 min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left'
                         >
                           {paymentLoading === method.type ? (
                             <Loader2 className='h-4 w-4 animate-spin' />
@@ -351,16 +394,11 @@ export function RechargeFormCard({
                               method.name
                             )
                           )}
-                          <span className='flex min-w-0 flex-col items-start gap-0.5'>
-                            <span className='max-w-full truncate'>
-                              {method.name}
-                            </span>
-                            {disabledLabel && (
-                              <span className='text-muted-foreground max-w-full truncate text-[11px] leading-4 font-normal'>
-                                {disabledLabel}
-                              </span>
-                            )}
-                          </span>
+                          <PaymentMethodLabel
+                            name={method.name}
+                            remark={method.remark}
+                            minimumLabel={disabledLabel}
+                          />
                         </Button>
                       )
 
@@ -437,19 +475,15 @@ export function RechargeFormCard({
                                 ? `${method.name}. ${disabledReason}`
                                 : method.name
                             }
-                            className='min-h-14 min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left'
+                            aria-description={method.remark}
+                            className='h-auto min-h-14 min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left'
                           >
                             {methodIcon}
-                            <span className='flex min-w-0 flex-col items-start gap-0.5'>
-                              <span className='max-w-full truncate'>
-                                {method.name}
-                              </span>
-                              {disabledLabel && (
-                                <span className='text-muted-foreground max-w-full truncate text-[11px] leading-4 font-normal'>
-                                  {disabledLabel}
-                                </span>
-                              )}
-                            </span>
+                            <PaymentMethodLabel
+                              name={method.name}
+                              remark={method.remark}
+                              minimumLabel={disabledLabel}
+                            />
                           </Button>
                         )
 

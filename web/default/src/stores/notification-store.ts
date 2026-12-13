@@ -19,28 +19,69 @@ For commercial licensing, please contact support@quantumnous.com
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+import type { AnnouncementIndexEntry } from '@/features/dashboard/types'
+
+export function getAnnouncementKey(item: AnnouncementIndexEntry): string {
+  if (item.id !== undefined && item.id !== null) {
+    return `id:${item.id}`
+  }
+
+  // Older announcements have no ID. Keep their existing acknowledgment keys.
+  const content = JSON.stringify([
+    item.publishDate,
+    item.content,
+    item.extra,
+    item.type,
+  ])
+  let hash = 0
+  for (let i = 0; i < content.length; i++) {
+    hash = ((hash << 5) - hash + content.charCodeAt(i)) | 0
+  }
+  return `hash:${hash.toString(36)}`
+}
+
 interface NotificationState {
   acknowledged: Record<string, string[]>
-  dismissedPopups: Record<string, string[]>
-  acknowledge: (reader: string, keys: string[], popupKeys: string[]) => void
+  acknowledge: (reader: string, keys: string[]) => void
+}
+
+export function mergeAnnouncementAcknowledgments(
+  persistedState: unknown
+): Pick<NotificationState, 'acknowledged'> {
+  const state =
+    typeof persistedState === 'object' && persistedState !== null
+      ? (persistedState as Record<string, unknown>)
+      : {}
+  const acknowledged: Record<string, string[]> = {}
+
+  for (const records of [state.acknowledged, state.dismissedPopups]) {
+    if (
+      typeof records !== 'object' ||
+      records === null ||
+      Array.isArray(records)
+    ) {
+      continue
+    }
+    for (const [reader, keys] of Object.entries(records)) {
+      if (!Array.isArray(keys)) continue
+      acknowledged[reader] = [
+        ...new Set([
+          ...(acknowledged[reader] ?? []),
+          ...keys.filter((key): key is string => typeof key === 'string'),
+        ]),
+      ]
+    }
+  }
+
+  return { acknowledged }
 }
 
 export const useNotificationStore = create<NotificationState>()(
   persist(
     (set) => ({
       acknowledged: {},
-      dismissedPopups: {},
-      acknowledge: (reader, keys, popupKeys) => {
+      acknowledge: (reader, keys) => {
         set((state) => ({
-          dismissedPopups: {
-            ...state.dismissedPopups,
-            [reader]: [
-              ...new Set([
-                ...(state.dismissedPopups[reader] ?? []),
-                ...popupKeys,
-              ]),
-            ],
-          },
           acknowledged: {
             ...state.acknowledged,
             [reader]: [
@@ -50,6 +91,11 @@ export const useNotificationStore = create<NotificationState>()(
         }))
       },
     }),
-    { name: 'announcement-acknowledgments' }
+    {
+      name: 'announcement-acknowledgments',
+      version: 1,
+      partialize: (state) => ({ acknowledged: state.acknowledged }),
+      migrate: mergeAnnouncementAcknowledgments,
+    }
   )
 )

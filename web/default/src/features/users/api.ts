@@ -107,7 +107,7 @@ export async function deleteUser(id: number): Promise<ApiResponse> {
 }
 
 /**
- * Manage user (promote, demote, enable, disable, delete)
+ * Manage user (demote, enable, disable, delete)
  */
 export async function manageUser(
   id: number,

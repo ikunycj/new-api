@@ -43,10 +43,10 @@ export interface AdminConsoleCacheTrendParams extends AdminConsoleTimeRange {
 }
 
 export async function getAdminConsoleStats(
-  params?: AdminConsoleTimeRange
+  params: Required<AdminConsoleTimeRange>
 ): Promise<AdminConsoleStats> {
   const response = await api.get<AdminConsoleResponse>('/api/admin/console', {
-    params,
+    params: { ...params, scope: 'range' },
   })
   if (!response.data.success || !response.data.data) {
     throw new Error(response.data.message || '管理控制台数据加载失败')
@@ -82,7 +82,7 @@ export async function getAdminConsoleCacheTrend(
 ): Promise<AdminConsoleCacheTrendPoint[]> {
   const response = await api.get<AdminConsoleCacheTrendResponse>(
     '/api/log/cache-trend',
-    { params }
+    { params: { ...params, scope: 'console' } }
   )
   if (!response.data.success || !response.data.data) {
     throw new Error(response.data.message || '缓存命中率数据加载失败')

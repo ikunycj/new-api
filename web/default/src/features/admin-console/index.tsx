@@ -44,9 +44,13 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { DashboardChartControls } from '@/features/dashboard/components/dashboard-chart-controls'
-import { buildDefaultDashboardFilters } from '@/features/dashboard/lib'
+import {
+  buildDefaultDashboardFilters,
+  getDashboardPresetRange,
+} from '@/features/dashboard/lib'
 import type { DashboardFilters } from '@/features/dashboard/types'
 import { formatLocalCurrencyAmount } from '@/lib/currency'
+import dayjs from '@/lib/dayjs'
 import { formatQuota } from '@/lib/format'
 import { dateToUnixTimestamp } from '@/lib/time'
 
@@ -60,7 +64,7 @@ import {
   AdminConsoleStatCard,
   type AdminConsoleStatTone,
 } from './components/admin-console-stat-card'
-import type { AdminConsoleDataState } from './types'
+import type { AdminConsoleCoverage, AdminConsoleDataState } from './types'
 
 const LazyAdminAnalytics = lazy(() =>
   import('./admin-analytics').then((module) => ({
@@ -96,11 +100,45 @@ interface ConsoleStatItem {
   detail?: ReactNode
   icon: Parameters<typeof AdminConsoleStatCard>[0]['icon']
   tone: AdminConsoleStatTone
-  loading?: boolean
+}
+
+function CoverageStatus(props: { coverage: AdminConsoleCoverage }) {
+  const { coverage } = props
+  const formatTime = (timestamp: number) =>
+    dayjs.unix(timestamp).format('YYYY-MM-DD HH:mm')
+  const labels = { partial: '部分覆盖', pending: '待更新', missing: '历史缺失' }
+  const differentSources =
+    coverage.logs_complete_before !== coverage.wallet_complete_before
+  return (
+    <div
+      role='status'
+      className='text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums'
+    >
+      {coverage.end > coverage.start && (
+        <span>
+          {formatTime(coverage.start)} 起，统计截至 {formatTime(coverage.end)}
+        </span>
+      )}
+      {differentSources && (
+        <span>
+          日志 {coverage.logs_complete_before ? formatTime(coverage.logs_complete_before) : '待更新'}
+          {' · '}钱包 {coverage.wallet_complete_before ? formatTime(coverage.wallet_complete_before) : '待更新'}
+        </span>
+      )}
+      {coverage.correcting && <span className='text-warning'>修正中</span>}
+      {coverage.status !== 'ready' && (
+        <span className={coverage.status === 'missing' ? 'text-destructive' : 'text-warning'}>
+          {labels[coverage.status]}
+          {coverage.reason && coverage.reason !== '统计待更新' && ` · ${coverage.reason}`}
+        </span>
+      )}
+    </div>
+  )
 }
 
 function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
   const stats = props.data.stats
+  const profit = stats?.estimated_net_profit_cny
   const items: ConsoleStatItem[] = [
     {
       title: 'API 密钥',
@@ -139,15 +177,10 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
     },
     {
       title: '平均响应',
-      value: props.data.statsError
-        ? '--'
-        : formatDuration(stats?.performance.average_response_seconds ?? 0),
-      detail: props.data.statsError
-        ? '统计数据加载失败'
-        : `P50 ${formatDuration(stats?.performance.today_response_p50_seconds ?? 0)} / P90 ${formatDuration(stats?.performance.today_response_p90_seconds ?? 0)} / P99 ${formatDuration(stats?.performance.today_response_p99_seconds ?? 0)}`,
+      value: formatDuration(stats?.performance.average_response_seconds ?? 0),
+      detail: `P50 ${formatDuration(stats?.performance.today_response_p50_seconds ?? 0)} / P90 ${formatDuration(stats?.performance.today_response_p90_seconds ?? 0)} / P99 ${formatDuration(stats?.performance.today_response_p99_seconds ?? 0)}`,
       icon: Clock01Icon,
       tone: 'chart-4',
-      loading: props.data.statsLoading,
     },
     {
       title: '新增用户',
@@ -158,19 +191,45 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
     },
     {
       title: '请求',
-      value: formatCompactNumber(stats?.requests.today ?? 0),
+      value: stats ? formatCompactNumber(stats.requests.today) : '--',
+      detail: stats ? (
+        <>
+          <span className='text-success'>
+            成功 {formatCompactNumber(stats.requests.success)}
+          </span>
+          {' / '}
+          <span className='text-destructive'>
+            失败 {formatCompactNumber(stats.requests.failed)}
+          </span>
+        </>
+      ) : '成功 -- / 失败 --',
       icon: ChartUpIcon,
       tone: 'chart-3',
     },
     {
       title: '钱包收入',
-      value: formatLocalCurrencyAmount(stats?.revenue.today ?? 0),
+      value: stats ? formatLocalCurrencyAmount(stats.revenue.today) : '--',
+      detail: `订单数 ${stats ? stats.revenue.order_count.toLocaleString('zh-CN') : '--'}`,
       icon: MoneyReceive01Icon,
       tone: 'chart-3',
     },
     {
       title: '用户扣费',
-      value: formatQuota(stats?.quota.today ?? 0),
+      value: stats ? formatQuota(stats.quota.today) : '--',
+      detail: (
+        <Tooltip>
+          <TooltipTrigger className='cursor-help underline decoration-dotted underline-offset-4'>
+            预估净利润{' '}
+            {profit == null
+              ? '暂无法估算'
+              : profit.toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' })}
+          </TooltipTrigger>
+          <TooltipContent className='max-w-xs'>
+            {stats?.profit_unavailable_reason && <p>{stats.profit_unavailable_reason}</p>}
+            用户扣费含测试和探测。利润按实际用户扣费减退款后折合人民币，再减上游成本（含测试和探测）。
+          </TooltipContent>
+        </Tooltip>
+      ),
       icon: Coins01Icon,
       tone: 'chart-2',
     },
@@ -193,11 +252,11 @@ function ConsoleCardGrid(props: { data: AdminConsoleDataState }) {
         <AdminConsoleStatCard
           key={item.title}
           title={item.title}
-          value={item.value}
-          detail={item.detail}
+          value={stats ? item.value : '--'}
+          detail={props.data.statsUnavailable ?? item.detail}
           icon={item.icon}
           tone={item.tone}
-          loading={item.loading ?? props.data.statsLoading}
+          loading={props.data.statsLoading}
         />
       ))}
     </div>
@@ -213,30 +272,27 @@ export function AdminConsole() {
   )
   const [flowSensitiveVisible, setFlowSensitiveVisible] = useState(true)
   const adminConsoleTimeRange = useMemo(() => {
-    if (!modelFilters.start_timestamp || !modelFilters.end_timestamp) {
-      return undefined
-    }
+    const today = getDashboardPresetRange('today')
     return {
-      start_timestamp: dateToUnixTimestamp(modelFilters.start_timestamp),
-      end_timestamp: dateToUnixTimestamp(modelFilters.end_timestamp),
+      start_timestamp: dateToUnixTimestamp(modelFilters.start_timestamp ?? today.start),
+      end_timestamp: dateToUnixTimestamp(modelFilters.end_timestamp ?? today.end),
     }
   }, [modelFilters.end_timestamp, modelFilters.start_timestamp])
   const statsQuery = useQuery({
     queryKey: [
       'admin-console-stats',
-      adminConsoleTimeRange?.start_timestamp,
-      adminConsoleTimeRange?.end_timestamp,
+      adminConsoleTimeRange.start_timestamp,
+      adminConsoleTimeRange.end_timestamp,
     ],
     queryFn: () => getAdminConsoleStats(adminConsoleTimeRange),
     enabled: activeView === 'overview',
-    staleTime: Infinity,
-    gcTime: 0,
-    refetchOnMount: 'always',
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     refetchInterval: false,
     refetchIntervalInBackground: false,
-    placeholderData: (previous) => previous,
   })
   const systemLoadQuery = useQuery({
     queryKey: ['admin-console-system-load'],
@@ -264,15 +320,25 @@ export function AdminConsole() {
     refetchIntervalInBackground: false,
     placeholderData: (previous) => previous,
   })
+  const coverage = statsQuery.data?.coverage
+  const hasStats =
+    coverage &&
+    (coverage.status === 'ready' || coverage.status === 'partial') &&
+    coverage.end > coverage.start
+  let statsUnavailable: string | undefined
+  if (!hasStats) {
+    statsUnavailable = coverage?.status === 'missing' ? '历史缺失' : '待更新'
+    if (statsQuery.isError) statsUnavailable = '统计数据加载失败'
+  }
   const consoleData: AdminConsoleDataState = {
-    stats: statsQuery.data,
+    stats: hasStats ? statsQuery.data : undefined,
+    statsUnavailable,
     realtimeStats: realtimeStatsQuery.data,
     systemLoad: systemLoadQuery.data,
     statsLoading: statsQuery.isLoading && !statsQuery.data,
     realtimeStatsLoading:
       realtimeStatsQuery.isLoading && !realtimeStatsQuery.data,
     systemLoadLoading: systemLoadQuery.isLoading && !systemLoadQuery.data,
-    statsError: statsQuery.isError,
     realtimeStatsError: realtimeStatsQuery.isError,
     systemLoadError: systemLoadQuery.isError,
   }
@@ -333,6 +399,7 @@ export function AdminConsole() {
 
           {activeView === 'overview' ? (
             <div className='flex flex-col gap-4'>
+              {coverage && <CoverageStatus coverage={coverage} />}
               <ConsoleCardGrid data={consoleData} />
               <Suspense fallback={<Skeleton className='h-96 w-full' />}>
                 <LazyAdminAnalytics
@@ -354,7 +421,7 @@ export function AdminConsole() {
             </Suspense>
           )}
 
-          {statsQuery.isError && (
+          {activeView === 'overview' && statsQuery.isError && (
             <Alert variant='destructive'>
               <HugeiconsIcon icon={Alert02Icon} aria-hidden='true' />
               <AlertTitle>统计数据加载失败</AlertTitle>

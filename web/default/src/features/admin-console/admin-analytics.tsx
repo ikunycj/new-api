@@ -14,21 +14,20 @@ GNU Affero General Public License for more details.
 You should have received a copy of the GNU Affero General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-import { useCallback, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 
 import { DimensionUsageChart } from '@/features/admin-console/components/dimension-usage-chart'
 import type { AdminConsoleDataState } from '@/features/admin-console/types'
+import { getUserQuotaDates } from '@/features/dashboard/api'
 import { FlowCharts } from '@/features/dashboard/components/flow/flow-charts'
 import { ConsumptionDistributionChart } from '@/features/dashboard/components/models/consumption-distribution-chart'
 import { LogStatCards } from '@/features/dashboard/components/models/log-stat-cards'
 import { ModelCharts } from '@/features/dashboard/components/models/model-charts'
 import { UserCharts } from '@/features/dashboard/components/users/user-charts'
 import { DEFAULT_TIME_GRANULARITY } from '@/features/dashboard/constants'
-import type {
-  DashboardFilters,
-  QuotaDataItem,
-} from '@/features/dashboard/types'
-import { dateToUnixTimestamp } from '@/lib/time'
+import type { ConsoleChartRange, DashboardFilters } from '@/features/dashboard/types'
+import dayjs from '@/lib/dayjs'
 
 export type AdminAnalyticsSection = 'overview' | 'flow'
 
@@ -40,94 +39,101 @@ interface AdminAnalyticsProps {
 }
 
 export function AdminAnalytics(props: AdminAnalyticsProps) {
-  const [modelData, setModelData] = useState<QuotaDataItem[]>([])
-  const [dataLoading, setDataLoading] = useState(false)
-  const [topUserLimit, setTopUserLimit] = useState(10)
-  const startTimestamp = props.filters.start_timestamp
-    ? dateToUnixTimestamp(props.filters.start_timestamp)
-    : undefined
-  const endTimestamp = props.filters.end_timestamp
-    ? dateToUnixTimestamp(props.filters.end_timestamp)
-    : undefined
+  if (props.section === 'flow') {
+    return (
+      <FlowCharts
+        filters={props.filters}
+        sensitiveVisible={props.flowSensitiveVisible}
+        includeAdminData
+      />
+    )
+  }
 
-  const handleDataUpdate = useCallback(
-    (data: QuotaDataItem[], loading: boolean) => {
-      setModelData(data)
-      setDataLoading(loading)
-    },
-    []
-  )
-
+  const coverage = props.adminData.stats?.coverage
+  const start = Math.ceil((coverage?.start ?? 0) / 3600) * 3600
+  const end = Math.floor((coverage?.end ?? 0) / 3600) * 3600
   return (
     <div className='space-y-3 sm:space-y-4'>
-      {props.section === 'overview' && (
-        <LogStatCards
-          filters={props.filters}
-          onDataUpdate={handleDataUpdate}
-          includeAdminData
-          adminData={props.adminData}
-        />
-      )}
+      <LogStatCards includeAdminData adminData={props.adminData} />
+      {coverage && (start < end ? (
+        <HourlyCharts filters={props.filters} start={start} end={end} />
+      ) : (
+        <p className='text-muted-foreground text-xs'>已发布区间内暂无完整小时，图表待更新。</p>
+      ))}
+    </div>
+  )
+}
 
-      {props.section === 'overview' && (
-        <div className='grid gap-3 md:grid-cols-2'>
+function HourlyCharts(props: { filters: DashboardFilters; start: number; end: number }) {
+  const [topUserLimit, setTopUserLimit] = useState(10)
+  const timeGranularity = props.filters.time_granularity ?? DEFAULT_TIME_GRANULARITY
+  const range = useMemo<ConsoleChartRange>(
+    () => ({
+      scope: 'console',
+      start_timestamp: props.start,
+      end_timestamp: props.end - 1,
+    }),
+    [props.start, props.end]
+  )
+  const usage = useQuery({
+    queryKey: ['admin-console-usage', range],
+    queryFn: async () => {
+      const response = await getUserQuotaDates(range, true)
+      if (!response.success) throw new Error('用量统计加载失败')
+      return response.data
+    },
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  })
+
+  return (
+    <div className='grid gap-3 md:grid-cols-2'>
+      <p className='text-muted-foreground col-span-full text-xs tabular-nums'>
+        图表按完整小时统计，{dayjs.unix(props.start).format('YYYY-MM-DD HH:mm')} 至{' '}
+        {dayjs.unix(props.end).format('YYYY-MM-DD HH:mm')}
+      </p>
+      {usage.isError ? (
+        <p role='alert' className='text-destructive col-span-full text-sm'>用量统计加载失败</p>
+      ) : (
+        <>
           <ConsumptionDistributionChart
-            data={modelData}
-            loading={dataLoading}
-            timeGranularity={
-              props.filters.time_granularity || DEFAULT_TIME_GRANULARITY
-            }
+            consoleRange={range}
+            data={usage.data ?? []}
+            loading={usage.isLoading}
+            timeGranularity={timeGranularity}
             metric={props.filters.metric}
             compact
           />
           <ModelCharts
-            data={modelData}
-            loading={dataLoading}
-            timeGranularity={
-              props.filters.time_granularity || DEFAULT_TIME_GRANULARITY
-            }
+            consoleRange={range}
+            data={usage.data ?? []}
+            loading={usage.isLoading}
+            timeGranularity={timeGranularity}
             compact
           />
-          <DimensionUsageChart
-            title='分组用量'
-            dimension='group'
-            data={modelData}
-            loading={dataLoading}
-            timeGranularity={
-              props.filters.time_granularity || DEFAULT_TIME_GRANULARITY
-            }
-            metric={props.filters.metric}
-            startTimestamp={startTimestamp}
-            endTimestamp={endTimestamp}
-          />
-          <DimensionUsageChart
-            title='渠道用量'
-            dimension='channel'
-            data={modelData}
-            loading={dataLoading}
-            timeGranularity={
-              props.filters.time_granularity || DEFAULT_TIME_GRANULARITY
-            }
-            metric={props.filters.metric}
-            startTimestamp={startTimestamp}
-            endTimestamp={endTimestamp}
-          />
-          <UserCharts
-            filters={props.filters}
-            topUserLimit={topUserLimit}
-            onTopUserLimitChange={setTopUserLimit}
-            compact
-          />
-        </div>
+          {(['group', 'channel'] as const).map((dimension) => (
+            <DimensionUsageChart
+              key={dimension}
+              title={dimension === 'group' ? '分组用量' : '渠道用量'}
+              dimension={dimension}
+              data={usage.data ?? []}
+              loading={usage.isLoading}
+              timeGranularity={timeGranularity}
+              metric={props.filters.metric}
+              consoleRange={range}
+            />
+          ))}
+        </>
       )}
-
-      {props.section === 'flow' && (
-        <FlowCharts
-          filters={props.filters}
-          sensitiveVisible={props.flowSensitiveVisible}
-          includeAdminData
-        />
-      )}
+      <UserCharts
+        filters={props.filters}
+        consoleRange={range}
+        topUserLimit={topUserLimit}
+        onTopUserLimitChange={setTopUserLimit}
+        compact
+      />
     </div>
   )
 }

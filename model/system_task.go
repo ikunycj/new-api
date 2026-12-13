@@ -25,6 +25,7 @@ const (
 	SystemTaskTypeAsyncTaskPoll        = "async_task_poll"
 	SystemTaskTypeAffiliateSettle      = "affiliate_settlement"
 	SystemTaskTypeLogRollup            = "log_rollup"
+	SystemTaskTypeConsoleRollup        = "console_rollup"
 	SystemTaskTypeModelLeaderboardSync = "model_leaderboard_sync"
 )
 

@@ -37,9 +37,10 @@ export interface ModelLeaderboards {
 
 export const MODEL_LEADERBOARDS_QUERY_KEY = ['model-leaderboards'] as const
 
-export function useModelLeaderboards() {
+export function useModelLeaderboards(enabled = true) {
   return useQuery({
     queryKey: MODEL_LEADERBOARDS_QUERY_KEY,
+    enabled,
     queryFn: async () => {
       const response = await api.get<{
         success: boolean

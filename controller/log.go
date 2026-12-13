@@ -177,13 +177,20 @@ func GetLogCacheTrend(c *gin.Context) {
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	timezoneOffset, _ := strconv.Atoi(c.Query("timezone_offset"))
 
-	trend, err := model.GetLogCacheTrend(model.LogCacheTrendFilters{
+	filters := model.LogCacheTrendFilters{
 		Dimension:      model.LogCacheTrendDimension(c.DefaultQuery("dimension", "group")),
 		StartTimestamp: startTimestamp,
 		EndTimestamp:   endTimestamp,
 		Granularity:    c.DefaultQuery("granularity", "hour"),
 		TimezoneOffset: timezoneOffset,
-	})
+	}
+	var trend []model.LogCacheTrendPoint
+	var err error
+	if c.Query("scope") == "console" {
+		trend, err = model.GetConsoleCacheTrend(c.Request.Context(), filters)
+	} else {
+		trend, err = model.GetLogCacheTrend(filters)
+	}
 	if err != nil {
 		common.ApiErrorMsg(c, err.Error())
 		return

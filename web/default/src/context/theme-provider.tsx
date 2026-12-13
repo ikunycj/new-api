@@ -16,15 +16,26 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 
+import { getCookie, setCookie } from '@/lib/cookies'
 import type { ThemeMode } from '@/lib/theme-customization'
 
 type ResolvedTheme = Exclude<ThemeMode, 'system'>
 
+const THEME_COOKIE = 'vite-ui-theme'
+
 type ThemeProviderState = {
   theme: ThemeMode
   resolvedTheme: ResolvedTheme
+  setTheme: (mode: ThemeMode) => void
 }
 
 function getInitialResolvedTheme(mode: ThemeMode): ResolvedTheme {
@@ -37,15 +48,29 @@ function getInitialResolvedTheme(mode: ThemeMode): ResolvedTheme {
 const ThemeContext = createContext<ThemeProviderState>({
   theme: 'system',
   resolvedTheme: 'light',
+  setTheme: () => {},
 })
 
 export function ThemeProvider(props: {
   children: React.ReactNode
   mode: ThemeMode
 }) {
-  const [resolvedTheme, setResolvedTheme] = useState(() =>
-    getInitialResolvedTheme(props.mode)
+  const [preferredMode, setPreferredMode] = useState<ThemeMode | undefined>(
+    () => {
+      const stored = getCookie(THEME_COOKIE)
+      return stored === 'light' || stored === 'dark' || stored === 'system'
+        ? stored
+        : undefined
+    }
   )
+  const mode = preferredMode ?? props.mode
+  const [resolvedTheme, setResolvedTheme] = useState(() =>
+    getInitialResolvedTheme(mode)
+  )
+  const setTheme = useCallback((value: ThemeMode) => {
+    setCookie(THEME_COOKIE, value, 365 * 24 * 60 * 60)
+    setPreferredMode(value)
+  }, [])
 
   useEffect(() => {
     const root = document.documentElement
@@ -53,12 +78,12 @@ export function ThemeProvider(props: {
 
     const applyTheme = () => {
       let nextResolvedTheme: ResolvedTheme
-      if (props.mode === 'system') {
+      if (mode === 'system') {
         nextResolvedTheme = mediaQuery.matches ? 'dark' : 'light'
       } else {
-        nextResolvedTheme = props.mode
+        nextResolvedTheme = mode
       }
-      root.dataset.themeMode = props.mode
+      root.dataset.themeMode = mode
       root.classList.remove('light', 'dark')
       root.classList.add(nextResolvedTheme)
       setResolvedTheme(nextResolvedTheme)
@@ -71,15 +96,15 @@ export function ThemeProvider(props: {
     }
 
     applyTheme()
-    if (props.mode !== 'system') return
+    if (mode !== 'system') return
 
     mediaQuery.addEventListener('change', applyTheme)
     return () => mediaQuery.removeEventListener('change', applyTheme)
-  }, [props.mode])
+  }, [mode])
 
   const contextValue = useMemo(
-    () => ({ theme: props.mode, resolvedTheme }),
-    [props.mode, resolvedTheme]
+    () => ({ theme: mode, resolvedTheme, setTheme }),
+    [mode, resolvedTheme, setTheme]
   )
 
   return <ThemeContext value={contextValue}>{props.children}</ThemeContext>

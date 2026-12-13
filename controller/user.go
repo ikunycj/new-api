@@ -430,6 +430,12 @@ func canManageTargetRole(myRole int, targetRole int) bool {
 	return myRole == common.RoleRootUser || myRole > targetRole
 }
 
+func canChangeUserRole(operator, current, requested int) bool {
+	return current >= common.RoleCommonUser && requested >= common.RoleCommonUser &&
+		common.IsValidateRole(current) && common.IsValidateRole(requested) &&
+		current < operator && requested < operator
+}
+
 func GetUser(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -511,7 +517,6 @@ func GetAffCode(c *gin.Context) {
 
 func GetSelf(c *gin.Context) {
 	id := c.GetInt("id")
-	userRole := c.GetInt("role")
 	affiliateAccount, err := model.GetAffiliateQuotaAccount(id)
 	if err != nil {
 		common.ApiError(c, err)
@@ -526,8 +531,8 @@ func GetSelf(c *gin.Context) {
 	user.Remark = ""
 
 	// 计算用户权限信息
-	permissions := calculateUserPermissions(userRole)
-	permissions["admin_permissions"] = authz.Capabilities(id, userRole)
+	permissions := calculateUserPermissions(user.Role)
+	permissions["admin_permissions"] = authz.Capabilities(id, user.Role)
 
 	// 获取用户设置并提取sidebar_modules
 	userSetting := user.GetSetting()
@@ -603,6 +608,14 @@ func calculateUserPermissions(userRole int) map[string]interface{} {
 		// 超级管理员不需要边栏设置功能
 		permissions["sidebar_settings"] = false
 		permissions["sidebar_modules"] = map[string]interface{}{}
+	} else if userRole == common.RoleAgent {
+		permissions["sidebar_settings"] = true
+		permissions["sidebar_modules"] = map[string]interface{}{
+			"admin": map[string]bool{
+				"user": true, "agent_system_info": true,
+				"channel": false, "models": false, "redemption": false, "subscription": false, "setting": false,
+			},
+		}
 	} else if userRole == common.RoleAdminUser {
 		// 管理员可以设置边栏，但不包含系统设置功能
 		permissions["sidebar_settings"] = true
@@ -651,7 +664,9 @@ func generateDefaultSidebarConfig(userRole int) string {
 	}
 
 	// 管理员区域 - 根据角色决定
-	if userRole == common.RoleAdminUser {
+	if userRole == common.RoleAgent {
+		defaultConfig["admin"] = map[string]bool{"enabled": true, "user": true, "agent_system_info": true}
+	} else if userRole == common.RoleAdminUser {
 		// 管理员可以访问管理员区域，但不能访问系统设置
 		defaultConfig["admin"] = map[string]interface{}{
 			"enabled":    true,
@@ -734,7 +749,7 @@ func GetUserModels(c *gin.Context) {
 
 func UpdateUser(c *gin.Context) {
 	var updatedUser model.User
-	err := json.NewDecoder(c.Request.Body).Decode(&updatedUser)
+	err := common.DecodeJson(c.Request.Body, &updatedUser)
 	if err != nil || updatedUser.Id == 0 {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
@@ -756,11 +771,13 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgUserInputInvalid, map[string]any{"Error": err.Error()})
 		return
 	}
-	if updatedUser.Role != common.RoleGuestUser && updatedUser.Role != originUser.Role {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+	myRole := c.GetInt("role")
+	requestedRole := updatedUser.Role
+	roleChanged := requestedRole != common.RoleGuestUser && requestedRole != originUser.Role
+	if roleChanged && !canChangeUserRole(myRole, originUser.Role, requestedRole) {
+		common.ApiErrorI18n(c, i18n.MsgAuthInsufficientPrivilege)
 		return
 	}
-	updatedUser.Role = originUser.Role
 	updatedUser.Group = strings.TrimSpace(updatedUser.Group)
 	if updatedUser.Group == "" {
 		updatedUser.Group = strings.TrimSpace(originUser.Group)
@@ -772,7 +789,6 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
-	myRole := c.GetInt("role")
 	if !canManageTargetRole(myRole, originUser.Role) {
 		common.ApiErrorI18n(c, i18n.MsgUserNoPermissionHigherLevel)
 		return
@@ -781,31 +797,49 @@ func UpdateUser(c *gin.Context) {
 		updatedUser.Password = "" // rollback to what it should be
 	}
 	updatePassword := updatedUser.Password != ""
+	permissions := updatedUser.AdminPermissions
 	authzTouched := false
 	if err := model.DB.Transaction(func(tx *gorm.DB) error {
 		if err := updatedUser.EditWithTx(tx, updatePassword); err != nil {
 			return err
 		}
-		touched, err := updateAdminPermissionsForUserInTx(c, tx, updatedUser.Id, originUser.Role, updatedUser.AdminPermissions)
+		// EditWithTx has updated and reloaded this row under the transaction's write lock.
+		if updatedUser.Role != originUser.Role {
+			return errors.New(common.TranslateMessage(c, i18n.MsgInvalidParams))
+		}
+		if roleChanged {
+			if err := model.SetUserRoleWithTx(tx, &updatedUser, requestedRole, c.GetInt("id")); err != nil {
+				return err
+			}
+		}
+		touched, err := updateAdminPermissionsForUserInTx(c, tx, updatedUser.Id, updatedUser.Role, permissions)
 		authzTouched = touched
 		return err
 	}); err != nil {
 		common.ApiError(c, err)
 		return
 	}
+	if err := model.InvalidateUserCache(updatedUser.Id); err != nil {
+		common.SysLog(fmt.Sprintf("failed to invalidate user cache for user %d: %s", updatedUser.Id, err.Error()))
+	}
+	audit := map[string]interface{}{
+		"username": originUser.Username,
+		"id":       updatedUser.Id,
+	}
+	if roleChanged {
+		audit["from_role"] = originUser.Role
+		audit["to_role"] = requestedRole
+		if err := model.InvalidateUserTokensCache(updatedUser.Id); err != nil {
+			common.SysLog(fmt.Sprintf("failed to invalidate tokens cache for user %d: %s", updatedUser.Id, err.Error()))
+		}
+	}
+	recordManageAuditFor(c, updatedUser.Id, "user.update", audit)
 	if authzTouched {
 		if err := authz.ReloadPolicy(); err != nil {
 			common.ApiError(c, err)
 			return
 		}
 	}
-	if err := model.InvalidateUserCache(updatedUser.Id); err != nil {
-		common.SysLog(fmt.Sprintf("failed to invalidate user cache for user %d: %s", updatedUser.Id, err.Error()))
-	}
-	recordManageAuditFor(c, updatedUser.Id, "user.update", map[string]interface{}{
-		"username": originUser.Username,
-		"id":       updatedUser.Id,
-	})
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
@@ -1068,7 +1102,7 @@ func CreateUser(c *gin.Context) {
 		return
 	}
 	myRole := c.GetInt("role")
-	if user.Role >= myRole {
+	if !common.IsValidateRole(user.Role) || user.Role >= myRole {
 		common.ApiErrorI18n(c, i18n.MsgUserCannotCreateHigherLevel)
 		return
 	}
@@ -1085,6 +1119,11 @@ func CreateUser(c *gin.Context) {
 	if err := model.DB.Transaction(func(tx *gorm.DB) error {
 		if err := cleanUser.InsertWithTx(tx, 0); err != nil {
 			return err
+		}
+		if cleanUser.Role == common.RoleAgent {
+			if err := model.SetUserRoleWithTx(tx, &cleanUser, common.RoleAgent, c.GetInt("id")); err != nil {
+				return err
+			}
 		}
 		touched, err := updateAdminPermissionsForUserInTx(c, tx, cleanUser.Id, cleanUser.Role, user.AdminPermissions)
 		authzTouched = touched
@@ -1158,6 +1197,7 @@ func ManageUser(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgUserNoPermissionHigherLevel)
 		return
 	}
+	priorRole := user.Role
 	switch req.Action {
 	case "disable":
 		user.Status = common.UserStatusDisabled
@@ -1252,10 +1292,15 @@ func ManageUser(c *gin.Context) {
 	}
 
 	authzTouched := false
-	if req.Action == "demote" {
+	if req.Action == "demote" || req.Action == "promote" {
 		if err := model.DB.Transaction(func(tx *gorm.DB) error {
-			if err := user.UpdateWithTx(tx, false); err != nil {
+			role := user.Role
+			user.Role = priorRole
+			if err := model.SetUserRoleWithTx(tx, &user, role, c.GetInt("id")); err != nil {
 				return err
+			}
+			if req.Action == "promote" {
+				return nil
 			}
 			authzTouched = true
 			return authz.ClearUserAuthorizationInTx(tx, user.Id)

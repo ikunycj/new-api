@@ -41,15 +41,12 @@ func GetAdminConsole(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var (
-		stats model.AdminConsoleStats
-		err   error
-	)
-	if provided {
-		stats, err = model.GetAdminConsoleStatsForRange(startTimestamp, endTimestamp)
-	} else {
-		stats, err = model.GetAdminConsoleStats()
+	rangeOnly := c.Query("scope") == "range"
+	if rangeOnly && !provided {
+		common.ApiErrorMsg(c, "scope=range requires start_timestamp and end_timestamp")
+		return
 	}
+	stats, err := model.ReadAdminConsoleStats(c.Request.Context(), startTimestamp, endTimestamp, rangeOnly)
 	if err != nil {
 		common.ApiError(c, err)
 		return

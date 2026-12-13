@@ -53,7 +53,11 @@ func GetStatus(c *gin.Context) {
 	}
 
 	cs := console_setting.GetConsoleSetting()
-	siteTheme := model.GetSiteThemeCustomization()
+	site, err := model.SiteValuesForHost(c.Request.Host)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
 
@@ -76,12 +80,12 @@ func GetStatus(c *gin.Context) {
 		"linuxdo_minimum_trust_level": common.LinuxDOMinimumTrustLevel,
 		"telegram_oauth":              common.TelegramOAuthEnabled,
 		"telegram_bot_name":           common.TelegramBotName,
-		"system_name":                 common.SystemName,
+		"system_name":                 site.SystemName,
 		"default_model_order":         defaultModelOrder,
-		"logo":                        common.Logo,
-		"footer_html":                 common.Footer,
-		"customer_service":            common.OptionMap["CustomerService"],
-		"site_theme_customization":    siteTheme,
+		"logo":                        site.Logo,
+		"footer_html":                 site.Footer,
+		"customer_service":            site.CustomerService,
+		"site_theme_customization":    site.SiteThemeCustomization,
 		"wechat_qrcode":               common.WeChatAccountQRCodeImageURL,
 		"wechat_login":                common.WeChatAuthEnabled,
 		"server_address":              system_setting.ServerAddress,
@@ -141,7 +145,34 @@ func GetStatus(c *gin.Context) {
 		data["api_info"] = console_setting.GetApiInfo()
 	}
 	if cs.AnnouncementsEnabled {
-		data["announcements"] = console_setting.GetAnnouncements()
+		announcements := console_setting.GetAnnouncements()
+		if c.Query("announcement_view") == "header" {
+			popups := make([]map[string]interface{}, 0)
+			index := make([]map[string]interface{}, 0, len(announcements))
+			for _, item := range announcements {
+				if pinned, _ := item["pinned"].(bool); pinned {
+					popups = append(popups, item)
+				}
+				entry := make(map[string]interface{})
+				if id, exists := item["id"]; exists && id != nil {
+					entry["id"] = id
+				} else {
+					for _, key := range []string{"publishDate", "content", "extra", "type"} {
+						if value, ok := item[key]; ok {
+							entry[key] = value
+						}
+					}
+				}
+				if expiresAt, ok := item["expiresAt"]; ok {
+					entry["expiresAt"] = expiresAt
+				}
+				index = append(index, entry)
+			}
+			data["announcements"] = popups
+			data["announcement_index"] = index
+		} else {
+			data["announcements"] = announcements
+		}
 	}
 	if cs.FAQEnabled {
 		data["faq"] = console_setting.GetFAQ()
@@ -183,6 +214,28 @@ func GetStatus(c *gin.Context) {
 	return
 }
 
+func GetAnnouncements(c *gin.Context) {
+	page := common.GetPageQuery(c)
+	page.Page = max(1, page.Page)
+	if page.PageSize < 1 {
+		page.PageSize = common.ItemsPerPage
+	}
+	items := []map[string]interface{}{}
+	common.OptionMapRWMutex.RLock()
+	if console_setting.GetConsoleSetting().AnnouncementsEnabled {
+		items = console_setting.GetAnnouncements()
+	}
+	common.OptionMapRWMutex.RUnlock()
+
+	page.SetTotal(len(items))
+	if len(items) == 0 || page.Page-1 > (len(items)-1)/page.PageSize {
+		page.SetItems(items[:0])
+	} else {
+		page.SetItems(items[page.GetStartIdx():min(page.GetEndIdx(), len(items))])
+	}
+	common.ApiSuccess(c, page)
+}
+
 func GetNotice(c *gin.Context) {
 	common.OptionMapRWMutex.RLock()
 	defer common.OptionMapRWMutex.RUnlock()
@@ -195,14 +248,12 @@ func GetNotice(c *gin.Context) {
 }
 
 func GetAbout(c *gin.Context) {
-	common.OptionMapRWMutex.RLock()
-	defer common.OptionMapRWMutex.RUnlock()
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    common.OptionMap["About"],
-	})
-	return
+	site, err := model.SiteValuesForHost(c.Request.Host)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, site.About)
 }
 
 func GetUserAgreement(c *gin.Context) {
@@ -235,14 +286,12 @@ func GetMidjourney(c *gin.Context) {
 }
 
 func GetHomePageContent(c *gin.Context) {
-	common.OptionMapRWMutex.RLock()
-	defer common.OptionMapRWMutex.RUnlock()
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    common.OptionMap["HomePageContent"],
-	})
-	return
+	site, err := model.SiteValuesForHost(c.Request.Host)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, site.HomePageContent)
 }
 
 func SendEmailVerification(c *gin.Context) {

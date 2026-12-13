@@ -136,7 +136,6 @@ function GatewayLogoGrid({
 export function GatewaySection() {
   const { t } = useTranslation()
   const { systemName, logo } = useSystemConfig()
-  const displayName = systemName || 'New API'
   const displayLogo = logo || '/logo.png'
 
   return (
@@ -223,7 +222,7 @@ export function GatewaySection() {
               />
             </span>
             <strong className='mt-3 max-w-full truncate text-sm'>
-              {displayName}
+              {systemName}
             </strong>
             <span className='text-muted-foreground mt-1 flex items-center gap-1.5 text-xs'>
               <HugeiconsIcon icon={ApiGatewayIcon} className='size-3.5' />
