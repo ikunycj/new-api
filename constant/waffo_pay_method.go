@@ -2,6 +2,7 @@ package constant
 
 // WaffoPayMethod defines the display and API parameter mapping for Waffo payment methods.
 type WaffoPayMethod struct {
+	Remark        string `json:"remark,omitempty"`
 	Name          string `json:"name"`          // Frontend display name
 	Icon          string `json:"icon"`          // Frontend icon identifier: credit-card, apple, google
 	PayMethodType string `json:"payMethodType"` // Waffo API PayMethodType, can be comma-separated

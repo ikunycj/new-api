@@ -30,6 +30,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
+import { isPaymentRemarkWithinLineLimit } from './utils'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
 
@@ -53,6 +54,7 @@ export interface WaffoSettingsValues {
 
 export interface PayMethod {
   name: string
+  remark?: string
   icon: string
   payMethodType: string
   payMethodName: string
@@ -103,11 +105,15 @@ export function WaffoSettingsSection({
     if (!methodForm.name.trim()) {
       return toast.error(t('Payment method name is required'))
     }
+    if (!isPaymentRemarkWithinLineLimit(methodForm.remark ?? '')) {
+      return toast.error('备注最多两行')
+    }
+    const method = { ...methodForm, remark: methodForm.remark?.trim() || undefined }
     if (editingIdx === -1) {
-      onPayMethodsChange((prev) => [...prev, methodForm])
+      onPayMethodsChange((prev) => [...prev, method])
     } else {
       onPayMethodsChange((prev) =>
-        prev.map((m, i) => (i === editingIdx ? methodForm : m))
+        prev.map((m, i) => (i === editingIdx ? method : m))
       )
     }
     setMethodDialogOpen(false)
@@ -414,6 +420,17 @@ export function WaffoSettingsSection({
               value={methodForm.name}
               onChange={(e) =>
                 setMethodForm((p) => ({ ...p, name: e.target.value }))
+              }
+            />
+          </div>
+          <div className='grid gap-1.5'>
+            <Label htmlFor='waffo-method-remark'>{t('Remark')}</Label>
+            <Textarea
+              id='waffo-method-remark'
+              rows={2}
+              value={methodForm.remark ?? ''}
+              onChange={(e) =>
+                setMethodForm((p) => ({ ...p, remark: e.target.value }))
               }
             />
           </div>

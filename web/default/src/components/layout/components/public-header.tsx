@@ -37,6 +37,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
 import { HeaderLogo } from './header-logo'
+import { HeaderWallet } from './header-wallet'
 
 const AUTH_PROMPT_SECONDS = 5
 
@@ -93,7 +94,9 @@ export function PublicHeader(props: PublicHeaderProps) {
     useState(AUTH_PROMPT_SECONDS)
   const { auth } = useAuthStore()
   const hydrated = useHydrated()
-  const mobile = useMediaQuery('(max-width: 639px)')
+  const mobile = useMediaQuery(
+    hydrated && auth.user ? '(max-width: 1023px)' : '(max-width: 639px)'
+  )
   const systemConfig = useSystemConfig()
   const bootstrapBrand = getPublicBootstrap()?.status
   const initialBrand =
@@ -219,12 +222,17 @@ export function PublicHeader(props: PublicHeaderProps) {
   )
   if (isAuthenticated) {
     authContent = (
-      <Suspense fallback={<Skeleton className='size-6 rounded-full' />}>
-        <ProfileDropdown />
-      </Suspense>
+      <>
+        <HeaderWallet />
+        <Suspense fallback={<Skeleton className='size-6 rounded-full' />}>
+          <ProfileDropdown />
+        </Suspense>
+      </>
     )
   }
-  if (loading) authContent = <Skeleton className='h-8 w-20 rounded-lg' />
+  if (loading && !isAuthenticated) {
+    authContent = <Skeleton className='h-8 w-20 rounded-lg' />
+  }
 
   return (
     <>
@@ -247,18 +255,23 @@ export function PublicHeader(props: PublicHeaderProps) {
             {/* Logo */}
             <Link
               to={homeUrl}
-              className='group flex shrink-0 items-center gap-2.5'
+              className='group flex min-w-0 items-center gap-2.5'
             >
               <div className='flex size-7 shrink-0 items-center justify-center transition-all duration-300 group-hover:scale-105'>
                 {logoContent}
               </div>
-              <span className='text-sm font-semibold tracking-tight'>
+              <span className='truncate text-sm font-semibold tracking-tight'>
                 {loading ? <Skeleton className='h-4 w-16' /> : displaySiteName}
               </span>
             </Link>
 
             {/* Desktop nav */}
-            <div className='hidden items-center gap-0.5 sm:flex'>
+            <div
+              className={cn(
+                'hidden items-center gap-0.5',
+                isAuthenticated ? 'lg:flex' : 'sm:flex'
+              )}
+            >
               {links.map((link) => {
                 const isActive = pathname === link.href
                 if (link.external) {
@@ -309,7 +322,7 @@ export function PublicHeader(props: PublicHeaderProps) {
               {showAuthButtons && (
                 <>
                   <div className='bg-border/40 mx-1 h-4 w-px' />
-                  <div className='flex min-w-[4.5rem] justify-end'>
+                  <div className='flex min-w-[4.5rem] items-center justify-end gap-1'>
                     {authContent}
                   </div>
                 </>
@@ -317,18 +330,22 @@ export function PublicHeader(props: PublicHeaderProps) {
             </div>
 
             {/* Mobile: compact actions + hamburger */}
-            <div className='flex items-center gap-2 sm:hidden'>
+            <div
+              className={cn(
+                'flex shrink-0 items-center gap-0.5',
+                isAuthenticated ? 'lg:hidden' : 'sm:hidden'
+              )}
+            >
+              {isAuthenticated && showLanguageSwitcher && (
+                <div className='hidden sm:flex'>
+                  <LanguageSwitcher />
+                </div>
+              )}
               {showThemeSwitch && <ThemeSwitch />}
               {showNotifications && mobile && (
                 <InformationPopover compactInHeader />
               )}
-              {showAuthButtons && !loading && isAuthenticated && (
-                <Suspense
-                  fallback={<Skeleton className='size-6 rounded-full' />}
-                >
-                  <ProfileDropdown />
-                </Suspense>
-              )}
+              {showAuthButtons && isAuthenticated && authContent}
               <Button
                 type='button'
                 variant='ghost'
@@ -366,7 +383,8 @@ export function PublicHeader(props: PublicHeaderProps) {
       {/* Mobile full-screen overlay */}
       <div
         className={cn(
-          'bg-background/98 fixed inset-0 z-40 backdrop-blur-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] sm:pointer-events-none sm:hidden',
+          'bg-background/98 fixed inset-0 z-40 backdrop-blur-2xl transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          isAuthenticated ? 'lg:hidden' : 'sm:hidden',
           mobileOpen
             ? 'pointer-events-auto opacity-100'
             : 'pointer-events-none opacity-0'

@@ -65,6 +65,7 @@ import { PaymentMethodsVisualEditor } from './payment-methods-visual-editor'
 import {
   formatJsonForEditor,
   getJsonError,
+  isPaymentRemarkWithinLineLimit,
   normalizeJsonForComparison,
   removeTrailingSlash,
 } from './utils'
@@ -111,7 +112,13 @@ const paymentSchema = z.object({
       'Enter only a top-level callback domain, for example https://api.example.com, without any path.'
     ),
   PayMethods: z.string().superRefine((value, ctx) => {
-    const error = getJsonError(value)
+    const error = getJsonError(
+      value,
+      (methods) => !Array.isArray(methods) || methods.every(
+        (method) => typeof method?.remark !== 'string' || isPaymentRemarkWithinLineLimit(method.remark)
+      ),
+      '备注最多两行'
+    )
     if (error) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

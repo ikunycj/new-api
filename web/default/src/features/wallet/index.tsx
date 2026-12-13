@@ -21,9 +21,12 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
+import { DisplayCurrencyMenu } from '@/components/display-currency-menu'
 import { useStatus } from '@/hooks/use-status'
 import { getSelf } from '@/lib/api'
 import { getDefaultDisplayCurrency } from '@/lib/currency'
+import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { AffiliateCenterDialog } from './components/dialogs/affiliate-center-dialog'
@@ -58,6 +61,7 @@ interface WalletProps {
 }
 
 export function Wallet(props: WalletProps) {
+  useSystemConfigStore((state) => state.preferredCurrency)
   const { t, i18n } = useTranslation()
   const [selectedCurrency, setSelectedCurrency] =
     useState<WaffoPancakeCurrency>()
@@ -125,7 +129,15 @@ export function Wallet(props: WalletProps) {
       setUserLoading(true)
       const response = await getSelf()
       if (response.success && response.data) {
-        setUser(response.data as UserWalletData)
+        const walletUser = response.data as UserWalletData
+        setUser(walletUser)
+        const auth = useAuthStore.getState().auth
+        if (
+          auth.user?.id === walletUser.id &&
+          auth.user.quota !== walletUser.quota
+        ) {
+          auth.setUser({ ...auth.user, quota: walletUser.quota })
+        }
       }
     } catch (error) {
       // eslint-disable-next-line no-console
@@ -298,7 +310,7 @@ export function Wallet(props: WalletProps) {
   return (
     <>
       <SectionPageLayout>
-        <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
+        <SectionPageLayout.Title action={<DisplayCurrencyMenu />}>{t('Wallet')}</SectionPageLayout.Title>
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
             <WalletStatsCard

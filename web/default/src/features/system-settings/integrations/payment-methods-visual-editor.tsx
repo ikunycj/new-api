@@ -128,6 +128,7 @@ export function PaymentMethodsVisualEditor({
         typeof item.name === 'string' &&
         typeof item.type === 'string' &&
         (!('icon' in item) || typeof item.icon === 'string') &&
+        (!('remark' in item) || typeof item.remark === 'string') &&
         (!('min_topup' in item) || typeof item.min_topup === 'string') &&
         (!('color' in item) || typeof item.color === 'string')
     )
