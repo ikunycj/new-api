@@ -17,7 +17,11 @@ type AdminConsoleCoverage struct {
 	Start                int64  `json:"start"`
 	End                  int64  `json:"end"`
 	LogsCompleteBefore   int64  `json:"logs_complete_before"`
+	BackfillCursor       int64  `json:"backfill_cursor,omitempty"`
+	BackfillTarget       int64  `json:"backfill_target,omitempty"`
 	WalletCompleteBefore int64  `json:"wallet_complete_before"`
+	WalletStart          int64  `json:"wallet_start"`
+	WalletEnd            int64  `json:"wallet_end"`
 	PublishedAt          int64  `json:"published_at"`
 	AccountsAt           int64  `json:"accounts_at"`
 	Correcting           bool   `json:"correcting"`
@@ -58,6 +62,7 @@ func readConsoleCoverage(tx *gorm.DB, start, end, bucket int64) (AdminConsoleCov
 func consoleCoveredRange(state consoleLogState, start, end, bucket int64) AdminConsoleCoverage {
 	c := AdminConsoleCoverage{Status: "pending", LogsCompleteBefore: state.CompleteBefore, PublishedAt: state.PublishedAt, Correcting: state.ScanTo != ""}
 	if state.CompleteBefore == 0 {
+		c.BackfillCursor, c.BackfillTarget = state.CursorTime, state.Target
 		c.Reason = "统计待更新"
 		return c
 	}
@@ -66,24 +71,30 @@ func consoleCoveredRange(state consoleLogState, start, end, bucket int64) AdminC
 		c.Reason = "所选时间包含未覆盖的历史记录"
 		return c
 	}
-	left := start
-	if left%bucket != 0 {
-		left = left - left%bucket + bucket
-	}
-	right := min(end, state.CompleteBefore)
-	right -= right % bucket
-	if left >= right {
+	c.Start, c.End = completeConsoleBuckets(start, min(end, state.CompleteBefore), bucket)
+	if c.End == 0 {
 		c.Reason = "所选区间不含完整统计分片"
 		if start >= state.CompleteBefore {
 			c.Reason = "统计待更新"
 		}
 		return c
 	}
-	c.Start, c.End, c.Status = left, right, "ready"
-	if left != start || right != end {
+	c.Status = "ready"
+	if c.Start != start || c.End != end {
 		c.Status = "partial"
 	}
 	return c
+}
+
+func completeConsoleBuckets(start, end, bucket int64) (int64, int64) {
+	end -= end % bucket
+	if end-start < bucket {
+		return 0, 0
+	}
+	if start%bucket != 0 {
+		start = start - start%bucket + bucket
+	}
+	return start, end
 }
 
 // WithConsoleLogRange pins the watermark and all chart rows to one snapshot.
@@ -110,8 +121,11 @@ func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleSta
 		if err != nil {
 			return err
 		}
+		stats.Users.Total = wallet.UsersTotal
+		stats.APIKeys.Total, stats.APIKeys.Enabled = wallet.KeysTotal, wallet.KeysEnabled
+		walletEnd := min(wallet.CompleteBefore, wallet.AccountsAt, end)
 		read := func(tx *gorm.DB) error {
-			c, err := readConsoleCoverage(tx, start, min(wallet.CompleteBefore, wallet.AccountsAt, end), consoleSliceSeconds)
+			c, err := readConsoleCoverage(tx, start, walletEnd, consoleSliceSeconds)
 			if err != nil {
 				return err
 			}
@@ -129,19 +143,23 @@ func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleSta
 				c.Status = "partial"
 			}
 			stats.Coverage = &c
+			// Wallet and signup slices publish together. Keep the shared window
+			// when log metrics are available, even if the wallet is further ahead.
+			c.WalletStart, c.WalletEnd = c.Start, c.End
 			if c.End == 0 {
-				if min(wallet.CompleteBefore, wallet.AccountsAt) <= start && c.Status == "pending" {
+				c.WalletStart, c.WalletEnd = completeConsoleBuckets(start, walletEnd, consoleSliceSeconds)
+				if walletEnd <= start && c.Status == "pending" {
 					c.Reason = "统计待更新"
 				}
+			}
+			if c.WalletEnd == 0 {
 				return nil
 			}
-			stats.Users.Total = wallet.UsersTotal
-			stats.APIKeys.Total, stats.APIKeys.Enabled = wallet.KeysTotal, wallet.KeysEnabled
-			if err := main.Model(&consoleSignupSlice{}).Select("COALESCE(SUM(users),0)").Where("bucket_start>=? AND bucket_start<?", c.Start, c.End).Scan(&stats.Users.Today).Error; err != nil {
+			if err := main.Model(&consoleSignupSlice{}).Select("COALESCE(SUM(users),0)").Where("bucket_start>=? AND bucket_start<?", c.WalletStart, c.WalletEnd).Scan(&stats.Users.Today).Error; err != nil {
 				return err
 			}
-			stats.Revenue, err = readConsoleWallet(main, c.Start, c.End)
-			if err != nil {
+			stats.Revenue, err = readConsoleWallet(main, c.WalletStart, c.WalletEnd)
+			if err != nil || c.End == 0 {
 				return err
 			}
 			if err := readConsoleUsage(tx, main, c.Start, c.End, &stats); err != nil {

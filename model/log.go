@@ -158,7 +158,7 @@ type Log struct {
 	Group               string `json:"group" gorm:"index"`
 	Ip                  string `json:"ip" gorm:"index;default:''"` // 请求来源 IP，用于审计和滥用检测
 	RequestId           string `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
-	UpstreamRequestId   string `json:"upstream_request_id,omitempty" gorm:"type:varchar(128);index:idx_logs_upstream_request_id;default:''"`
+	UpstreamRequestId   string `json:"upstream_request_id,omitempty" gorm:"type:text;index:idx_logs_upstream_request_id;default:''"`
 	Other               string `json:"other"`
 	Email               string `json:"email" gorm:"-"`
 	Remark              string `json:"remark" gorm:"-"`

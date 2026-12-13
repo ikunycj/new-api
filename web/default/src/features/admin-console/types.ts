@@ -97,7 +97,12 @@ export interface AdminConsoleCoverage {
   start: number
   end: number
   logs_complete_before: number
+  backfill_cursor?: number
+  backfill_target?: number
   wallet_complete_before: number
+  wallet_start: number
+  wallet_end: number
+  accounts_at: number
   published_at: number
   correcting: boolean
   reason: string
