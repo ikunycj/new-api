@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -122,6 +123,35 @@ func TestUserLogProjectionHonorsChannelErrorWhitelist(t *testing.T) {
 			assert.Empty(t, logs[0].UpstreamRequestId)
 			assert.Equal(t, original.RequestId, logs[0].RequestId)
 			assert.Equal(t, before, *original, "internal/admin record must remain untouched")
+		})
+	}
+}
+
+func TestLongUpstreamRequestIDPostgres(t *testing.T) {
+	for _, upgrade := range []bool{false, true} {
+		name := "fresh"
+		if upgrade {
+			name = "upgrade"
+		}
+		t.Run(name, func(t *testing.T) {
+			setupConsoleSources(t, false)
+			if upgrade {
+				require.NoError(t, LOG_DB.Exec("ALTER TABLE logs ALTER COLUMN upstream_request_id TYPE varchar(128)").Error)
+				require.NoError(t, createLog(&Log{Type: LogTypeConsume, UpstreamRequestId: "old"}))
+				require.NoError(t, LOG_DB.AutoMigrate(&Log{}))
+				var previous Log
+				require.NoError(t, LOG_DB.First(&previous).Error)
+				assert.Equal(t, "old", previous.UpstreamRequestId)
+			}
+
+			upstreamID := strings.Repeat("abcdef", 101)
+			require.NoError(t, createLog(&Log{Type: LogTypeConsume, UpstreamRequestId: upstreamID, Quota: 16}))
+			logs, total, err := GetAllLogs(LogTypeConsume, 0, 0, "", "", "", 0, 10, 0, "", "", upstreamID)
+			require.NoError(t, err)
+			require.Len(t, logs, 1)
+			assert.EqualValues(t, 1, total)
+			assert.Equal(t, upstreamID, logs[0].UpstreamRequestId)
+			assert.Equal(t, 16, logs[0].Quota)
 		})
 	}
 }

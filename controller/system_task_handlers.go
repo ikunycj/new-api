@@ -36,7 +36,19 @@ func (consoleRollupHandler) Enabled() bool {
 func (consoleRollupHandler) Interval() time.Duration { return 15 * time.Minute }
 func (consoleRollupHandler) NewPayload() any         { return nil }
 func (h consoleRollupHandler) Due(now time.Time, latest *model.SystemTask) bool {
-	return latest == nil || latest.CreatedAt < now.Truncate(h.Interval()).Unix()
+	if latest == nil || latest.CreatedAt < now.Truncate(h.Interval()).Unix() {
+		return true
+	}
+	// Resume a successful first scan on the next scheduler tick. Each run
+	// still owns a single bounded batch and uses the existing task lease.
+	if latest.Status != model.SystemTaskStatusSucceeded {
+		return false
+	}
+	var result model.ConsoleRollupResult
+	if err := common.UnmarshalJsonStr(latest.Result, &result); err != nil {
+		return false
+	}
+	return result.Pending && result.CompleteBefore == 0 && result.Rows > 0
 }
 
 func (h consoleRollupHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
