@@ -34,16 +34,16 @@ func GetFlowQuotaData(startTime int64, endTime int64, username string, userID in
 }
 
 func flowQuotaBaseQuery(startTime int64, endTime int64) *gorm.DB {
-	query := DB.Table("quota_data").
+	query := LOG_DB.Model(&usageFlow{}).
 		Where("use_group <> ''").
-		Where("created_at >= ? and created_at <= ?", startTime, endTime)
+		Where("bucket >= ? AND bucket + 900 <= ?", startTime, endTime+1)
 	return query
 }
 
 func getSelfFlowQuotaData(startTime int64, endTime int64, userID int) ([]*FlowQuotaData, error) {
 	rows := make([]*FlowQuotaData, 0)
 	err := flowQuotaBaseQuery(startTime, endTime).
-		Select("token_id, use_group, model_name, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used").
+		Select("token_id, use_group, model_name, sum(count) as count, sum(quota) as quota, sum(prompt_tokens+completion_tokens) as token_used").
 		Where("user_id = ?", userID).
 		Group("token_id, use_group, model_name").
 		Order("quota DESC").
@@ -57,12 +57,16 @@ func getSelfFlowQuotaData(startTime int64, endTime int64, userID int) ([]*FlowQu
 func getAdminFlowQuotaData(startTime int64, endTime int64, username string) ([]*FlowQuotaData, error) {
 	rows := make([]*FlowQuotaData, 0)
 	query := flowQuotaBaseQuery(startTime, endTime).
-		Select("user_id, username, use_group, model_name, channel_id, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used")
+		Select("user_id, use_group, model_name, channel_id, sum(count) as count, sum(quota) as quota, sum(prompt_tokens+completion_tokens) as token_used")
 	if username != "" {
-		query = query.Where("username = ?", username)
+		ids, err := usageUserIDs(DB, username)
+		if err != nil || len(ids) == 0 {
+			return rows, err
+		}
+		query = query.Where("user_id IN ?", ids)
 	}
 	err := query.
-		Group("user_id, username, use_group, model_name, channel_id").
+		Group("user_id, use_group, model_name, channel_id").
 		Order("quota DESC").
 		Find(&rows).Error
 	if err != nil {
@@ -74,12 +78,16 @@ func getAdminFlowQuotaData(startTime int64, endTime int64, username string) ([]*
 func getRootFlowQuotaData(startTime int64, endTime int64, username string) ([]*FlowQuotaData, error) {
 	rows := make([]*FlowQuotaData, 0)
 	query := flowQuotaBaseQuery(startTime, endTime).
-		Select("user_id, username, node_name, token_id, use_group, model_name, channel_id, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used")
+		Select("user_id, node_name, token_id, use_group, model_name, channel_id, sum(count) as count, sum(quota) as quota, sum(prompt_tokens+completion_tokens) as token_used")
 	if username != "" {
-		query = query.Where("username = ?", username)
+		ids, err := usageUserIDs(DB, username)
+		if err != nil || len(ids) == 0 {
+			return rows, err
+		}
+		query = query.Where("user_id IN ?", ids)
 	}
 	err := query.
-		Group("user_id, username, node_name, token_id, use_group, model_name, channel_id").
+		Group("user_id, node_name, token_id, use_group, model_name, channel_id").
 		Order("quota DESC").
 		Find(&rows).Error
 	if err != nil {
@@ -130,6 +138,17 @@ func fillFlowTokenNames(rows []*FlowQuotaData) error {
 }
 
 func fillFlowChannelNames(rows []*FlowQuotaData) error {
+	ids := make([]int, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.UserID)
+	}
+	names, err := usageUserNames(DB, ids)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		row.Username = names[row.UserID]
+	}
 	channelIDSet := make(map[int]struct{})
 	channelIDs := make([]int, 0)
 	for _, row := range rows {

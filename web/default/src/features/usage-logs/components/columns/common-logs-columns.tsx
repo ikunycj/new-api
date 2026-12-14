@@ -151,7 +151,7 @@ function buildTypeDetailSegments(
       })
     }
     segments.push({
-      text: `${t('Fee')}: ${formatUsageLogQuota(other?.fee_quota ?? other?.legacy_cny_quota ?? log.quota, other)}`,
+      text: `${t('Fee')}: ${formatUsageLogQuota(other?.fee_quota ?? log.quota, other)}`,
       muted: true,
     })
     return segments
@@ -849,10 +849,7 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
         const quota = row.getValue('quota') as number
         const other = parseLogOther(log.other)
         const isSubscription = other?.billing_source === 'subscription'
-        const quotaStr = formatUsageLogQuota(
-          other?.legacy_cny_quota ?? quota,
-          other
-        )
+        const quotaStr = formatUsageLogQuota(quota, other)
 
         if (isSubscription) {
           return (

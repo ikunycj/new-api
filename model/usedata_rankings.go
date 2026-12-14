@@ -3,7 +3,6 @@ package model
 import (
 	"fmt"
 
-	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 )
 
@@ -20,8 +19,11 @@ type RankingQuotaBucket struct {
 
 func GetRankingQuotaTotals(startTime int64, endTime int64) ([]RankingQuotaTotal, error) {
 	var rows []RankingQuotaTotal
-	query := DB.Table("quota_data").
-		Select("model_name, sum(token_used) as total_tokens").
+	source := LOG_DB.Model(&usageFlow{}).Select("model_name,bucket AS created_at,prompt_tokens+completion_tokens AS token_used")
+	if startTime == 0 && endTime == 0 {
+		source = LOG_DB.Model(&usageModelDay{}).Select("model_name,day AS created_at,token_used")
+	}
+	query := LOG_DB.Table("(?) AS flows", source).Select("model_name,sum(token_used) as total_tokens").
 		Where("model_name <> ''").
 		Group("model_name").
 		Having("sum(token_used) > 0").
@@ -37,7 +39,7 @@ func GetRankingQuotaBuckets(startTime int64, endTime int64, bucketSize int64) ([
 	}
 	bucketExpr := rankingBucketExpr(bucketSize)
 	var rows []RankingQuotaBucket
-	query := DB.Table("quota_data").
+	query := LOG_DB.Table("(?) AS flows", LOG_DB.Model(&usageFlow{}).Select("model_name,bucket AS created_at,prompt_tokens+completion_tokens AS token_used")).
 		Select(fmt.Sprintf("model_name, %s as bucket, sum(token_used) as tokens", bucketExpr)).
 		Where("model_name <> ''").
 		Group(fmt.Sprintf("model_name, %s", bucketExpr)).
@@ -49,9 +51,6 @@ func GetRankingQuotaBuckets(startTime int64, endTime int64, bucketSize int64) ([
 }
 
 func rankingBucketExpr(bucketSize int64) string {
-	if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
-		return fmt.Sprintf("FLOOR(created_at / %d) * %d", bucketSize, bucketSize)
-	}
 	return fmt.Sprintf("(created_at / %d) * %d", bucketSize, bucketSize)
 }
 
@@ -60,7 +59,7 @@ func applyRankingQuotaTimeRange(query *gorm.DB, startTime int64, endTime int64) 
 		query = query.Where("created_at >= ?", startTime)
 	}
 	if endTime > 0 {
-		query = query.Where("created_at <= ?", endTime)
+		query = query.Where("created_at + 900 <= ?", endTime+1)
 	}
 	return query
 }

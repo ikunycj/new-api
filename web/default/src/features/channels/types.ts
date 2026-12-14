@@ -47,6 +47,7 @@ export const channelSchema = z.object({
   last_test_time: z.number().default(0),
   last_test_is_auto: z.boolean().default(false),
   last_test_ttft_ms: z.number().default(0),
+  last_test_ttft_at_ms: z.number().default(0),
   response_time: z.number(), // in milliseconds
   base_url: z.string().nullish(),
   other: z.string().default(''),
@@ -84,8 +85,17 @@ export const channelSchema = z.object({
     .enum(['usd', 'cny'])
     .or(z.literal(''))
     .default('usd'),
-  daily_tokens: z.number().default(0),
-  total_tokens: z.number().default(0),
+  usage_coverage: z
+    .object({
+      from: z.number(),
+      daily_from: z.number(),
+      until: z.number(),
+      daily_partial: z.boolean(),
+      total_partial: z.boolean(),
+    })
+    .optional(),
+  daily_tokens: z.number().nullable().default(null),
+  total_tokens: z.number().nullable().default(null),
   daily_cost_cny: z.number().nullable().default(null),
   total_cost_cny: z.number().nullable().default(null),
   priority_score: z.number().nullish(),
@@ -94,8 +104,10 @@ export const channelSchema = z.object({
     .enum(['group', 'cross_group'])
     .or(z.literal(''))
     .default('group'),
-  previous_day_probe_success_rate: z.number().default(100),
+  previous_day_probe_success_rate: z.number().default(0),
+  previous_day_probe_sample_count: z.number().optional(),
   previous_day_average_ttft_ms: z.number().default(0),
+  previous_day_ttft_sample_count: z.number().default(0),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
   tag_inherited: z.boolean().optional(),
@@ -118,10 +130,22 @@ export type Channel = z.infer<typeof channelSchema> & {
   runtimeMetricsState?: 'loading' | 'error'
 }
 
-export type ChannelPageMetrics = Pick<Channel,
-  'last_test_time' | 'last_test_is_auto' | 'last_test_ttft_ms' |
-  'previous_day_probe_success_rate' | 'previous_day_average_ttft_ms' |
-  'daily_tokens' | 'total_tokens' | 'daily_cost_cny' | 'total_cost_cny' | 'priority_score'
+export type ChannelPageMetrics = Pick<
+  Channel,
+  | 'last_test_time'
+  | 'last_test_is_auto'
+  | 'last_test_ttft_ms'
+  | 'last_test_ttft_at_ms'
+  | 'previous_day_probe_success_rate'
+  | 'previous_day_probe_sample_count'
+  | 'previous_day_average_ttft_ms'
+  | 'previous_day_ttft_sample_count'
+  | 'usage_coverage'
+  | 'daily_tokens'
+  | 'total_tokens'
+  | 'daily_cost_cny'
+  | 'total_cost_cny'
+  | 'priority_score'
 >
 
 // ============================================================================
@@ -290,7 +314,7 @@ export interface ChannelReconciliationBucket {
   cache_read_tokens: number
   cache_write_tokens: number
   user_charge_usd: number
-  estimated_cost_usd: number
+  estimated_cost_usd: number | null
   actual_cost_usd: number
 }
 
@@ -321,11 +345,11 @@ export interface ChannelReconciliationResponse {
       cache_read_tokens: number
       cache_write_tokens: number
       user_charge_usd: number
-      estimated_cost_usd: number
+      estimated_cost_usd: number | null
       actual_cost_usd: number
       gross_margin_usd: number
-      estimate_variance_usd: number
-      average_latency_ms: number
+      estimate_variance_usd: number | null
+      average_latency_ms: number | null
       active_days: number
       cost_source: string
     }
@@ -404,7 +428,6 @@ export type ChannelSortBy =
 export type ChannelSortOrder = 'asc' | 'desc'
 
 export interface GetChannelsParams {
-  view?: 'basic'
   p?: number
   page_size?: number
   status?: string // 'enabled', 'disabled', or empty for all
@@ -417,7 +440,6 @@ export interface GetChannelsParams {
 }
 
 export interface SearchChannelsParams {
-  view?: 'basic'
   keyword?: string
   group?: string
   model?: string

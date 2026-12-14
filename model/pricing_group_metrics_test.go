@@ -10,8 +10,8 @@ import (
 )
 
 func TestPricingGroupMetricsAggregateUsageAndChannelCounts(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Channel{}, &Log{})
-	now := time.Date(2026, time.August, 25, 12, 0, 0, 0, time.Local)
+	setupConsoleSources(t, false)
+	now := time.Unix(usageTestDay(), 0).AddDate(0, 0, 2).Add(12 * time.Hour)
 	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	yesterdayStart := todayStart.AddDate(0, 0, -1)
 
@@ -20,13 +20,20 @@ func TestPricingGroupMetricsAggregateUsageAndChannelCounts(t *testing.T) {
 		{Name: "disabled", Key: "key-2", Group: "paid", Status: common.ChannelStatusManuallyDisabled},
 		{Name: "backup", Key: "key-3", Group: "backup", Status: common.ChannelStatusEnabled},
 	}).Error)
-	require.NoError(t, LOG_DB.Create(&[]Log{
+	for _, log := range []Log{
 		{Type: LogTypeConsume, Group: "paid", CreatedAt: todayStart.Add(time.Hour).Unix(), PromptTokens: 100, CompletionTokens: 20, Quota: 300},
 		{Type: LogTypeConsume, Group: "paid", CreatedAt: yesterdayStart.Add(time.Hour).Unix(), PromptTokens: 200, CompletionTokens: 50, Quota: 600},
 		{Type: LogTypeConsume, Group: "paid", CreatedAt: yesterdayStart.AddDate(0, 0, -1).Unix(), PromptTokens: 10, CompletionTokens: 5, Quota: 40},
 		{Type: LogTypeConsume, Group: "backup", CreatedAt: todayStart.Add(2 * time.Hour).Unix(), PromptTokens: 30, CompletionTokens: 10, Quota: 90},
 		{Type: LogTypeError, Group: "paid", CreatedAt: todayStart.Add(3 * time.Hour).Unix(), PromptTokens: 999, CompletionTokens: 999, Quota: 999},
-	}).Error)
+	} {
+		seedUsage(t, log, UsageCustomer, "", 1)
+	}
+	for boundary := usageTestDay() + 86400; boundary <= todayStart.Unix()+86400; boundary += 86400 {
+		_, err := RunConsoleRollup(t.Context(), boundary)
+		require.NoError(t, err)
+	}
+	require.NoError(t, LOG_DB.Where("created_at < ?", now.Unix()).Delete(&Log{}).Error)
 
 	usage, err := GetPricingGroupUsageAt(now)
 	require.NoError(t, err)

@@ -121,16 +121,6 @@ type AffiliateQuotaGrant struct {
 	CreatedAt      int64  `json:"created_at" gorm:"autoCreateTime"`
 }
 
-func migrateAffiliateCashRewardTopUpIndex() error {
-	// AutoMigrate installs the direct-only index before retiring the legacy uniqueness rule.
-	return DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Exec("ALTER TABLE affiliate_cash_rewards DROP CONSTRAINT IF EXISTS idx_affiliate_cash_rewards_top_up_id").Error; err != nil {
-			return err
-		}
-		return tx.Exec("DROP INDEX IF EXISTS idx_affiliate_cash_rewards_top_up_id").Error
-	})
-}
-
 func defaultAffiliateCampaign() AffiliateCampaign {
 	return AffiliateCampaign{
 		Code: affiliateCampaignCode, Name: "Referral rewards campaign",

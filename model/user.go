@@ -14,6 +14,7 @@ import (
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // DefaultUserGroup is the built-in account group. Pricing/routing groups live
@@ -355,7 +356,28 @@ func GetMaxUserId() int {
 	return user.Id
 }
 
-func GetAllUsers(pageInfo *common.PageInfo) (users []*User, total int64, err error) {
+type UserSortOptions struct {
+	SortBy    string
+	SortOrder string
+}
+
+func (s UserSortOptions) apply(query *gorm.DB) *gorm.DB {
+	column := strings.ToLower(strings.TrimSpace(s.SortBy))
+	switch column {
+	case "id", "username", "email", "remark", "quota", "group", "created_at", "last_login_at", "last_used_at":
+		query = query.Order(clause.OrderByColumn{
+			Column: clause.Column{Name: column},
+			Desc:   !strings.EqualFold(strings.TrimSpace(s.SortOrder), "asc"),
+		})
+		if column == "id" {
+			return query
+		}
+	}
+	// Also break ties on non-unique fields so page boundaries are stable.
+	return query.Order("id DESC")
+}
+
+func GetAllUsers(pageInfo *common.PageInfo, sort UserSortOptions) (users []*User, total int64, err error) {
 	// Start transaction
 	tx := DB.Begin()
 	if tx.Error != nil {
@@ -375,7 +397,7 @@ func GetAllUsers(pageInfo *common.PageInfo) (users []*User, total int64, err err
 	}
 
 	// Get paginated users within same transaction
-	err = tx.Unscoped().Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Omit("password", "access_token").Find(&users).Error
+	err = sort.apply(tx.Unscoped()).Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Omit("password", "access_token").Find(&users).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -389,11 +411,9 @@ func GetAllUsers(pageInfo *common.PageInfo) (users []*User, total int64, err err
 	return users, total, nil
 }
 
-func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int) ([]*User, int64, error) {
+func SearchUsers(keyword, group, ip string, role *int, status *int, startIdx int, num int, sort UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
-	var err error
-
 	// 开始事务
 	tx := DB.Begin()
 	if tx.Error != nil {
@@ -421,6 +441,9 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	}
 
 	query = query.Where("("+likeCondition+")", likeArgs...)
+	if ip != "" {
+		query = query.Where("(created_ip = ? OR last_login_ip = ? OR last_used_ip = ?)", ip, ip, ip)
+	}
 	if group != "" {
 		query = query.Where(commonGroupCol+" = ?", group)
 	}
@@ -443,7 +466,7 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	}
 
 	// 获取分页数据
-	err = query.Omit("password", "access_token").Order("id desc").Limit(num).Offset(startIdx).Find(&users).Error
+	err = sort.apply(query).Omit("password", "access_token").Limit(num).Offset(startIdx).Find(&users).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err

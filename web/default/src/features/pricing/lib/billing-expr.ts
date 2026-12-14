@@ -284,6 +284,9 @@ export type TierTimeSchedule = {
 type ParsedTierPrice = {
   billingUnit: BillingUnit
   fixedPrice?: number
+  inputPrice?: number
+  outputPrice?: number
+  cacheReadPrice?: number
   [field: string]: unknown
 }
 
@@ -334,7 +337,8 @@ function parseTierBody(bodyStr: string): ParsedTierPrice | null {
     billingUnit: 'token',
   }
   for (const [varName, field] of Object.entries(BILLING_VAR_KEY_TO_FIELD)) {
-    tier[field] = coeffs[varName] ?? 0
+    // A missing quote is not an explicitly free token category.
+    if (varName in coeffs) tier[field] = coeffs[varName]
   }
   return tier
 }

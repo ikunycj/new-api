@@ -620,7 +620,6 @@ export function aggregateChannelsByTag(
   channels: Channel[]
 ): (Channel | TagRow)[] {
   const tagMap = new Map<string, TagRow>()
-  const ttftStatsByTag = new Map<string, { sum: number; count: number }>()
   const result: (Channel | TagRow)[] = []
 
   for (const channel of channels) {
@@ -648,16 +647,18 @@ export function aggregateChannelsByTag(
         last_test_time: 0,
         last_test_is_auto: false,
         last_test_ttft_ms: 0,
+        last_test_ttft_at_ms: 0,
         created_time: 0,
         balance_updated_time: 0,
         models: '',
         previous_day_probe_success_rate: 0,
+        previous_day_probe_sample_count: 0,
         previous_day_average_ttft_ms: 0,
+        previous_day_ttft_sample_count: 0,
         priority_score: null,
         children: [],
       } as TagRow
       tagMap.set(tag, tagRow)
-      ttftStatsByTag.set(tag, { sum: 0, count: 0 })
       result.push(tagRow)
     }
 
@@ -672,8 +673,25 @@ export function aggregateChannelsByTag(
 
     // Aggregate used_quota (sum)
     tagRow.used_quota += channel.used_quota
-    tagRow.daily_tokens += channel.daily_tokens
-    tagRow.total_tokens += channel.total_tokens
+    if (channel.usage_coverage && tagRow.usage_coverage) {
+      tagRow.usage_coverage = {
+        ...tagRow.usage_coverage,
+        daily_partial:
+          tagRow.usage_coverage.daily_partial ||
+          channel.usage_coverage.daily_partial,
+        total_partial:
+          tagRow.usage_coverage.total_partial ||
+          channel.usage_coverage.total_partial,
+      }
+    }
+    tagRow.daily_tokens =
+      tagRow.daily_tokens == null || channel.daily_tokens == null
+        ? null
+        : tagRow.daily_tokens + channel.daily_tokens
+    tagRow.total_tokens =
+      tagRow.total_tokens == null || channel.total_tokens == null
+        ? null
+        : tagRow.total_tokens + channel.total_tokens
     tagRow.daily_cost_cny =
       tagRow.daily_cost_cny == null || channel.daily_cost_cny == null
         ? null
@@ -688,19 +706,27 @@ export function aggregateChannelsByTag(
       (tagRow.response_time * (childCount - 1) + channel.response_time) /
       childCount
 
-    const probeRate = Number.isFinite(channel.previous_day_probe_success_rate)
-      ? channel.previous_day_probe_success_rate
-      : 100
-    tagRow.previous_day_probe_success_rate =
-      (tagRow.previous_day_probe_success_rate * (childCount - 1) + probeRate) /
-      childCount
-
-    const ttft = channel.previous_day_average_ttft_ms
-    const ttftStats = ttftStatsByTag.get(tag)
-    if (ttftStats && Number.isFinite(ttft) && ttft > 0) {
-      ttftStats.sum += ttft
-      ttftStats.count += 1
-      tagRow.previous_day_average_ttft_ms = ttftStats.sum / ttftStats.count
+    const previousSamples = tagRow.previous_day_probe_sample_count ?? 0
+    const samples = channel.previous_day_probe_sample_count ?? 0
+    if (samples > 0) {
+      tagRow.previous_day_probe_success_rate =
+        (tagRow.previous_day_probe_success_rate * previousSamples +
+          channel.previous_day_probe_success_rate * samples) /
+        (previousSamples + samples)
+      tagRow.previous_day_probe_sample_count = previousSamples + samples
+    }
+    const ttftSamples = channel.previous_day_ttft_sample_count
+    if (ttftSamples > 0) {
+      const count = tagRow.previous_day_ttft_sample_count
+      tagRow.previous_day_average_ttft_ms =
+        (tagRow.previous_day_average_ttft_ms * count +
+          channel.previous_day_average_ttft_ms * ttftSamples) /
+        (count + ttftSamples)
+      tagRow.previous_day_ttft_sample_count = count + ttftSamples
+    }
+    if (channel.last_test_ttft_at_ms > tagRow.last_test_ttft_at_ms) {
+      tagRow.last_test_ttft_at_ms = channel.last_test_ttft_at_ms
+      tagRow.last_test_ttft_ms = channel.last_test_ttft_ms
     }
 
     const channelTestTime =
@@ -708,9 +734,7 @@ export function aggregateChannelsByTag(
     if (channelTestTime >= tagRow.last_test_time) {
       tagRow.last_test_time = channelTestTime
       tagRow.last_test_is_auto = channel.last_test_is_auto
-      tagRow.last_test_ttft_ms = channel.last_test_ttft_ms
     }
-
 
     // Aggregate group (concatenate and deduplicate)
     if (tagRow.group === '') {

@@ -59,7 +59,8 @@ export default defineConfig(({ envMode }) => {
         'vendor-tanstack': {
           test: /node_modules[\\/]@tanstack[\\/]/,
           name: 'vendor-tanstack',
-          chunks: 'all',
+          // In dev, lazy-compiled devtools must not join an already loaded vendor chunk.
+          chunks: isProd ? 'all' : 'initial',
           priority: 0,
           enforce: true,
         },

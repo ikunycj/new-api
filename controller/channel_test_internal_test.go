@@ -94,24 +94,19 @@ func setupChannelRecoveryControllerDB(t *testing.T) (*gorm.DB, *model.Channel, i
 	previousThreshold := common.ChannelDisableThreshold
 	previousNotifyLimit := constant.NotifyLimitCount
 	constant.NotifyLimitCount = 10
-	model.DB = db
+	model.DB, model.LOG_DB = db, db
 	common.SetDatabaseTypes(common.DatabaseTypePostgreSQL, common.DatabaseTypePostgreSQL)
-	t.Setenv("LOG_SQL_DSN", "")
-	require.NoError(t, model.InitLogDB())
 	common.MemoryCacheEnabled, common.RedisEnabled, common.LogConsumeEnabled = false, false, false
 	common.AutomaticDisableChannelEnabled, common.RequestInterval = false, 0
 	t.Cleanup(func() {
-		model.DB = previousDB
+		model.DB, model.LOG_DB = previousDB, previousLogDB
 		common.SetDatabaseTypes(previousMain, previousLog)
-		_ = model.InitLogDB()
-		common.SetDatabaseTypes(previousMain, previousLog)
-		model.LOG_DB = previousLogDB
 		common.MemoryCacheEnabled, common.RedisEnabled, common.LogConsumeEnabled = previousCache, previousRedis, previousLogConsume
 		common.AutomaticDisableChannelEnabled, common.RequestInterval = previousDisable, previousInterval
 		common.ChannelDisableThreshold = previousThreshold
 		constant.NotifyLimitCount = previousNotifyLimit
 	})
-	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.User{}, &model.ChannelProbeState{}, &model.ChannelProbeHistory{}, &model.ChannelIQTestRun{}))
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.BillingGroupRoute{}, &model.BillingGroupChannel{}, &model.User{}, &model.ChannelProbeState{}, &model.ChannelProbeHistory{}, &model.ChannelIQTestRun{}, &model.Log{}, &model.UsageEvent{}, &model.UsageIncident{}))
 	if service.GetHttpClient() == nil {
 		service.InitHttpClient()
 	}
@@ -413,7 +408,10 @@ func TestChannelProbeExecutorRecoversMultiKeyWithoutChangingIsolation(t *testing
 	}
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &pricing))
 	assert.Equal(t, 0.01, pricing.GroupRatio)
-	assert.Equal(t, 625, log.Quota)
+	var event model.UsageEvent
+	require.NoError(t, db.Where("event_id=?", log.EventID).First(&event).Error)
+	assert.Equal(t, int64(625), event.Quota)
+	assert.Equal(t, model.UsageProbe, event.Origin)
 }
 
 func TestPricingGroupMonitorSuccessDoesNotRecoverChannel(t *testing.T) {
@@ -448,7 +446,7 @@ func TestChannelProbeExecutorCommitsOnlyFinalResult(t *testing.T) {
 				return nil
 			}
 			executor := channelProbeExecutor{testUserID: userID, request: func(ctx context.Context, channel *model.Channel, userID int) testResult {
-				return testChannelWithTokenName(ctx, channel, userID, "", "", false, channelProbeTokenName, "")
+				return testChannelWithOrigin(ctx, channel, userID, "", "", false, model.UsageProbe, "")
 			}}
 			result := executor.run(context.Background(), channel.Id)
 			require.NoError(t, result.err)

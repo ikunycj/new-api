@@ -14,19 +14,19 @@ Codex和ChatGPT客户端已经合二为一，Codex注重编程能力，ChatGPT�
 
 Codex官网：
 
-[![Codex 官网](/migration-doc-images/codex/codex-step-01-1520.76aec47a3542.webp)](/migration-doc-images/codex/codex-step-01-1520.76aec47a3542.webp)
+[![Codex 官网](./images/codex/codex-step-01-1520.76aec47a3542.webp)](./images/codex/codex-step-01-1520.76aec47a3542.webp)
 
 Codex 官网
 
 ChatGPT桌面客户端官网
 
-[![ChatGPT 桌面客户端官网](/migration-doc-images/codex/codex-step-02-1520.448a7e2c0dae.webp)](/migration-doc-images/codex/codex-step-02-1520.448a7e2c0dae.webp)
+[![ChatGPT 桌面客户端官网](./images/codex/codex-step-02-1520.448a7e2c0dae.webp)](./images/codex/codex-step-02-1520.448a7e2c0dae.webp)
 
 ChatGPT 桌面客户端官网
 
 2. 找到下载好的ChatGPT安装器，双击执行下载（必须开启全局代理）
 
-[![运行 Windows 安装器](/migration-doc-images/codex/codex-step-03-1520.c3cc73933895.webp)](/migration-doc-images/codex/codex-step-03-1520.c3cc73933895.webp)
+[![运行 Windows 安装器](./images/codex/codex-step-03-1520.c3cc73933895.webp)](./images/codex/codex-step-03-1520.c3cc73933895.webp)
 
 运行 Windows 安装器
 
@@ -42,7 +42,7 @@ ChatGPT 桌面客户端官网
 
 3. 此时已经开始下载，等待进度条结束就成功了
 
-[![等待安装完成](/migration-doc-images/codex/codex-step-04-1520.bca04fa27f61.webp)](/migration-doc-images/codex/codex-step-04-1520.bca04fa27f61.webp)
+[![等待安装完成](./images/codex/codex-step-04-1520.bca04fa27f61.webp)](./images/codex/codex-step-04-1520.bca04fa27f61.webp)
 
 等待安装完成
 
@@ -54,7 +54,7 @@ Codex APP Windows版本默认只能通过微软商店进行安装，由于不同
 
 2. 下载 [OpenAI.Codex_26.1013.3656.0_x64__2p2nqsd0c76g0.msix](http://tlu.dl.delivery.mp.microsoft.com/filestreamingservice/files/19f8e311-2a5f-4e79-9b4d-a169d4738ec1?P1=1792170754&P2=404&P3=2&P4=dq7RKlIMhJNj8CkemOXb3hET3P7vxlUbMQnRM7OjgyT%2bhY%2fEWXE50jdfVNOX3mGNkjTltHG813ZfE%2f3jx92Y3Q%3d%3d) 这个版本()，下载下来之后就是msi直接安装包，直接安装即可
 
-[![微软商店安装包下载](/migration-doc-images/codex/codex-step-05-1520.a00596234f9c.webp)](/migration-doc-images/codex/codex-step-05-1520.a00596234f9c.webp)
+[![微软商店安装包下载](./images/codex/codex-step-05-1520.a00596234f9c.webp)](./images/codex/codex-step-05-1520.a00596234f9c.webp)
 
 微软商店安装包下载
 
@@ -70,13 +70,13 @@ Codex APP Windows版本默认只能通过微软商店进行安装，由于不同
 
 2. 输入`shell:AppsFolder`（如下图），然后按回车
 
-[![打开 shell:AppsFolder](/migration-doc-images/codex/codex-step-06-1520.96101482ae98.webp)](/migration-doc-images/codex/codex-step-06-1520.96101482ae98.webp)
+[![打开 shell:AppsFolder](./images/codex/codex-step-06-1520.96101482ae98.webp)](./images/codex/codex-step-06-1520.96101482ae98.webp)
 
 打开 shell:AppsFolder
 
 3. 在打开的页面中，找到ChatGPT图标，右键单单击，点击创建快捷方式
 
-[![创建桌面快捷方式](/migration-doc-images/codex/codex-step-07-1520.f2a43e5048db.webp)](/migration-doc-images/codex/codex-step-07-1520.f2a43e5048db.webp)
+[![创建桌面快捷方式](./images/codex/codex-step-07-1520.f2a43e5048db.webp)](./images/codex/codex-step-07-1520.f2a43e5048db.webp)
 
 创建桌面快捷方式
 
@@ -92,7 +92,7 @@ Codex和ChatGPT客户端已经合二为一，Codex注重编程能力，ChatGPT�
 
 2. 下载完成后，双击文件，将ChatGPT/Codex拖入Applications里面，即可完成安装
 
-[![在 macOS 中安装 ChatGPT](/migration-doc-images/codex/codex-step-08-1520.cd4f3583f98e.webp)](/migration-doc-images/codex/codex-step-08-1520.cd4f3583f98e.webp)
+[![在 macOS 中安装 ChatGPT](./images/codex/codex-step-08-1520.cd4f3583f98e.webp)](./images/codex/codex-step-08-1520.cd4f3583f98e.webp)
 
 在 macOS 中安装 ChatGPT
 
@@ -102,7 +102,7 @@ Codex和ChatGPT客户端已经合二为一，Codex注重编程能力，ChatGPT�
 
 直接点击继续登录即可
 
-[![ChatGPT 登录界面](/migration-doc-images/codex/codex-step-09-1520.ee21d5f06959.webp)](/migration-doc-images/codex/codex-step-09-1520.ee21d5f06959.webp)
+[![ChatGPT 登录界面](./images/codex/codex-step-09-1520.ee21d5f06959.webp)](./images/codex/codex-step-09-1520.ee21d5f06959.webp)
 
 ChatGPT 登录界面
 
@@ -110,7 +110,7 @@ ChatGPT 登录界面
 
 点击下方使用其他方式登录，然后输入OpenAI官方API密钥即可
 
-[![ChatGPT 登录界面](/migration-doc-images/codex/codex-step-09-1520.ee21d5f06959.webp)](/migration-doc-images/codex/codex-step-09-1520.ee21d5f06959.webp)
+[![ChatGPT 登录界面](./images/codex/codex-step-09-1520.ee21d5f06959.webp)](./images/codex/codex-step-09-1520.ee21d5f06959.webp)
 
 ChatGPT 登录界面
 
@@ -118,11 +118,11 @@ ChatGPT 登录界面
 
 1. 点击使用其他方式登录，然后胡乱输入一些乱七八糟的
 
-[![ChatGPT 登录界面](/migration-doc-images/codex/codex-step-09-1520.ee21d5f06959.webp)](/migration-doc-images/codex/codex-step-09-1520.ee21d5f06959.webp)
+[![ChatGPT 登录界面](./images/codex/codex-step-09-1520.ee21d5f06959.webp)](./images/codex/codex-step-09-1520.ee21d5f06959.webp)
 
 ChatGPT 登录界面
 
-[![API Key 登录界面](/migration-doc-images/codex/codex-step-10-1520.c3af45bacd6f.webp)](/migration-doc-images/codex/codex-step-10-1520.c3af45bacd6f.webp)
+[![API Key 登录界面](./images/codex/codex-step-10-1520.c3af45bacd6f.webp)](./images/codex/codex-step-10-1520.c3af45bacd6f.webp)
 
 API Key 登录界面
 
@@ -140,7 +140,7 @@ CC Switch 可以导入 API Key、所选模型和 Codex 服务地址，无需手�
 
 从 [CC Switch 发布页](https://github.com/farion1231/cc-switch/releases) 下载并安装应用
 
-[![CC Switch 发布页安装包列表](/migration-doc-images/codex/codex-step-11-1520.e2c09208f339.webp)](/migration-doc-images/codex/codex-step-11-1520.e2c09208f339.webp)
+[![CC Switch 发布页安装包列表](./images/codex/codex-step-11-1520.e2c09208f339.webp)](./images/codex/codex-step-11-1520.e2c09208f339.webp)
 
 CC Switch 发布页安装包列表
 
@@ -152,7 +152,7 @@ CC Switch 发布页安装包列表
 
 第三方API需要支持Response协议，一般中转站/模型厂商都会支持，只有Claude官方可能不支持
 
-[![创建并导入 API Key](/migration-doc-images/codex/codex-step-12-1520.398671127324.webp)](/migration-doc-images/codex/codex-step-12-1520.398671127324.webp)
+[![创建并导入 API Key](./images/codex/codex-step-12-1520.398671127324.webp)](./images/codex/codex-step-12-1520.398671127324.webp)
 
 创建并导入 API Key
 
@@ -164,7 +164,7 @@ CC Switch 发布页安装包列表
 
 主模型：新开窗口默认的模型，可以后期自己调整
 
-[![配置 Codex 导入信息](/migration-doc-images/codex/codex-step-13-1520.4fdb3368c4e1.webp)](/migration-doc-images/codex/codex-step-13-1520.4fdb3368c4e1.webp)
+[![配置 Codex 导入信息](./images/codex/codex-step-13-1520.4fdb3368c4e1.webp)](./images/codex/codex-step-13-1520.4fdb3368c4e1.webp)
 
 配置 Codex 导入信息
 
@@ -172,13 +172,13 @@ CC Switch 发布页安装包列表
 
 确认浏览器打开链接的提示，然后在 CC Switch 中检查、保存并启用导入的服务商。
 
-[![在 CC Switch 中确认服务商](/migration-doc-images/codex/codex-step-14-1520.55261981cb3a.webp)](/migration-doc-images/codex/codex-step-14-1520.55261981cb3a.webp)
+[![在 CC Switch 中确认服务商](./images/codex/codex-step-14-1520.55261981cb3a.webp)](./images/codex/codex-step-14-1520.55261981cb3a.webp)
 
 在 CC Switch 中确认服务商
 
 #### 1.5 重启客户端 {#restart-client}
 
-[![启用服务商并重启客户端](/migration-doc-images/codex/codex-step-15-1520.e69f3ad511b4.webp)](/migration-doc-images/codex/codex-step-15-1520.e69f3ad511b4.webp)
+[![启用服务商并重启客户端](./images/codex/codex-step-15-1520.e69f3ad511b4.webp)](./images/codex/codex-step-15-1520.e69f3ad511b4.webp)
 
 启用服务商并重启客户端
 
@@ -190,13 +190,13 @@ CC Switch 发布页安装包列表
 
 点击添加供应商
 
-[![在 CC Switch 中添加供应商](/migration-doc-images/codex/codex-step-16-1520.4fd00ac230fa.webp)](/migration-doc-images/codex/codex-step-16-1520.4fd00ac230fa.webp)
+[![在 CC Switch 中添加供应商](./images/codex/codex-step-16-1520.4fd00ac230fa.webp)](./images/codex/codex-step-16-1520.4fd00ac230fa.webp)
 
 在 CC Switch 中添加供应商
 
 然后点击自定义配置
 
-[![选择自定义供应商](/migration-doc-images/codex/codex-step-17-1520.271cb69534cd.webp)](/migration-doc-images/codex/codex-step-17-1520.271cb69534cd.webp)
+[![选择自定义供应商](./images/codex/codex-step-17-1520.271cb69534cd.webp)](./images/codex/codex-step-17-1520.271cb69534cd.webp)
 
 选择自定义供应商
 
@@ -204,7 +204,7 @@ CC Switch 发布页安装包列表
 
 根据提示进行填写，重点是API Key和API请求地址不要填写错误
 
-[![填写 API Key 和 API 请求地址](/migration-doc-images/codex/codex-step-18-1520.7d1d1491d42f.webp)](/migration-doc-images/codex/codex-step-18-1520.7d1d1491d42f.webp)
+[![填写 API Key 和 API 请求地址](./images/codex/codex-step-18-1520.7d1d1491d42f.webp)](./images/codex/codex-step-18-1520.7d1d1491d42f.webp)
 
 填写 API Key 和 API 请求地址
 

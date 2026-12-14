@@ -20,7 +20,7 @@ import { sortModelsByRank } from '@/lib/model-sort'
 
 import { QUOTA_TYPE_VALUES, SORT_OPTIONS, type SortOption } from '../constants'
 import type { PricingDisplayModel, PricingModel } from '../types'
-import { getDynamicPricingTiers, isDynamicPricingModel } from './dynamic-price'
+import { getBasePricingTier, isDynamicPricingModel } from './dynamic-price'
 import { calculateTokenPrice } from './price'
 
 // ----------------------------------------------------------------------------
@@ -75,16 +75,13 @@ export function filterByGroup<T extends PricingModel>(
 
 function getModelInputPrice(model: PricingDisplayModel): number | undefined {
   if (isDynamicPricingModel(model)) {
-    for (const tier of getDynamicPricingTiers(model)) {
-      // Use the first input price shown on the card. Zero token rates in
-      // parsed tiers also represent unconfigured fields and are not shown.
-      if (
-        tier.billingUnit === 'token' &&
-        typeof tier.inputPrice === 'number' &&
-        tier.inputPrice > 0
-      ) {
-        return tier.inputPrice * model.display_group_ratio
-      }
+    const tier = getBasePricingTier(model)
+    if (
+      tier?.billingUnit === 'token' &&
+      typeof tier.inputPrice === 'number' &&
+      tier.inputPrice > 0
+    ) {
+      return tier.inputPrice * model.display_group_ratio
     }
     return undefined
   }
@@ -116,9 +113,11 @@ export function sortModels(
   }
 
   switch (sortBy) {
-    case SORT_OPTIONS.AGENT:
+    case SORT_OPTIONS.OVERALL:
     case SORT_OPTIONS.CODING:
-    case SORT_OPTIONS.CHAT:
+    case SORT_OPTIONS.REASONING:
+    case SORT_OPTIONS.PROFESSIONAL:
+    case SORT_OPTIONS.KNOWLEDGE:
     case SORT_OPTIONS.BEST_VALUE:
       return sortModelsByRank(
         models,

@@ -24,10 +24,11 @@ func newAuthzTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
+	require.NoError(t, SeedBuiltInRoles(db))
 	return db
 }
 
-func TestInitSeedsBuiltInRolesAndPoliciesOnce(t *testing.T) {
+func TestInitLoadsSeededRolesAndPolicies(t *testing.T) {
 	db := newAuthzTestDB(t)
 
 	require.NoError(t, Init(db))
@@ -53,9 +54,9 @@ func TestInitSeedsBuiltInRolesAndPoliciesOnce(t *testing.T) {
 	assert.False(t, Can(3, common.RoleCommonUser, ChannelRead))
 }
 
-func TestInitOnSlaveOnlyLoadsPolicies(t *testing.T) {
+func TestInitDoesNotCreatePolicies(t *testing.T) {
 	wasMaster := common.IsMasterNode
-	common.IsMasterNode = false
+	common.IsMasterNode = true
 	t.Cleanup(func() {
 		common.IsMasterNode = wasMaster
 	})

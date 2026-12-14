@@ -4,31 +4,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
-	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func TestSumUsedQuotaAggregatesCacheHitRateFromEligibleLogs(t *testing.T) {
-	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, testDB.AutoMigrate(&Log{}))
-
-	previousDB, previousLogDB := DB, LOG_DB
-	previousMainType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()
-	DB, LOG_DB = testDB, testDB
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	initCol()
-	t.Cleanup(func() {
-		DB, LOG_DB = previousDB, previousLogDB
-		common.SetDatabaseTypes(previousMainType, previousLogType)
-		initCol()
-	})
-
+	setupConsoleSources(t, true)
 	now := time.Now().Unix()
-	require.NoError(t, LOG_DB.Create(&[]Log{
+	for _, log := range []Log{
 		{
 			UserId:              7,
 			Type:                LogTypeConsume,
@@ -52,7 +35,9 @@ func TestSumUsedQuotaAggregatesCacheHitRateFromEligibleLogs(t *testing.T) {
 			InputTokensTotal: 100,
 			CacheReadTokens:  100,
 		},
-	}).Error)
+	} {
+		seedUsage(t, log, UsageCustomer, "", 1)
+	}
 
 	stat, err := SumUsedQuota(LogTypeConsume, now-1, now+1, "", "", "", 0, "", 0)
 	require.NoError(t, err)

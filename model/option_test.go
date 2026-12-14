@@ -145,7 +145,7 @@ func TestPricingOptionsBulkValidatesAndPersistsTogetherPostgres(t *testing.T) {
 	assert.Equal(t, expression, unchanged.Value)
 }
 
-func TestRetiredOptionsAreRemovedAndCannotBeRestored(t *testing.T) {
+func TestRetiredOptionsCannotBeRestored(t *testing.T) {
 	truncateTables(t)
 
 	retiredKeys := []string{
@@ -159,22 +159,7 @@ func TestRetiredOptionsAreRemovedAndCannotBeRestored(t *testing.T) {
 		"monitor_setting.auto_test_channel_minutes",
 		"monitor_setting.channel_test_mode",
 	}
-	activeOption := Option{Key: "WaffoReturnUrl", Value: "/wallet/return"}
-	require.NoError(t, DB.Create(&activeOption).Error)
-	for _, key := range retiredKeys {
-		require.NoError(t, DB.Create(&Option{Key: key, Value: `{}`}).Error)
-	}
-
-	require.NoError(t, removeRetiredOptions())
-
 	var retiredCount int64
-	require.NoError(t, DB.Model(&Option{}).Where(commonKeyCol+" IN ?", retiredKeys).Count(&retiredCount).Error)
-	assert.Zero(t, retiredCount)
-
-	var activeCount int64
-	require.NoError(t, DB.Model(&Option{}).Where(commonKeyCol+" = ?", activeOption.Key).Count(&activeCount).Error)
-	assert.EqualValues(t, 1, activeCount)
-
 	for _, key := range retiredKeys {
 		require.ErrorIs(t, UpdateOption(key, `{}`), errRetiredOption)
 	}

@@ -102,7 +102,7 @@ func (h channelProbeHandler) Run(ctx context.Context, task *model.SystemTask, ru
 func testChannelHealth(ctx context.Context, channel *model.Channel, userID int) testResult {
 	return testChannelWithPromptEngine(
 		ctx, channel, userID, channel.GetTestModel(), "", shouldUseStreamForAutomaticChannelTest(channel),
-		channelProbeTokenName, "", "", channelIQTestEnginePelican, common.GetPointer(channelProbeLogGroupRatio),
+		model.UsageProbe, "", "", channelIQTestEnginePelican, common.GetPointer(channelProbeLogGroupRatio),
 	)
 }
 
@@ -430,7 +430,7 @@ func runChannelIQProbe(ctx context.Context, channelID, testUserID int) channelPr
 	probeCtx, cancel := context.WithTimeout(ctx, channelProbeTimeout)
 	defer cancel()
 	started := time.Now()
-	result := testChannelWithFingerprint(probeCtx, channel, testUserID, channel.GetTestModel(), "", channelProbeTokenName, common.GetPointer(channelProbeLogGroupRatio))
+	result := testChannelWithFingerprint(probeCtx, channel, testUserID, channel.GetTestModel(), "", model.UsageProbe, common.GetPointer(channelProbeLogGroupRatio))
 	if ctx.Err() != nil {
 		return channelProbeResult{}
 	}

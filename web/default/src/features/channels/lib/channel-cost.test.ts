@@ -111,3 +111,61 @@ test('incomplete history makes only the affected period of a tag unknown', () =>
   assert.equal(rows[0].daily_cost_cny, null)
   assert.equal(rows[0].total_cost_cny, null)
 })
+
+test('tag totals keep the reported values and flag gaps without changing children', () => {
+  const range = { from: 900, daily_from: 86400, until: 87300 }
+  const first = channel({
+    daily_tokens: 12,
+    total_tokens: 24,
+    usage_coverage: { ...range, daily_partial: false, total_partial: true },
+  })
+  const second = channel({
+    id: 2,
+    daily_tokens: 17,
+    total_tokens: 34,
+    usage_coverage: { ...range, daily_partial: true, total_partial: true },
+  })
+  for (const children of [
+    [first, second],
+    [second, first],
+  ]) {
+    const [tag] = aggregateChannelsByTag(children)
+    assert.deepEqual(tag.usage_coverage, {
+      ...range,
+      daily_partial: true,
+      total_partial: true,
+    })
+    assert.equal(tag.daily_tokens, 29)
+    assert.equal(tag.total_tokens, 58)
+    assert.equal(first.usage_coverage?.daily_partial, false)
+  }
+})
+
+test('tags weight TTFT by sample count and distinguish attempts from valid samples', () => {
+  const first = channel({
+    last_test_time: 30,
+    last_test_ttft_at_ms: 10000,
+    last_test_ttft_ms: 50,
+    previous_day_average_ttft_ms: 100,
+    previous_day_ttft_sample_count: 9,
+  })
+  const second = channel({
+    id: 2,
+    last_test_time: 20,
+    last_test_ttft_at_ms: 20000,
+    last_test_ttft_ms: 200,
+    previous_day_average_ttft_ms: 500,
+    previous_day_ttft_sample_count: 1,
+  })
+  for (const children of [
+    [first, second],
+    [second, first],
+  ]) {
+    const [tag] = aggregateChannelsByTag([...children, channel({ id: 3 })])
+    assert.equal(tag.previous_day_average_ttft_ms, 140)
+    assert.equal(tag.previous_day_ttft_sample_count, 10)
+    assert.equal(tag.last_test_time, 30)
+    assert.equal(tag.last_test_ttft_at_ms, 20000)
+    assert.equal(tag.last_test_ttft_ms, 200)
+  }
+})

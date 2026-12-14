@@ -13,14 +13,14 @@ import (
 func setupChannelRoutingTables(t *testing.T) {
 	t.Helper()
 	require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}, &BillingGroupRoute{}, &BillingGroupChannel{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &ChannelIQTestRun{}))
-	for _, table := range []string{"channel_iq_test_runs", "channel_probe_histories", "channel_probe_states", "billing_group_channels", "billing_group_routes", "abilities", "channels"} {
+	for _, table := range []string{"channel_cost_entries", "channel_iq_test_runs", "channel_probe_histories", "channel_probe_states", "billing_group_channels", "billing_group_routes", "abilities", "channels"} {
 		require.NoError(t, DB.Exec("DELETE FROM "+table).Error)
 	}
 	t.Cleanup(func() {
-		for _, table := range []string{"channel_iq_test_runs", "channel_probe_histories", "channel_probe_states", "billing_group_channels", "billing_group_routes", "abilities", "channels"} {
+		for _, table := range []string{"channel_cost_entries", "channel_iq_test_runs", "channel_probe_histories", "channel_probe_states", "billing_group_channels", "billing_group_routes", "abilities", "channels"} {
 			_ = DB.Exec("DELETE FROM " + table).Error
 		}
-		InitChannelRoutingCache()
+		require.NoError(t, InitChannelRoutingCache())
 	})
 }
 
@@ -33,7 +33,7 @@ func TestResolveBillingGroupRouteLoadsEnabledChannels(t *testing.T) {
 		{Id: 3, BillingGroupRouteId: 17, ChannelId: 41, Priority: 3, Weight: 0, Enabled: false},
 	}).Error)
 
-	InitChannelRoutingCache()
+	require.NoError(t, InitChannelRoutingCache())
 	policy, channels, configured := ResolveBillingGroupRoute(" claude ")
 
 	require.True(t, configured)
@@ -88,7 +88,7 @@ func TestPricingGroupModelsAndAllowlistCandidatesFollowEnabledRouteMembershipPos
 		{Group: "another", Model: "selected", ChannelId: 1, Enabled: true},
 		{Group: "empty", Model: "missing-route-member", ChannelId: 1, Enabled: true},
 	}).Error)
-	InitChannelRoutingCache()
+	require.NoError(t, InitChannelRoutingCache())
 	models, err := GetPricingGroupModelAllowlistCandidates("default")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"also-available", "forced", "selected", "unbound", "zero-weight"}, models)
@@ -110,7 +110,7 @@ func TestPricingGroupModelsAndAllowlistCandidatesFollowEnabledRouteMembershipPos
 		{BillingGroupRouteId: route.Id, ChannelId: 5, Weight: 10, Enabled: true},
 		{BillingGroupRouteId: anotherRoute.Id, ChannelId: 2, Weight: 10, Enabled: true},
 	}).Error)
-	InitChannelRoutingCache()
+	require.NoError(t, InitChannelRoutingCache())
 	models, err = GetPricingGroupModelAllowlistCandidates("default")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"also-available", "forced", "selected"}, models)
@@ -122,14 +122,14 @@ func TestPricingGroupModelsAndAllowlistCandidatesFollowEnabledRouteMembershipPos
 
 	routeMember := DB.Model(&BillingGroupChannel{}).Where("billing_group_route_id = ? AND channel_id = ?", route.Id, 1)
 	require.NoError(t, routeMember.Update("enabled", false).Error)
-	InitChannelRoutingCache()
+	require.NoError(t, InitChannelRoutingCache())
 	visibleModels, err = GetPricingGroupModels([]string{"default", "another"})
 	require.NoError(t, err)
 	assert.Empty(t, visibleModels["default"])
 	assert.Equal(t, []string{"unbound"}, visibleModels["another"])
 
 	require.NoError(t, routeMember.Update("enabled", true).Error)
-	InitChannelRoutingCache()
+	require.NoError(t, InitChannelRoutingCache())
 	visibleModels, err = GetPricingGroupModels([]string{"default"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"selected"}, visibleModels["default"])
@@ -167,21 +167,6 @@ func TestDeleteBoundChannelRequiresRemovingItFromRouting(t *testing.T) {
 
 func TestDeleteDisabledChannelRemovesOwnedChannelRecords(t *testing.T) {
 	setupChannelRoutingTables(t)
-	require.NoError(t, DB.Exec(`CREATE TABLE IF NOT EXISTS channel_cost_entries (
-		id integer primary key,
-		channel_id integer not null,
-		start_at bigint not null,
-		end_at bigint not null,
-		amount_usd real not null,
-		currency text not null,
-		source text not null,
-		note text,
-		created_by integer not null,
-		created_at bigint not null,
-		updated_at bigint not null
-	)`).Error)
-	require.NoError(t, DB.Exec("DELETE FROM channel_cost_entries").Error)
-	t.Cleanup(func() { _ = DB.Exec("DELETE FROM channel_cost_entries").Error })
 	channel := Channel{Id: 39, Name: "Disabled", Key: "key", Group: "claude", Status: 2}
 	require.NoError(t, DB.Create(&channel).Error)
 	require.NoError(t, DB.Create(&Ability{Group: "claude", Model: "claude-test", ChannelId: channel.Id}).Error)

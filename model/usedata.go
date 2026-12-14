@@ -1,9 +1,7 @@
 package model
 
 import (
-	"fmt"
-	"sync"
-	"time"
+	"context"
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
@@ -12,31 +10,18 @@ import (
 // QuotaData 柱状图数据
 type QuotaData struct {
 	Id          int    `json:"id"`
-	UserID      int    `json:"user_id" gorm:"index"`
-	Username    string `json:"username" gorm:"index:idx_qdt_model_user_name,priority:2;size:64;default:''"`
-	ModelName   string `json:"model_name" gorm:"index:idx_qdt_model_user_name,priority:1;size:64;default:''"`
-	CreatedAt   int64  `json:"created_at" gorm:"bigint;index:idx_qdt_created_at,priority:2"`
-	UseGroup    string `json:"use_group" gorm:"index;size:64;default:''"`
-	TokenID     int    `json:"token_id" gorm:"index;default:0"`
-	ChannelID   int    `json:"channel_id" gorm:"index;default:0"`
+	UserID      int    `json:"user_id"`
+	Username    string `json:"username"`
+	ModelName   string `json:"model_name"`
+	CreatedAt   int64  `json:"created_at"`
+	UseGroup    string `json:"use_group"`
+	TokenID     int    `json:"token_id"`
+	ChannelID   int    `json:"channel_id"`
 	ChannelName string `json:"channel_name,omitempty" gorm:"-"`
-	NodeName    string `json:"node_name" gorm:"index;size:64;default:''"`
-	TokenUsed   int    `json:"token_used" gorm:"default:0"`
-	Count       int    `json:"count" gorm:"default:0"`
-	Quota       int    `json:"quota" gorm:"default:0"`
-}
-
-type QuotaDataLogParams struct {
-	UserID    int
-	Username  string
-	ModelName string
-	Quota     int
-	CreatedAt int64
-	TokenUsed int
-	UseGroup  string
-	TokenID   int
-	ChannelID int
-	NodeName  string
+	NodeName    string `json:"node_name"`
+	TokenUsed   int    `json:"token_used"`
+	Count       int    `json:"count"`
+	Quota       int    `json:"quota"`
 }
 
 type UserQuotaSummary struct {
@@ -44,162 +29,72 @@ type UserQuotaSummary struct {
 	TotalTokens   int64 `json:"total_tokens"`
 }
 
-func UpdateQuotaData() {
-	for {
-		if common.DataExportEnabled {
-			common.SysLog("正在更新数据看板数据...")
-			SaveQuotaDataCache()
-		}
-		time.Sleep(time.Duration(common.DataExportInterval) * time.Minute)
-	}
+func usageUserIDs(main *gorm.DB, username string) ([]int, error) {
+	var ids []int
+	err := main.Model(&User{}).Where("username=?", username).Pluck("id", &ids).Error
+	return ids, err
 }
 
-var CacheQuotaData = make(map[string]*QuotaData)
-var CacheQuotaDataLock = sync.Mutex{}
-
-func logQuotaDataCache(quotaData *QuotaData) {
-	key := fmt.Sprintf("%d\x00%s\x00%s\x00%d\x00%s\x00%d\x00%d\x00%s",
-		quotaData.UserID,
-		quotaData.Username,
-		quotaData.ModelName,
-		quotaData.CreatedAt,
-		quotaData.UseGroup,
-		quotaData.TokenID,
-		quotaData.ChannelID,
-		quotaData.NodeName,
-	)
-	count := quotaData.Count
-	quota := quotaData.Quota
-	tokenUsed := quotaData.TokenUsed
-	cachedQuotaData, ok := CacheQuotaData[key]
-	if ok {
-		cachedQuotaData.Count += count
-		cachedQuotaData.Quota += quota
-		cachedQuotaData.TokenUsed += tokenUsed
-		quotaData = cachedQuotaData
+func usageUserNames(main *gorm.DB, ids []int) (map[int]string, error) {
+	names := map[int]string{}
+	if len(ids) == 0 {
+		return names, nil
 	}
-	CacheQuotaData[key] = quotaData
+	var users []User
+	if err := main.Select("id,username").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		names[u.Id] = u.Username
+	}
+	return names, nil
 }
 
-func LogQuotaData(params QuotaDataLogParams) {
-	// 只精确到小时
-	createdAt := params.CreatedAt - (params.CreatedAt % 3600)
-	quotaData := &QuotaData{
-		UserID:    params.UserID,
-		Username:  params.Username,
-		ModelName: params.ModelName,
-		CreatedAt: createdAt,
-		UseGroup:  params.UseGroup,
-		TokenID:   params.TokenID,
-		ChannelID: params.ChannelID,
-		NodeName:  params.NodeName,
-		Count:     1,
-		Quota:     params.Quota,
-		TokenUsed: params.TokenUsed,
+func hourlyUsage(tx *gorm.DB, start, end int64, dims string, ids []int) ([]*QuotaData, error) {
+	rows := make([]*QuotaData, 0)
+	q := tx.Model(&usageFlow{}).Where("bucket>=? AND bucket<?", start, end)
+	if ids != nil {
+		q = q.Where("user_id IN ?", ids)
 	}
-
-	CacheQuotaDataLock.Lock()
-	defer CacheQuotaDataLock.Unlock()
-	logQuotaDataCache(quotaData)
-}
-
-func SaveQuotaDataCache() {
-	CacheQuotaDataLock.Lock()
-	defer CacheQuotaDataLock.Unlock()
-	size := len(CacheQuotaData)
-	// 如果缓存中有数据，就保存到数据库中
-	// 1. 先查询数据库中是否有数据
-	// 2. 如果有数据，就更新数据
-	// 3. 如果没有数据，就插入数据
-	for _, quotaData := range CacheQuotaData {
-		quotaDataDB := &QuotaData{}
-		DB.Table("quota_data").
-			Where("user_id = ? and username = ? and model_name = ? and created_at = ? and use_group = ? and token_id = ? and channel_id = ? and node_name = ?",
-				quotaData.UserID, quotaData.Username, quotaData.ModelName, quotaData.CreatedAt, quotaData.UseGroup, quotaData.TokenID, quotaData.ChannelID, quotaData.NodeName).
-			First(quotaDataDB)
-		if quotaDataDB.Id > 0 {
-			//quotaDataDB.Count += quotaData.Count
-			//quotaDataDB.Quota += quotaData.Quota
-			//DB.Table("quota_data").Save(quotaDataDB)
-			increaseQuotaData(quotaData)
-		} else {
-			DB.Table("quota_data").Create(quotaData)
-		}
-	}
-	CacheQuotaData = make(map[string]*QuotaData)
-	common.SysLog(fmt.Sprintf("保存数据看板数据成功，共保存%d条数据", size))
-}
-
-func increaseQuotaData(quotaData *QuotaData) {
-	err := DB.Table("quota_data").
-		Where("user_id = ? and username = ? and model_name = ? and created_at = ? and use_group = ? and token_id = ? and channel_id = ? and node_name = ?",
-			quotaData.UserID, quotaData.Username, quotaData.ModelName, quotaData.CreatedAt, quotaData.UseGroup, quotaData.TokenID, quotaData.ChannelID, quotaData.NodeName).
-		Updates(map[string]interface{}{
-			"count":      gorm.Expr("count + ?", quotaData.Count),
-			"quota":      gorm.Expr("quota + ?", quotaData.Quota),
-			"token_used": gorm.Expr("token_used + ?", quotaData.TokenUsed),
-		}).Error
-	if err != nil {
-		common.SysLog(fmt.Sprintf("increaseQuotaData error: %s", err))
-	}
-}
-
-func GetQuotaDataByUsername(username string, startTime int64, endTime int64) (quotaData []*QuotaData, err error) {
-	var quotaDatas []*QuotaData
-	err = DB.Table("quota_data").
-		Select("user_id, username, model_name, use_group, channel_id, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used").
-		Where("username = ? and created_at >= ? and created_at <= ?", username, startTime, endTime).
-		Group("user_id, username, model_name, use_group, channel_id, created_at").
-		Find(&quotaDatas).Error
+	err := q.Select(dims + ",bucket-bucket%3600 AS created_at,SUM(count) AS count,SUM(quota) AS quota,SUM(prompt_tokens+completion_tokens) AS token_used").Group(dims + ",created_at").Order("created_at").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
-	return quotaDatas, fillQuotaDataChannelNames(quotaDatas)
+	var users []int
+	for _, row := range rows {
+		if row.UserID > 0 {
+			users = append(users, row.UserID)
+		}
+	}
+	names, err := usageUserNames(mainForUsageRead(tx), users)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		row.Username = names[row.UserID]
+	}
+	return rows, nil
 }
 
-func GetQuotaDataByUserId(userId int, startTime int64, endTime int64) (quotaData []*QuotaData, err error) {
-	var quotaDatas []*QuotaData
-	// 从quota_data表中查询数据
-	err = DB.Table("quota_data").
-		Select("user_id, username, model_name, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used").
-		Where("user_id = ? and created_at >= ? and created_at <= ?", userId, startTime, endTime).
-		Group("user_id, username, model_name, created_at").
-		Find(&quotaDatas).Error
-	return quotaDatas, err
+func GetQuotaDataByUserId(userId int, startTime, endTime int64) ([]*QuotaData, error) {
+	start, end := completeConsoleBuckets(startTime, endTime+1, consoleSliceSeconds)
+	return hourlyUsage(LOG_DB, start, end, "user_id,model_name", []int{userId})
 }
 
 func GetUserQuotaSummary(userId int) (summary UserQuotaSummary, err error) {
-	err = DB.Table("quota_data").
+	err = LOG_DB.Model(&usageUserDay{}).
 		Select("COALESCE(SUM(count), 0) AS total_requests, COALESCE(SUM(token_used), 0) AS total_tokens").
 		Where("user_id = ?", userId).
 		Scan(&summary).Error
 	return summary, err
 }
 
-func GetQuotaDataGroupByUser(startTime int64, endTime int64) (quotaData []*QuotaData, err error) {
-	var quotaDatas []*QuotaData
-	err = DB.Table("quota_data").
-		Select("username, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used").
-		Where("created_at >= ? and created_at <= ?", startTime, endTime).
-		Group("username, created_at").
-		Find(&quotaDatas).Error
-	return quotaDatas, err
+func GetQuotaDataGroupByUser(startTime, endTime int64) ([]*QuotaData, error) {
+	return GetConsoleQuotaDates(context.Background(), startTime, endTime, true, "", 0)
 }
 
-func GetAllQuotaDates(startTime int64, endTime int64, username string) (quotaData []*QuotaData, err error) {
-	if username != "" {
-		return GetQuotaDataByUsername(username, startTime, endTime)
-	}
-	var quotaDatas []*QuotaData
-	err = DB.Table("quota_data").
-		Select("model_name, use_group, channel_id, created_at, sum(count) as count, sum(quota) as quota, sum(token_used) as token_used").
-		Where("created_at >= ? and created_at <= ?", startTime, endTime).
-		Group("model_name, use_group, channel_id, created_at").
-		Find(&quotaDatas).Error
-	if err != nil {
-		return nil, err
-	}
-	return quotaDatas, fillQuotaDataChannelNames(quotaDatas)
+func GetAllQuotaDates(startTime, endTime int64, username string) ([]*QuotaData, error) {
+	return GetConsoleQuotaDates(context.Background(), startTime, endTime, false, username, 0)
 }
 
 func fillQuotaDataChannelNames(rows []*QuotaData) error {

@@ -16,8 +16,15 @@ import (
 	"gorm.io/gorm"
 )
 
-// Committed test schemas let two independent writers finish out of order.
 func setupConsoleSources(t *testing.T, split bool) {
+	t.Helper()
+	setupUsageDatabases(t, split)
+	require.NoError(t, DB.AutoMigrate(&Token{}, &Channel{}, &User{}, &TopUp{}, &UsageIncident{}, &ChannelCostEntry{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
+	require.NoError(t, CreateLogSchema(LOG_DB, time.Unix(usageTestDay(), 0)))
+}
+
+// Committed test schemas let two independent writers finish out of order.
+func setupUsageDatabases(t *testing.T, split bool) {
 	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -25,7 +32,7 @@ func setupConsoleSources(t *testing.T, split bool) {
 	}
 	oldMain, oldLogs := DB, LOG_DB
 	mainType, logType := common.MainDatabaseType(), common.LogDatabaseType()
-	t.Cleanup(func() { DB, LOG_DB = oldMain, oldLogs; common.SetDatabaseTypes(mainType, logType); initCol() })
+	t.Cleanup(func() { DB, LOG_DB = oldMain, oldLogs; common.SetDatabaseTypes(mainType, logType) })
 	newSource := func() *gorm.DB {
 		cfg, err := pgx.ParseConfig(dsn)
 		require.NoError(t, err)
@@ -47,220 +54,148 @@ func setupConsoleSources(t *testing.T, split bool) {
 	if split {
 		LOG_DB = newSource()
 	}
-	initCol()
-	require.NoError(t, DB.AutoMigrate(&Token{}, &Channel{}, &User{}, &TopUp{}))
-	require.NoError(t, LOG_DB.AutoMigrate(&Log{}, &ChannelUsageRollup{}, &LogRollupState{}))
 }
 
-func TestConsoleRollupPublicationAndColdRead(t *testing.T) {
+func usageTestDay() int64 { return localDayStart(time.Now().AddDate(0, 0, -4)) }
+
+func seedUsage(t *testing.T, log Log, origin UsageOrigin, node string, ratio float64) {
+	t.Helper()
+	log.UpstreamPath = "/chat"
+	require.NoError(t, recordUsage(&log, origin, node, map[string]any{"group_ratio": ratio, "frt": float64(25), "request_path": "/v1/chat?token=hidden"}))
+}
+
+func TestUsagePublicationAndColdRead(t *testing.T) {
 	for _, split := range []bool{false, true} {
 		t.Run(fmt.Sprintf("split=%v", split), func(t *testing.T) {
 			setupConsoleSources(t, split)
-			t.Setenv("LOG_ROLLUP_ENABLED", "true")
-			previous := operation_setting.USDExchangeRate
+			day := usageTestDay()
+			old := operation_setting.USDExchangeRate
 			operation_setting.USDExchangeRate = 7
-			t.Cleanup(func() { operation_setting.USDExchangeRate = previous })
-			ctx := t.Context()
-			day := localDayStart(time.Now().AddDate(0, 0, -3))
-			boundary := nextLocalDay(day)
-			require.NoError(t, DB.Create(&User{Username: "signup", CreatedAt: day + 10}).Error)
-			require.NoError(t, DB.Create(&Token{UserId: 1, Key: "fixture", Status: common.TokenStatusEnabled}).Error)
+			t.Cleanup(func() { operation_setting.USDExchangeRate = old })
 			require.NoError(t, DB.Create(&Channel{Id: 1, Name: "metered", Key: "fixture", PriceMultiplier: 0.5, PriceMultiplierMode: ChannelPriceMultiplierModeCNY}).Error)
-			require.NoError(t, DB.Create(&TopUp{TradeNo: "one", Status: common.TopUpStatusSuccess, PaymentMethod: "stripe", PaidCents: 1200, CreateTime: day + 2}).Error)
-			consume := Log{CreatedAt: day + 30, ChannelId: 1, UserId: 1, TokenId: 1, Type: LogTypeConsume, PromptTokens: 5, CompletionTokens: 2, UseTime: 10, Quota: 500000, Other: "{\"group_ratio\":1,\"quota_currency\":\"USD\"}"}
-			require.NoError(t, LOG_DB.Create(&consume).Error)
-			require.NoError(t, migrateConsoleLogs(LOG_DB))
-			require.NoError(t, migrateConsoleWallet(DB))
-			require.NoError(t, runConsoleWallet(ctx, boundary))
+			require.NoError(t, DB.Create(&User{Id: 1, AffCode: "a1", Username: "same", CreatedAt: day + 30}).Error)
+			require.NoError(t, DB.Create(&User{Id: 2, AffCode: "a2", Username: "same", CreatedAt: day + 30}).Error)
+			require.NoError(t, DB.Create(&Token{UserId: 1, Key: "example", Status: common.TokenStatusEnabled}).Error)
+			amount := int(common.QuotaPerUnit)
+			log := Log{EventID: "charge", RequestId: "req", UserId: 1, TokenId: 1, Group: "g", ModelName: "model", Type: LogTypeConsume, CreatedAt: day + 5, ChannelId: 1, Quota: amount, PromptTokens: 7, CompletionTokens: 3, IsStream: true, CacheStatsAvailable: true, InputTokensTotal: 10, CacheReadTokens: 4, UseTime: 3}
+			seedUsage(t, log, UsageCustomer, "node-a", 1)
+			seedUsage(t, log, UsageCustomer, "node-a", 1)
+			log.EventID = "probe"
+			log.UserId = 2
+			log.TokenId = 0
+			log.CreatedAt = day + 50
+			seedUsage(t, log, UsageProbe, "node-b", 2)
 			late := LOG_DB.Begin()
 			require.NoError(t, late.Error)
 			defer late.Rollback()
-			require.NoError(t, late.Create(&Log{Type: LogTypeRefund, CreatedAt: day + 1, Quota: 250000}).Error)
-			require.NoError(t, LOG_DB.Create(&Log{Type: LogTypeError, CreatedAt: day + 31}).Error)
-			result, err := runConsoleLogs(ctx, boundary, 1, 1)
+			require.NoError(t, late.Create(&UsageEvent{EventID: "refund", RequestID: "req", ChannelID: 1, Origin: UsageCustomer, OccurredAt: day + 1, Kind: LogTypeRefund, Quota: int64(amount / 4)}).Error)
+			seedUsage(t, Log{Type: LogTypeError, CreatedAt: day + 7, ChannelId: 1}, UsageCustomer, "node-a", 1)
+			result, err := publishUsage(t.Context(), day+3600)
 			require.NoError(t, err)
-			require.True(t, result.Pending)
-			first, err := ReadAdminConsoleStats(ctx, day, boundary-1, true)
+			assert.True(t, result.Pending)
+			assert.Equal(t, day+900, result.CompleteBefore)
+			before, err := ReadAdminConsoleStats(t.Context(), day, day+3599)
 			require.NoError(t, err)
-			require.Equal(t, "pending", first.Coverage.Status)
-			assert.Equal(t, day+30, first.Coverage.BackfillCursor)
-			assert.Equal(t, boundary, first.Coverage.BackfillTarget)
-			assert.Zero(t, first.Coverage.End)
-			assert.Zero(t, first.Requests.Total)
-			assert.Nil(t, first.EstimatedNetProfitCNY)
-			assert.Equal(t, day, first.Coverage.WalletStart)
-			assert.Equal(t, boundary, first.Coverage.WalletEnd)
-			assert.EqualValues(t, 12, first.Revenue.Today)
-			assert.EqualValues(t, 1, first.Revenue.OrderCount)
-			assert.Equal(t, boundary, first.Coverage.AccountsAt)
-			assert.EqualValues(t, 1, first.Users.Today)
-			assert.EqualValues(t, 1, first.Users.Total)
-			assert.EqualValues(t, 1, first.APIKeys.Enabled)
-			pending, err := GetAdminConsoleOverviewForRange(day+1, day+1798)
-			require.NoError(t, err)
-			assert.Zero(t, pending.Coverage.WalletEnd)
-			assert.Zero(t, pending.Revenue.OrderCount)
-			assert.EqualValues(t, 1, pending.APIKeys.Total)
+			require.NotNil(t, before.EstimatedNetProfitCNY)
+			assert.InDelta(t, 1.75, *before.EstimatedNetProfitCNY, 0.00001)
 			require.NoError(t, late.Commit().Error)
-			result, err = runConsoleLogs(ctx, boundary, 1, 5)
+			_, err = RunConsoleRollup(t.Context(), day+3600)
 			require.NoError(t, err)
-			require.False(t, result.Pending)
-			overview, err := GetAdminConsoleOverviewForRange(day, boundary-1)
+			_, err = RunConsoleRollup(t.Context(), day+3600)
 			require.NoError(t, err)
-			assert.Zero(t, overview.Coverage.BackfillCursor)
-			assert.Zero(t, overview.Coverage.BackfillTarget)
-			assert.Equal(t, overview.Coverage.End, overview.Coverage.WalletEnd)
-			require.NotNil(t, overview.EstimatedNetProfitCNY)
-			assert.InDelta(t, 3.5, *overview.EstimatedNetProfitCNY, 1e-8)
-			assert.EqualValues(t, 2, overview.Requests.Total)
-			assert.EqualValues(t, 1, overview.Requests.Success)
-			assert.EqualValues(t, 1, overview.Requests.Failed)
-			assert.EqualValues(t, 7, overview.Tokens.Total)
-			assert.EqualValues(t, 1, overview.Revenue.OrderCount)
-			assert.EqualValues(t, 12, overview.Revenue.Total)
-			assert.EqualValues(t, 1, overview.APIKeys.Active)
-			assert.EqualValues(t, 10, overview.Performance.TodayResponseP50Seconds)
-			result, err = runConsoleLogs(ctx, boundary, 2, 3)
+			stats, err := ReadAdminConsoleStats(t.Context(), day, day+3599)
 			require.NoError(t, err)
-			assert.Equal(t, 1, result.Rows)
-			result, err = runConsoleLogs(ctx, boundary, 2, 3)
+			assert.Equal(t, int64(2), stats.Requests.Success)
+			assert.Equal(t, int64(1), stats.Requests.Failed)
+			assert.Equal(t, int64(20), stats.Tokens.Total)
+			assert.Equal(t, int64(2), stats.Users.Active)
+			assert.Equal(t, int64(1), stats.APIKeys.Active)
+			require.NotNil(t, stats.Tokens.CacheHitRate)
+			assert.Equal(t, 40.0, *stats.Tokens.CacheHitRate)
+			assert.EqualValues(t, amount*3/4, stats.NetQuota)
+			require.NotNil(t, stats.EstimatedNetProfitCNY)
+			assert.InDelta(t, 0, *stats.EstimatedNetProfitCNY, 0.00001)
+			byUser, err := readConsoleQuotaDates(LOG_DB, day, day+3600, true)
 			require.NoError(t, err)
-			assert.Zero(t, result.Rows)
-			_, err = RunLogRollup(ctx, time.Second)
+			require.Len(t, byUser, 2)
+			assert.NotEqual(t, byUser[0].UserID, byUser[1].UserID)
+			summary, err := GetUserQuotaSummary(1)
 			require.NoError(t, err)
-			var daily ChannelUsageRollup
-			require.NoError(t, LOG_DB.Where("bucket_start=?", day).First(&daily).Error)
-			assert.EqualValues(t, 1, daily.RequestCount)
-			require.NoError(t, LOG_DB.Exec("ALTER TABLE logs RENAME TO hidden_console_logs").Error)
-			require.NoError(t, DB.Exec("ALTER TABLE top_ups RENAME TO hidden_console_orders").Error)
-			require.NoError(t, DB.Exec("ALTER TABLE users RENAME TO hidden_console_users").Error)
-			require.NoError(t, DB.Exec("ALTER TABLE tokens RENAME TO hidden_console_tokens").Error)
-			operation_setting.USDExchangeRate = 8
-			require.NoError(t, DB.Model(&Channel{}).Where("id=1").Update("price_multiplier", 0.75).Error)
-			overview, err = GetAdminConsoleOverviewForRange(day, boundary-1)
+			assert.Equal(t, int64(10), summary.TotalTokens)
+			usage, err := GetChannelUsageAt([]int{1, 2}, time.Unix(day+3600, 0))
 			require.NoError(t, err)
-			require.NotNil(t, overview.EstimatedNetProfitCNY)
-			assert.InDelta(t, -2, *overview.EstimatedNetProfitCNY, 1e-8)
-			assert.EqualValues(t, 1, overview.Users.Total)
-			assert.EqualValues(t, 1, overview.Users.Today)
-			assert.EqualValues(t, 1, overview.APIKeys.Total)
-			assert.EqualValues(t, 1, overview.APIKeys.Enabled)
-			assert.EqualValues(t, 2, overview.Requests.Today)
-			assert.EqualValues(t, 12, overview.Revenue.Today)
-			empty, err := GetAdminConsoleOverviewForRange(day+901, day+3599)
+			assert.Equal(t, stats.Tokens.Total, usage[1].TotalTokens)
+			assert.Equal(t, stats.Tokens.Total, usage[1].DailyTokens)
+			assert.InDelta(t, 10.5, usage[1].DailyBaseCostCNY, 0.00001)
+			var event UsageEvent
+			require.NoError(t, LOG_DB.Where("event_id=?", "charge").First(&event).Error)
+			assert.Equal(t, "/v1/chat", event.RequestPath)
+			assert.Equal(t, "/chat", event.UpstreamPath)
+			assert.Equal(t, "node-a", event.Node)
+			require.NoError(t, DB.Create(&[]UsageIncident{
+				{EventID: "failed", ChannelID: 1, StartAt: day, EndAt: day + 1, Reason: "write_failed"},
+				{EventID: "also-failed", ChannelID: 1, StartAt: day, EndAt: day + 1, Reason: "write_failed"},
+			}).Error)
+			usage, err = GetChannelUsageAt([]int{1, 2}, time.Unix(day+3600, 0))
 			require.NoError(t, err)
-			assert.EqualValues(t, day+1800, empty.Coverage.Start)
-			assert.EqualValues(t, 0, empty.Requests.Today)
-			assert.Zero(t, empty.Users.Today)
+			assert.True(t, usage[1].Coverage.TotalPartial)
+			assert.True(t, usage[1].Coverage.DailyPartial)
+			assert.False(t, usage[1].TotalUnavailable)
+			assert.EqualValues(t, 20, usage[1].TotalTokens)
+			assert.Equal(t, day, usage[1].Coverage.From)
+			assert.Equal(t, day+3600, usage[1].Coverage.Until)
+			assert.False(t, usage[2].Coverage.TotalPartial)
+			stats, err = ReadAdminConsoleStats(t.Context(), day, day+3599)
+			require.NoError(t, err)
+			assert.Equal(t, "partial", stats.Coverage.Status)
+			assert.Len(t, stats.Coverage.Incidents, 1)
+			assert.EqualValues(t, 20, stats.Tokens.Total)
+			assert.EqualValues(t, 2, stats.Users.Active)
+			assert.EqualValues(t, 2700, stats.Performance.LoadSeconds)
+			assert.Nil(t, stats.EstimatedNetProfitCNY)
+			require.NotNil(t, stats.Performance.AverageResponseSeconds)
+			assert.Equal(t, 3.0, *stats.Performance.AverageResponseSeconds)
 		})
 	}
 }
 
-func TestConsoleRollupProfitAndLogWriteGap(t *testing.T) {
-	setupConsoleSources(t, false)
-	t.Setenv("LOG_ROLLUP_ENABLED", "true")
-	ctx := t.Context()
-	previous := operation_setting.USDExchangeRate
-	operation_setting.USDExchangeRate = 7
-	t.Cleanup(func() { operation_setting.USDExchangeRate = previous })
-	day := localDayStart(time.Now().AddDate(0, 0, -2))
-	require.NoError(t, migrateConsoleWallet(DB))
-	require.NoError(t, migrateConsoleLogs(LOG_DB))
-	require.NoError(t, DB.Create(&Channel{Id: 1, Name: "test", Key: "fixture", PriceMultiplier: 0.5, PriceMultiplierMode: ChannelPriceMultiplierModeCNY}).Error)
-	require.NoError(t, DB.Create(&TopUp{TradeNo: "paid", Status: common.TopUpStatusSuccess, PaymentMethod: "stripe", PaidCents: 250, CreateTime: day + 2}).Error)
-	const pricing = `{"group_ratio":1,"quota_currency":"USD","usd_exchange_rate":6}`
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{Type: LogTypeConsume, CreatedAt: day, ChannelId: 1, TokenName: ChannelProbeTokenName, Quota: 500000, Other: pricing},
-		{Type: LogTypeConsume, CreatedAt: day, ChannelId: 1, TokenName: ChannelTestTokenName, Quota: 500000, Other: pricing},
-		{Type: LogTypeConsume, CreatedAt: day, ChannelId: 1, TokenId: 7, TokenName: ChannelTestTokenName, Quota: 500000, Other: pricing},
-		{Type: LogTypeRefund, CreatedAt: day + 10, Quota: 250000, TokenId: 7},
-		{Type: LogTypeConsume, CreatedAt: day + 900, ChannelId: 1, Quota: 20},
-	}).Error)
-	_, err := RunConsoleRollup(ctx, day+1800)
-	require.NoError(t, err)
-	stats, err := GetAdminConsoleOverviewForRange(day, day+899)
-	require.NoError(t, err)
-	require.NotNil(t, stats.EstimatedNetProfitCNY)
-	// One billable dollar less half a dollar refunded, minus three upstream calls.
-	assert.InDelta(t, 0.5*7-3*0.5*6, *stats.EstimatedNetProfitCNY, 1e-8)
-	assert.EqualValues(t, 1500000, stats.Quota.Today)
-	stats, err = GetAdminConsoleOverviewForRange(day, day+1799)
-	require.NoError(t, err)
-	assert.Nil(t, stats.EstimatedNetProfitCNY)
-	assert.NotEmpty(t, stats.ProfitUnavailableReason)
-	require.NoError(t, LOG_DB.Exec("ALTER TABLE logs ADD CONSTRAINT reject_failure_fixture CHECK (user_id <> 1234)").Error)
-	require.Error(t, createLog(&Log{Type: LogTypeError, CreatedAt: day + 100, UserId: 1234}))
-	stats, err = GetAdminConsoleOverviewForRange(day, day+899)
-	require.NoError(t, err)
-	assert.Equal(t, "missing", stats.Coverage.Status)
-	assert.Zero(t, stats.Coverage.End)
-	assert.Nil(t, stats.EstimatedNetProfitCNY)
-	assert.Equal(t, day, stats.Coverage.WalletStart)
-	assert.Equal(t, day+900, stats.Coverage.WalletEnd)
-	assert.EqualValues(t, 1, stats.Revenue.OrderCount)
-	assert.Equal(t, 2.5, stats.Revenue.Today)
-}
-
-func TestConsoleRollupInterruptedCapture(t *testing.T) {
+func TestUsageAtomicLogFailure(t *testing.T) {
 	setupConsoleSources(t, true)
-	ctx := t.Context()
-	boundary := localDayStart(time.Now())
-	require.NoError(t, migrateConsoleWallet(DB))
-	require.NoError(t, migrateConsoleLogs(LOG_DB))
-	_, err := RunConsoleRollup(ctx, boundary)
-	require.NoError(t, err)
-	// A normal process restart must preserve the marker and published state.
-	require.NoError(t, DB.AutoMigrate(&TopUp{}))
-	require.NoError(t, migrateConsoleWallet(DB))
-	require.NoError(t, migrateConsoleLogs(LOG_DB))
-	_, err = RunConsoleRollup(ctx, boundary+900)
-	require.NoError(t, err)
-	require.NoError(t, LOG_DB.Exec("ALTER TABLE logs ALTER COLUMN rollup_xid DROP DEFAULT").Error)
-	require.NoError(t, DB.Exec("ALTER TABLE top_ups ALTER COLUMN rollup_xid DROP DEFAULT").Error)
-	require.NoError(t, LOG_DB.Create(&Log{Type: LogTypeError, CreatedAt: boundary + 1}).Error)
-	require.NoError(t, DB.Create(&TopUp{TradeNo: "unmarked", Status: common.TopUpStatusSuccess, PaidCents: 15, CreateTime: boundary + 1}).Error)
-	_, err = RunConsoleRollup(ctx, boundary+1800)
-	require.ErrorContains(t, err, "采集标记异常")
-	require.NoError(t, migrateConsoleWallet(DB))
-	require.NoError(t, migrateConsoleLogs(LOG_DB))
-	_, err = RunConsoleRollup(ctx, boundary+1800)
-	require.ErrorContains(t, err, "采集中断")
-	stats, err := GetAdminConsoleOverviewForRange(boundary, boundary+1799)
-	require.NoError(t, err)
-	assert.Equal(t, boundary+900, stats.Coverage.End)
-	assert.True(t, stats.Coverage.Correcting)
-	_, err = DeleteOldLogBatch(ctx, boundary+1800, 10)
-	require.ErrorContains(t, err, "采集中断")
+	require.NoError(t, LOG_DB.Exec("ALTER TABLE logs ADD CONSTRAINT fail_write CHECK (event_id <> 'failed')").Error)
+	err := recordUsage(&Log{EventID: "failed", CreatedAt: usageTestDay(), ChannelId: 5, Quota: 111, Type: LogTypeConsume}, UsageCustomer, "a", nil)
+	require.ErrorContains(t, err, "failed")
+	var count int64
+	require.NoError(t, LOG_DB.Model(&UsageEvent{}).Count(&count).Error)
+	assert.Zero(t, count)
+	var incident UsageIncident
+	require.NoError(t, DB.First(&incident).Error)
+	assert.Equal(t, 5, incident.ChannelID)
 }
 
-func TestConsoleRollupCleanupStopsAtUnpublishedRows(t *testing.T) {
-	setupConsoleSources(t, false)
-	t.Setenv("LOG_ROLLUP_ENABLED", "true")
-	ctx := t.Context()
-	day := localDayStart(time.Now().AddDate(0, 0, -3))
-	cutoff := nextLocalDay(day)
-	require.NoError(t, migrateConsoleLogs(LOG_DB))
-	require.NoError(t, LOG_DB.Create(&LogRollupState{ID: 1, ReadyBefore: cutoff}).Error)
-	require.NoError(t, LOG_DB.Create(&[]Log{{CreatedAt: day + 10, Type: LogTypeError}, {CreatedAt: day + 11, Type: LogTypeError}, {CreatedAt: day + 12, Type: LogTypeError}, {CreatedAt: cutoff + 1, Type: LogTypeError}}).Error)
-	_, err := runConsoleLogs(ctx, cutoff, 3, 4)
-	require.NoError(t, err)
-	n, err := DeleteOldLogBatch(ctx, cutoff+100, 2)
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, n)
-	require.NoError(t, LOG_DB.Create(&Log{CreatedAt: day + 1, Type: LogTypeError}).Error)
-	n, err = DeleteOldLogBatch(ctx, cutoff+100, 2)
-	require.ErrorContains(t, err, "未发布")
-	assert.Zero(t, n)
-	_, err = runConsoleLogs(ctx, cutoff, 2, 4)
-	require.NoError(t, err)
-	n, err = DeleteOldLogBatch(ctx, cutoff+100, 2)
-	require.NoError(t, err)
-	assert.EqualValues(t, 2, n)
-	n, err = DeleteOldLogBatch(ctx, cutoff+100, 2)
-	require.ErrorContains(t, err, "渠道日统计")
-	assert.Zero(t, n)
-	var remaining []Log
-	require.NoError(t, LOG_DB.Find(&remaining).Error)
-	require.Len(t, remaining, 1)
-	assert.Equal(t, cutoff+1, remaining[0].CreatedAt)
+func TestUsageFreshDatabaseLayout(t *testing.T) {
+	for _, split := range []bool{false, true} {
+		t.Run(fmt.Sprintf("split=%t", split), func(t *testing.T) {
+			setupUsageDatabases(t, split)
+			require.NoError(t, CreateMainSchema(DB))
+			require.NoError(t, SeedMainDatabase(DB))
+			var group UserGroup
+			require.NoError(t, DB.Where("name = ?", DefaultUserGroup).First(&group).Error)
+			require.NoError(t, CreateLogSchema(LOG_DB, time.Now()))
+			require.True(t, DB.Migrator().HasTable(&UsageIncident{}))
+			require.Equal(t, !split, DB.Migrator().HasTable(&Log{}))
+			require.False(t, LOG_DB.Migrator().HasColumn(&Log{}, "quota"))
+			require.Equal(t, !split, LOG_DB.Migrator().HasTable(&User{}))
+			require.True(t, LOG_DB.Migrator().HasIndex(&UsageEvent{}, "idx_usage_span"))
+			var tables []string
+			require.NoError(t, LOG_DB.Raw("SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename LIKE 'usage_%' AND tablename <> 'usage_incidents'").Scan(&tables).Error)
+			assert.ElementsMatch(t, []string{"usage_events", "usage_progress", "usage_channel_15m", "usage_channel_day", "usage_channel_total", "usage_user_day", "usage_model_day", "usage_flow_15m", "usage_cache_minute", "usage_frequency_15m"}, tables)
+			var before, after usageProgress
+			require.NoError(t, LOG_DB.First(&before, 1).Error)
+			require.Positive(t, before.FromAt)
+			require.Error(t, DB.Transaction(CreateMainSchema))
+			require.Error(t, LOG_DB.Transaction(func(tx *gorm.DB) error { return CreateLogSchema(tx, time.Now().Add(time.Hour)) }))
+			require.NoError(t, LOG_DB.First(&after, 1).Error)
+			assert.Equal(t, before, after)
+		})
+	}
 }

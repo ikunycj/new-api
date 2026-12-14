@@ -10,7 +10,7 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 
 - Run one local development backend for this workspace on port `3000`. Reuse it when healthy, and restart that instance when required. Use local PostgreSQL for both the main and log databases, and local Redis when enabled. Keep local development data separate from the Aliyun test environment.
 - Keep the Aliyun test PostgreSQL and Redis physically isolated from production. Verify the test schema and data after a deployment. Keep `CHANNEL_UPDATE_FREQUENCY` unset unless the test explicitly needs that updater.
-- Always verify live DNS before deployment or cutover work, and never infer the active environment from historical DNS state. Do not change `alltokenapi.com` DNS without explicit user authorization.
+- Always verify live DNS before deployment or cutover work, and never infer the active environment from historical DNS state. Do not change DNS records without explicit user authorization.
 - The test host is memory-constrained. Never run `docker system df` there because it has previously caused dockerd OOM restarts.
 - Treat the local development `.env` and every deployed `.env` as separate protected configuration. Never copy, synchronize, upload, or overwrite one with another.
 - The local development `.env` configures local services and is not a deployment artifact. Normal development, build, startup, and deployment work must not edit it.
@@ -80,7 +80,7 @@ web/             — Frontend container
 
 ### Naming and namespace rules
 
-- Do not use a product, deployment, customer, or project nickname as a generic code namespace, protocol field, error source, metric namespace, database column, or naming convention. Names such as `ikun` and `alltoken` are not valid defaults for reusable code.
+- Do not use a product, deployment, customer, or project nickname as a generic code namespace, protocol field, error source, metric namespace, database column, or naming convention. Names such as `ikun` are not valid defaults for reusable code.
 - Prefer domain-neutral names that describe the behavior or data contract, such as `gateway`, `routing`, `stable_code`, or `error_source`.
 - A product name may appear only where it is explicitly part of an external product-facing contract (for example, a branded URL, deployment target, or compatibility identifier). Do not introduce new internal aliases or propagate such branding into generic APIs.
 - A historical migration may mention an old product-specific identifier only to rename or remove it; the old name must not remain in the current model, JSON, HTTP, metric, database, or default-configuration contract.
@@ -109,16 +109,11 @@ Do NOT directly import or call `encoding/json` in business code. `json.RawMessag
 - Migrations only need to support PostgreSQL. Use PostgreSQL `ALTER TABLE` and other PostgreSQL-native migration syntax where appropriate.
 - Avoid GORM boolean default tags such as `gorm:"default:true"` when the default is a business rule already enforced by code. Prefer setting these defaults in request/model normalization, hooks, constructors, or service logic.
 
-### One-Time Log Aggregation Database Repair
+### Log aggregation schema
 
-When AI assistance starts or deploys the project, first check whether the PostgreSQL log database actually used by the application contains `log_rollup_state` and `channel_usage_rollups`. If either table is missing or has an incomplete schema, create a temporary SQL file or run equivalent one-time SQL to repair it. Delete the temporary SQL and repair code immediately after verification; do not add this repair to the application startup path.
-
-- Use the separate log database when `LOG_SQL_DSN` is set; otherwise use the primary database from `SQL_DSN`.
-- Before and after execution, verify only the database name, schema, tables, and indexes. Never print DSNs, passwords, or other secrets.
-- One-time SQL may only create or complete `log_rollup_state`, `channel_usage_rollups`, and their query indexes. It must not delete logs, drop existing tables, reset aggregation state, or manually insert a state row.
-- Execute with `psql -v ON_ERROR_STOP=1` or an existing PostgreSQL driver from the project. After execution, confirm the database name, schema, tables, and indexes from the results.
-- After the repair, delete the temporary SQL, temporary executor, and temporary startup migration code, then check `git status` again.
-- Do not add `migrateLOGDB()` back to the primary-database reuse path for this repair. That path is fixed through a one-time operational action.
+- Before startup or deployment check the actual PostgreSQL log database (`LOG_SQL_DSN` when set, otherwise `SQL_DSN`). Verify database name, schema, tables and indexes only. Never print DSNs, passwords or other secrets.
+- Initialize the [console statistics schema](docs/design/admin-console-statistics.md) in the configured log database. Keep one-time data operations outside the service and repository.
+- Do not delete logs, reset progress, manually insert a state row, or change existing data without explicit authorization. Before a data change, stop writers and verify a restorable backup.
 
 **Relay and provider behavior:**
 

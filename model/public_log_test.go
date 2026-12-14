@@ -5,10 +5,8 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func TestUserLogProjectionKeepsInternalRecordAndAccounting(t *testing.T) {
@@ -42,13 +40,13 @@ func TestUserLogProjectionHidesHistoricalFailureAndRefund(t *testing.T) {
 	}
 }
 
-func TestUserLogProjectionKeepsLegacyQuotaCutoverRate(t *testing.T) {
+func TestUserLogProjectionKeepsRecordedExchangeRate(t *testing.T) {
 	logs := []*Log{{
 		Type: LogTypeConsume, Quota: 4_857_143,
-		Other: `{"quota_currency":"USD","legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7,"legacy_raw_other":"private metadata"}`,
+		Other: `{"quota_currency":"USD","billing_usd_to_cny_rate":7,"raw_other":"private metadata"}`,
 	}}
 	formatUserLogs(logs, 0)
-	assert.JSONEq(t, `{"quota_currency":"USD","legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7}`, logs[0].Other)
+	assert.JSONEq(t, `{"quota_currency":"USD","billing_usd_to_cny_rate":7}`, logs[0].Other)
 }
 
 func TestUserLogProjectionHonorsChannelErrorWhitelist(t *testing.T) {
@@ -145,7 +143,7 @@ func TestLongUpstreamRequestIDPostgres(t *testing.T) {
 			}
 
 			upstreamID := strings.Repeat("abcdef", 101)
-			require.NoError(t, createLog(&Log{Type: LogTypeConsume, UpstreamRequestId: upstreamID, Quota: 16}))
+			seedUsage(t, Log{Type: LogTypeConsume, UpstreamRequestId: upstreamID, Quota: 16}, UsageCustomer, "", 1)
 			logs, total, err := GetAllLogs(LogTypeConsume, 0, 0, "", "", "", 0, 10, 0, "", "", upstreamID)
 			require.NoError(t, err)
 			require.Len(t, logs, 1)
@@ -156,48 +154,12 @@ func TestLongUpstreamRequestIDPostgres(t *testing.T) {
 	}
 }
 
-func TestPublicLogSearchDoesNotProbeChannelOrUpstreamIDPostgres(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &User{}, &Log{})
-	require.NoError(t, LOG_DB.Create(&Log{UserId: 7, ChannelId: 923, UpstreamRequestId: "upstream-secret", RequestId: "req_public", Type: LogTypeConsume}).Error)
-	for _, keyword := range []string{"923", "upstream-secret"} {
-		logs, total, err := GetUserLogs(7, LogTypeUnknown, 0, 0, "", keyword, "", 0, 10, "", "", "")
-		require.NoError(t, err)
-		assert.Empty(t, logs)
-		assert.Zero(t, total)
-	}
-	logs, total, err := GetUserLogs(7, LogTypeUnknown, 0, 0, "", "req_public", "", 0, 10, "", "", "")
-	require.NoError(t, err)
-	require.Len(t, logs, 1)
-	assert.EqualValues(t, 1, total)
-	assert.Equal(t, 1, logs[0].ChannelId)
-	var stored Log
-	require.NoError(t, LOG_DB.First(&stored).Error)
-	assert.Equal(t, 923, stored.ChannelId)
-	assert.Equal(t, "upstream-secret", stored.UpstreamRequestId)
-	_, _, err = GetUserLogs(7, LogTypeUnknown, 0, 0, "", "", "", 0, 10, "", "", "upstream-secret")
-	require.Error(t, err)
-}
-
-func TestPublicLogSearchDoesNotProbeChannelOrUpstreamIDSQLite(t *testing.T) {
-	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, testDB.AutoMigrate(&User{}, &Log{}))
-
-	previousDB, previousLogDB := DB, LOG_DB
-	previousMainType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()
-	DB, LOG_DB = testDB, testDB
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	initCol()
-	t.Cleanup(func() {
-		DB, LOG_DB = previousDB, previousLogDB
-		common.SetDatabaseTypes(previousMainType, previousLogType)
-		initCol()
-	})
-
-	require.NoError(t, LOG_DB.Create(&Log{
-		UserId: 7, ChannelId: 923, ChannelName: "private-supplier",
+func TestPublicLogSearchDoesNotProbeChannelOrUpstreamID(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &User{}, &Log{}, &UsageEvent{}, &UsageIncident{})
+	require.NoError(t, recordUsage(&Log{
+		UserId: 7, ChannelId: 923, ChannelName: "private-supplier", Quota: 39,
 		UpstreamRequestId: "upstream-secret", RequestId: "req_public", Type: LogTypeConsume,
-	}).Error)
+	}, UsageCustomer, "", nil))
 
 	for _, keyword := range []string{"923", "upstream-secret"} {
 		logs, total, err := GetUserLogs(7, LogTypeUnknown, 0, 0, "", keyword, "", 0, 10, "", "", "")
@@ -212,6 +174,7 @@ func TestPublicLogSearchDoesNotProbeChannelOrUpstreamIDSQLite(t *testing.T) {
 	assert.EqualValues(t, 1, total)
 	assert.Equal(t, common.PublicChannelID, logs[0].ChannelId)
 	assert.Equal(t, common.PublicChannelName, logs[0].ChannelName)
+	assert.Equal(t, 39, logs[0].Quota)
 
 	var stored Log
 	require.NoError(t, LOG_DB.First(&stored).Error)

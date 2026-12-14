@@ -71,6 +71,7 @@ export type PricingModel = {
 }
 
 export type PricingDisplayModel = PricingModel & {
+  leaderboard_score?: number
   display_group: string
   display_group_label: string
   display_group_ratio: number
@@ -102,6 +103,7 @@ export type PricingData = {
   vendors: PricingVendor[]
   group_ratio: Record<string, number>
   usable_group: Record<string, string>
+  group_remarks: Record<string, string>
   supported_endpoint: Record<string, string>
 }
 

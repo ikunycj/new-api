@@ -64,12 +64,16 @@ func GetPricing(c *gin.Context) {
 	// permissions or each model's currently enabled abilities.
 	usableGroup := service.GetUserGroupVisiblePricingGroups(model.DefaultUserGroup)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
+	groupRemarks := make(map[string]string)
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
 			delete(groupRatio, group)
 			continue
 		}
 		usableGroup[group] = ratio_setting.GetPricingGroupDisplayNameOrName(group)
+		if remark := ratio_setting.GetPricingGroupRemark(group); remark != "" {
+			groupRemarks[group] = remark
+		}
 	}
 
 	c.JSON(200, gin.H{
@@ -78,6 +82,7 @@ func GetPricing(c *gin.Context) {
 		"vendors":            filterVendorsByPricing(model.GetVendors(), pricing),
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
+		"group_remarks":      groupRemarks,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})

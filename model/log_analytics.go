@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
 )
 
@@ -94,6 +93,7 @@ const (
 )
 
 type LogCacheTrendFilters struct {
+	Revision       int64
 	Dimension      LogCacheTrendDimension
 	StartTimestamp int64
 	EndTimestamp   int64
@@ -154,7 +154,7 @@ func applyLogAnalyticsFilters(tx *gorm.DB, filters LogAnalyticsFilters) (*gorm.D
 		tx = tx.Where("logs.channel_id = ?", filters.Channel)
 	}
 	if filters.Group != "" {
-		tx = tx.Where("logs."+logGroupCol+" = ?", filters.Group)
+		tx = tx.Where("logs."+commonGroupCol+" = ?", filters.Group)
 	}
 	return tx, nil
 }
@@ -168,12 +168,6 @@ func logAnalyticsBucketExpression(granularity string, timezoneOffsetMinutes int)
 		interval = int64(7 * 24 * time.Hour / time.Second)
 	}
 	offset := int64(timezoneOffsetMinutes) * 60
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		return fmt.Sprintf("intDiv(logs.created_at - (%d), %d) * %d + (%d)", offset, interval, interval, offset)
-	}
-	if common.UsingLogDatabase(common.DatabaseTypeMySQL) {
-		return fmt.Sprintf("FLOOR((logs.created_at - (%d)) / %d) * %d + (%d)", offset, interval, interval, offset)
-	}
 	return fmt.Sprintf("((logs.created_at - (%d)) / %d) * %d + (%d)", offset, interval, interval, offset)
 }
 
@@ -201,40 +195,10 @@ func validateLogCacheTrendFilters(filters *LogCacheTrendFilters) error {
 	return nil
 }
 
-func cacheTrendMetricSelect(bucketExpression string) string {
-	return bucketExpression + ` AS timestamp,
-		COALESCE(SUM(logs.input_tokens_total), 0) AS cache_input_tokens,
-		COALESCE(SUM(logs.cache_read_tokens), 0) AS cache_read_tokens,
-		COALESCE(SUM(logs.cache_write_tokens), 0) AS cache_write_tokens,
-		COALESCE(SUM(CASE WHEN logs.cache_read_tokens > 0 THEN 1 ELSE 0 END), 0) AS cache_hit_requests,
-		COUNT(*) AS cache_eligible_requests`
-}
-
 func setCacheTrendHitRate(point *LogCacheTrendPoint) {
 	if point.CacheInputTokens > 0 {
 		point.CacheHitRate = float64(point.CacheReadTokens) / float64(point.CacheInputTokens) * 100
 	}
-}
-
-func getLogCacheTrendByGroup(filters LogCacheTrendFilters, bucketExpression string) ([]LogCacheTrendPoint, error) {
-	groupColumn := "logs." + logGroupCol
-	var points []LogCacheTrendPoint
-	query := LOG_DB.Table("logs").
-		Where("logs.type = ? AND logs.cache_stats_available = ?", LogTypeConsume, true).
-		Where("logs.created_at >= ? AND logs.created_at <= ?", filters.StartTimestamp, filters.EndTimestamp).
-		Select(groupColumn + " AS name, " + cacheTrendMetricSelect(bucketExpression)).
-		Group(groupColumn + ", " + bucketExpression).
-		Order("timestamp ASC, name ASC")
-	if err := query.Scan(&points).Error; err != nil {
-		return nil, err
-	}
-	for i := range points {
-		setCacheTrendHitRate(&points[i])
-		if strings.TrimSpace(points[i].Name) == "" {
-			points[i].Name = "未记录分组"
-		}
-	}
-	return points, nil
 }
 
 func getLogCacheTrendChannelNames(channelIDs []int) map[int]string {
@@ -253,56 +217,6 @@ func getLogCacheTrendChannelNames(channelIDs []int) map[int]string {
 		names[channel.ID] = strings.TrimSpace(channel.Name)
 	}
 	return names
-}
-
-func getLogCacheTrendByChannel(filters LogCacheTrendFilters, bucketExpression string) ([]LogCacheTrendPoint, error) {
-	channelColumn := "logs.channel_id"
-	var points []LogCacheTrendPoint
-	query := LOG_DB.Table("logs").
-		Where("logs.type = ? AND logs.cache_stats_available = ?", LogTypeConsume, true).
-		Where("logs.created_at >= ? AND logs.created_at <= ?", filters.StartTimestamp, filters.EndTimestamp).
-		Select(channelColumn + " AS channel_id, " + cacheTrendMetricSelect(bucketExpression)).
-		Group(channelColumn + ", " + bucketExpression).
-		Order("timestamp ASC, channel_id ASC")
-	if err := query.Scan(&points).Error; err != nil {
-		return nil, err
-	}
-	channelIDs := make([]int, 0, len(points))
-	seenChannelIDs := make(map[int]struct{}, len(points))
-	for _, point := range points {
-		if _, ok := seenChannelIDs[point.ChannelID]; ok {
-			continue
-		}
-		seenChannelIDs[point.ChannelID] = struct{}{}
-		channelIDs = append(channelIDs, point.ChannelID)
-	}
-	channelNames := getLogCacheTrendChannelNames(channelIDs)
-
-	for i := range points {
-		setCacheTrendHitRate(&points[i])
-		points[i].Name = formatChannelDisplayName(points[i].ChannelID, channelNames[points[i].ChannelID])
-	}
-	return points, nil
-}
-
-func GetLogCacheTrend(filters LogCacheTrendFilters) ([]LogCacheTrendPoint, error) {
-	points := []LogCacheTrendPoint{}
-	if err := validateLogCacheTrendFilters(&filters); err != nil {
-		return points, err
-	}
-	return queryLogCacheTrend(filters)
-}
-
-func queryLogCacheTrend(filters LogCacheTrendFilters) ([]LogCacheTrendPoint, error) {
-	points := []LogCacheTrendPoint{}
-	if err := validateLogCacheTrendFilters(&filters); err != nil {
-		return points, err
-	}
-	bucketExpression := logAnalyticsBucketExpression(filters.Granularity, filters.TimezoneOffset)
-	if filters.Dimension == LogCacheTrendDimensionGroup {
-		return getLogCacheTrendByGroup(filters, bucketExpression)
-	}
-	return getLogCacheTrendByChannel(filters, bucketExpression)
 }
 
 func GetLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
@@ -329,7 +243,7 @@ func queryLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
 		return analytics, err
 	}
 
-	base, err := applyLogAnalyticsFilters(LOG_DB.Table("logs"), filters)
+	base, err := applyLogAnalyticsFilters(LOG_DB.Table("logs").Joins("LEFT JOIN usage_events AS e ON e.event_id=logs.event_id"), filters)
 	if err != nil {
 		return analytics, err
 	}
@@ -342,7 +256,7 @@ func queryLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
 		COALESCE(SUM(logs.cache_read_tokens) FILTER (WHERE logs.type = ?), 0) AS cache_read_tokens,
 		COALESCE(SUM(logs.cache_write_tokens) FILTER (WHERE logs.type = ?), 0) AS cache_write_tokens,
 		COALESCE(SUM(logs.prompt_tokens + logs.completion_tokens) FILTER (WHERE logs.type = ?), 0) AS total_tokens,
-		COALESCE(SUM(logs.quota) FILTER (WHERE logs.type = ?), 0) AS total_quota,
+		COALESCE(SUM(e.quota) FILTER (WHERE logs.type = ?), 0) AS total_quota,
 		COALESCE(AVG(logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0), 0) AS average_use_time,
 		COALESCE(PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0), 0) AS p90_use_time,
 		COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0), 0) AS p99_use_time`
@@ -395,7 +309,7 @@ func queryLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
 	if err := populateLogUserTrend(&analytics, filters, bucketExpression); err != nil {
 		return analytics, err
 	}
-	if analytics.GroupDistribution, err = getLogDistribution(filters, "logs."+logGroupCol); err != nil {
+	if analytics.GroupDistribution, err = getLogDistribution(filters, "logs."+commonGroupCol); err != nil {
 		return analytics, err
 	}
 	if analytics.ModelDistribution, err = getLogDistribution(filters, "logs.model_name"); err != nil {
@@ -481,9 +395,9 @@ func getLogDistribution(filters LogAnalyticsFilters, column string) ([]LogDistri
 		return nil, err
 	}
 	rows := make([]LogDistributionItem, 0)
-	if err := query.
+	if err := query.Joins("JOIN usage_events AS e ON e.event_id=logs.event_id").
 		Where("logs.type = ?", LogTypeConsume).
-		Select("COALESCE(" + column + ", '') AS name, COUNT(*) AS requests, COALESCE(SUM(logs.prompt_tokens + logs.completion_tokens), 0) AS tokens, COALESCE(SUM(logs.quota), 0) AS quota").
+		Select("COALESCE(" + column + ", '') AS name, COUNT(*) AS requests, COALESCE(SUM(logs.prompt_tokens + logs.completion_tokens), 0) AS tokens, COALESCE(SUM(e.quota), 0) AS quota").
 		Group(column).
 		Order("tokens DESC").
 		Limit(20).

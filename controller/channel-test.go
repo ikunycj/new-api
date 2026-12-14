@@ -95,7 +95,7 @@ func loadFingerprintDetector(ctx context.Context) (*lmfpd.Detector, error) {
 	return detector, nil
 }
 
-func testChannelWithFingerprint(ctx context.Context, channel *model.Channel, testUserID int, testModel, endpointType, tokenName string, logGroupRatio *float64) testResult {
+func testChannelWithFingerprint(ctx context.Context, channel *model.Channel, testUserID int, testModel, endpointType string, origin model.UsageOrigin, logGroupRatio *float64) testResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -125,7 +125,7 @@ func testChannelWithFingerprint(ctx context.Context, channel *model.Channel, tes
 			}
 			break
 		}
-		result := testChannelWithPromptEngine(ctx, channel, testUserID, testModel, endpointType, false, tokenName, "", challenge.Prompt, channelIQTestEngineFingerprint, logGroupRatio)
+		result := testChannelWithPromptEngine(ctx, channel, testUserID, testModel, endpointType, false, origin, "", challenge.Prompt, channelIQTestEngineFingerprint, logGroupRatio)
 		if result.localErr != nil {
 			lastFailure = result
 			continue
@@ -313,7 +313,7 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 }
 
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
-	return testChannelWithTokenName(ctx, channel, testUserID, testModel, endpointType, isStream, modelTestTokenName, "")
+	return testChannelWithOrigin(ctx, channel, testUserID, testModel, endpointType, isStream, model.UsageManual, "")
 }
 
 // ProbePricingGroupChannel tests the channel selected for a pricing-group
@@ -327,14 +327,14 @@ func ProbePricingGroupChannel(ctx context.Context, channel *model.Channel, monit
 		return 0, 0, err
 	}
 	startedAt := time.Now()
-	result := testChannelWithTokenName(
+	result := testChannelWithOrigin(
 		ctx,
 		channel,
 		testUserID,
 		monitor.TestModel,
 		"",
 		shouldUseStreamForAutomaticChannelTest(channel),
-		channelProbeTokenName,
+		model.UsageProbe,
 		monitor.PricingGroup,
 	)
 	latencyMs := int(time.Since(startedAt).Milliseconds())
@@ -344,15 +344,15 @@ func ProbePricingGroupChannel(ctx context.Context, channel *model.Channel, monit
 	return http.StatusOK, latencyMs, nil
 }
 
-func testChannelWithTokenName(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, tokenName string, pricingGroup string) testResult {
-	return testChannelWithPrompt(ctx, channel, testUserID, testModel, endpointType, isStream, tokenName, pricingGroup, "")
+func testChannelWithOrigin(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, origin model.UsageOrigin, pricingGroup string) testResult {
+	return testChannelWithPrompt(ctx, channel, testUserID, testModel, endpointType, isStream, origin, pricingGroup, "")
 }
 
-func testChannelWithPrompt(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, tokenName string, pricingGroup string, prompt string) testResult {
-	return testChannelWithPromptEngine(ctx, channel, testUserID, testModel, endpointType, isStream, tokenName, pricingGroup, prompt, channelIQTestEnginePelican, nil)
+func testChannelWithPrompt(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, origin model.UsageOrigin, pricingGroup string, prompt string) testResult {
+	return testChannelWithPromptEngine(ctx, channel, testUserID, testModel, endpointType, isStream, origin, pricingGroup, prompt, channelIQTestEnginePelican, nil)
 }
 
-func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, tokenName string, pricingGroup string, prompt string, iqEngine string, logGroupRatio *float64) testResult {
+func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool, origin model.UsageOrigin, pricingGroup string, prompt string, iqEngine string, logGroupRatio *float64) (outcome testResult) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -365,11 +365,16 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 		ctx, cancel = context.WithTimeout(ctx, channelIQTestTimeout)
 		defer cancel()
 	}
-	tokenName = strings.TrimSpace(tokenName)
-	if tokenName == "" {
-		tokenName = modelTestTokenName
+	tokenName := modelTestTokenName
+	if origin == model.UsageProbe {
+		tokenName = channelProbeTokenName
 	}
 	tik := time.Now()
+	defer func() {
+		if err := model.RecordChannelTestSample(channel.Id, origin, time.Now().UnixMilli(), float64(outcome.ttftMs)); err != nil {
+			common.SysError("记录渠道测试样本失败: " + err.Error())
+		}
+	}()
 	if !supportsChannelTest(channel.Type) {
 		channelTypeName := constant.GetChannelTypeName(channel.Type)
 		return testResult{
@@ -856,6 +861,7 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 	cacheInputTokens, cacheStatsAvailable := service.CacheStatsInputTokens(info, usage)
 	ttftMs := testTTFTMilliseconds(info)
 	model.RecordConsumeLog(c, testUserID, model.RecordConsumeLogParams{
+		Origin:              origin,
 		ChannelId:           channel.Id,
 		PromptTokens:        usage.PromptTokens,
 		CompletionTokens:    usage.CompletionTokens,
@@ -1855,9 +1861,9 @@ func TestChannel(c *gin.Context) {
 		engine := normalizeChannelIQTestEngine(c.Query("iq_test_engine"))
 		switch engine {
 		case channelIQTestEnginePelican:
-			result = testChannelWithPrompt(requestCtx, channel, testUserID, testModel, endpointType, false, modelTestTokenName, "", channelIQTestPrompt)
+			result = testChannelWithPrompt(requestCtx, channel, testUserID, testModel, endpointType, false, model.UsageManual, "", channelIQTestPrompt)
 		case channelIQTestEngineFingerprint:
-			result = testChannelWithFingerprint(requestCtx, channel, testUserID, testModel, endpointType, modelTestTokenName, nil)
+			result = testChannelWithFingerprint(requestCtx, channel, testUserID, testModel, endpointType, model.UsageManual, nil)
 		default:
 			common.ApiError(c, errors.New("无效的降智测试引擎"))
 			return

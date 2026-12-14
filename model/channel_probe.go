@@ -16,13 +16,17 @@ const channelProbeHistoryRetention = 31 * 24 * time.Hour
 // ChannelProbeState stores the latest probe result and the per-channel lease.
 // Scheduling is driven by minute-based period groups in the system task.
 type ChannelProbeState struct {
-	ChannelID     int   `json:"channel_id" gorm:"primaryKey"`
-	LastProbeAt   int64 `json:"last_probe_at" gorm:"bigint"`
-	LeaseUntil    int64 `json:"-" gorm:"bigint;index"`
-	LastIQProbeAt int64 `json:"last_iq_probe_at" gorm:"type:bigint;default:0"`
-	IQLeaseUntil  int64 `json:"-" gorm:"type:bigint;default:0;index"`
-	LastSuccess   bool  `json:"last_success"`
-	LastLatencyMs int64 `json:"last_latency_ms"`
+	LastTestAt     int64
+	LastTestOrigin UsageOrigin
+	LastTTFTAt     int64   `gorm:"column:last_ttft_at"`
+	LastTTFTMS     float64 `gorm:"column:last_ttft_ms"`
+	ChannelID      int     `json:"channel_id" gorm:"primaryKey"`
+	LastProbeAt    int64   `json:"last_probe_at" gorm:"bigint"`
+	LeaseUntil     int64   `json:"-" gorm:"bigint;index"`
+	LastIQProbeAt  int64   `json:"last_iq_probe_at" gorm:"type:bigint;default:0"`
+	IQLeaseUntil   int64   `json:"-" gorm:"type:bigint;default:0;index"`
+	LastSuccess    bool    `json:"last_success"`
+	LastLatencyMs  int64   `json:"last_latency_ms"`
 }
 
 type ChannelProbeHistory struct {
@@ -239,6 +243,9 @@ func CompleteChannelProbe(ctx context.Context, channelID int, result ChannelProb
 		}
 		result.ChannelID = channelID
 		result.CheckedAt = now
+		if err := channel.updateResponseTime(tx, result.LatencyMs, now); err != nil {
+			return err
+		}
 		return persistChannelProbeResult(tx, channelID, result, leaseUntil)
 	})
 	if err != nil {
@@ -298,6 +305,9 @@ func CompleteChannelIQProbe(ctx context.Context, run *ChannelIQTestRun, result *
 			}
 			result.ChannelID = channelID
 			result.CheckedAt = now
+			if err := channel.updateResponseTime(tx, result.LatencyMs, now); err != nil {
+				return err
+			}
 			if err := tx.Create(result).Error; err != nil {
 				return err
 			}
@@ -534,26 +544,6 @@ func SaveChannelProbeResultWithLease(channelID int, result ChannelProbeHistory, 
 	return saveChannelProbeResult(channelID, result, leaseUntil)
 }
 
-// GetLastChannelProbeTimes returns the latest automatic probe timestamp for
-// each requested channel. Missing probe-state rows are intentionally omitted.
-func GetLastChannelProbeTimes(channelIDs []int) (map[int]int64, error) {
-	times := make(map[int]int64, len(channelIDs))
-	if len(channelIDs) == 0 || DB == nil || !DB.Migrator().HasTable(&ChannelProbeState{}) {
-		return times, nil
-	}
-
-	var states []ChannelProbeState
-	if err := DB.Where("channel_id IN ?", channelIDs).Find(&states).Error; err != nil {
-		return nil, err
-	}
-	for _, state := range states {
-		if state.LastProbeAt > 0 {
-			times[state.ChannelID] = state.LastProbeAt
-		}
-	}
-	return times, nil
-}
-
 func saveChannelProbeResult(channelID int, result ChannelProbeHistory, leaseUntil int64) error {
 	if channelID <= 0 {
 		return errors.New("channel id is required")
@@ -608,40 +598,24 @@ func GetPreviousDayChannelProbeSuccessRates(channelIDs []int, now time.Time) (ma
 	return rates, err
 }
 
-// GetPreviousDayChannelProbeStats returns the previous-day success percentage
-// and sample count. Missing channels retain the neutral 100% compatibility
-// value but have zero confidence for dynamic routing.
+// Missing channels have zero samples. A measured 0% is different from no probe.
 func GetPreviousDayChannelProbeStats(channelIDs []int, now time.Time) (map[int]float64, map[int]int, error) {
 	rates := make(map[int]float64, len(channelIDs))
 	samples := make(map[int]int, len(channelIDs))
-	for _, channelID := range channelIDs {
-		if channelID > 0 {
-			rates[channelID] = 100
-		}
-	}
-	if len(rates) == 0 || DB == nil || !DB.Migrator().HasTable(&ChannelProbeHistory{}) {
+	if len(channelIDs) == 0 {
 		return rates, samples, nil
 	}
-
 	start, end := PreviousNaturalDayBounds(now)
-	var history []ChannelProbeHistory
-	if err := DB.Where("channel_id IN ? AND checked_at >= ? AND checked_at < ?", channelIDs, start, end).
-		Find(&history).Error; err != nil {
+	var rows []struct {
+		ChannelID          int
+		Samples, Successes int
+	}
+	if err := DB.Model(&ChannelProbeHistory{}).Select("channel_id,count(*) AS samples,count(*) FILTER (WHERE success) AS successes").Where("channel_id IN ? AND checked_at>=? AND checked_at<?", channelIDs, start, end).Group("channel_id").Scan(&rows).Error; err != nil {
 		return nil, nil, err
 	}
-	total := make(map[int]int)
-	successes := make(map[int]int)
-	for _, item := range history {
-		total[item.ChannelID]++
-		if item.Success {
-			successes[item.ChannelID]++
-		}
-	}
-	for channelID, count := range total {
-		samples[channelID] = count
-		if count > 0 {
-			rates[channelID] = float64(successes[channelID]) / float64(count) * 100
-		}
+	for _, row := range rows {
+		samples[row.ChannelID] = row.Samples
+		rates[row.ChannelID] = 100 * float64(row.Successes) / float64(row.Samples)
 	}
 	return rates, samples, nil
 }

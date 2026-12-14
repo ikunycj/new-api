@@ -20,12 +20,9 @@ func cacheDatabaseScope() string {
 		return fmt.Sprintf("%x", digest[:8])
 	}
 	mainDSN := os.Getenv("SQL_DSN")
-	if mainDSN == "" {
-		mainDSN = fmt.Sprintf("sqlite=%s;db=%p", common.SQLitePath, DB)
-	}
 	logDSN := os.Getenv("LOG_SQL_DSN")
 	if logDSN == "" {
-		logDSN = fmt.Sprintf("log-db=%p;%s", LOG_DB, mainDSN)
+		logDSN = mainDSN
 	}
 	input := fmt.Sprintf("main=%s\x00log=%s\x00main-type=%s\x00log-type=%s", mainDSN, logDSN, common.MainDatabaseType(), common.LogDatabaseType())
 	digest := sha256.Sum256([]byte(input))

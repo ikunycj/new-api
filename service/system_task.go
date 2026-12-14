@@ -360,7 +360,7 @@ func runLogCleanupTask(ctx context.Context, task *model.SystemTask, runnerID str
 		return
 	}
 	if !canDelete {
-		failSystemTask(task, runnerID, errors.New("log rollup has not completed the selected date"))
+		failSystemTask(task, runnerID, errors.New("所选日期的统计尚未完整发布，已暂停清理"))
 		return
 	}
 	if payload.BatchSize <= 0 {

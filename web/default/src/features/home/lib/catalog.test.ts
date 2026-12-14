@@ -49,6 +49,7 @@ const catalog: PricingData = {
     { id: 2, name: 'Active provider', icon: 'OpenAI' },
   ],
   group_ratio: { default: 1 },
+  group_remarks: {},
   usable_group: {},
   supported_endpoint: {},
 }

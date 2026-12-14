@@ -27,7 +27,7 @@ var channelSyncLock sync.RWMutex
 // Channel-test TTFT is published independently from the persisted channel
 // snapshot. Serializing full refreshes keeps an older, slower refresh from
 // replacing a newer snapshot, while the per-channel version protects a
-// just-completed test from being overwritten by a log query that started
+// just-completed test from being overwritten by a state query that started
 // before that test finished.
 var channelCacheRefreshLock sync.Mutex
 var channelTestTTFTVersions = make(map[int]uint64)
@@ -36,7 +36,10 @@ func InitChannelCache() {
 	channelCacheRefreshLock.Lock()
 	defer channelCacheRefreshLock.Unlock()
 
-	InitChannelRoutingCache()
+	if err := InitChannelRoutingCache(); err != nil {
+		common.SysError("failed to refresh channel routing: " + err.Error())
+		return
+	}
 	if !common.MemoryCacheEnabled {
 		InvalidatePricingCache()
 		return
@@ -110,13 +113,8 @@ func InitChannelCache() {
 
 	channelSyncLock.Lock()
 	group2model2channels = newGroup2model2channels
-	//channelsIDM = newChannelId2channel
 	for i, channel := range newChannelId2channel {
-		// LastTestTTFTMs is a runtime-only value. If the log query did not
-		// return a usable sample (for example, consume logging is disabled or
-		// a test completed concurrently with this refresh), retain the latest
-		// value already published in the process instead of briefly resetting
-		// the scheduler's metric to zero.
+		// Preserve the last valid sample when a probe-state refresh has none.
 		if oldChannel, ok := channelsIDM[i]; ok && oldChannel != nil {
 			// If a test completed after this refresh began, the in-memory value
 			// is newer than the query snapshot and must win even when the query
@@ -272,9 +270,7 @@ func enrichPreviousDayChannelRuntimeMetrics(channels []*Channel, now time.Time) 
 	if len(channelIDs) == 0 {
 		return
 	}
-	// Routing cache refreshes also run in SQLite-backed tests and on the hot
-	// request path. Keep this enrichment limited to probe and TTFT tables;
-	// historical usage is PostgreSQL-specific and belongs to the admin API.
+	// Routing needs health samples only. Load cost and token totals on the admin page.
 	if rates, samples, err := GetPreviousDayChannelProbeStats(channelIDs, now); err == nil {
 		for _, channel := range channels {
 			if channel != nil {
@@ -285,10 +281,10 @@ func enrichPreviousDayChannelRuntimeMetrics(channels []*Channel, now time.Time) 
 	} else {
 		common.SysLog("failed to load channel probe rates while syncing cache: " + err.Error())
 	}
-	if averages, err := GetPreviousDayChannelAverageTTFTs(channelIDs, now); err == nil {
+	if averages, err := previousDayChannelTTFTs(channelIDs, now); err == nil {
 		for _, channel := range channels {
 			if channel != nil {
-				channel.PreviousDayAverageTTFTMs = averages[channel.Id]
+				channel.PreviousDayAverageTTFTMs = averages[channel.Id].AverageMS
 			}
 		}
 	} else {

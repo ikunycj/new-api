@@ -32,7 +32,7 @@ New API 把多个模型厂商和异构接口收敛到一个可管理的入口。
 | --- | --- |
 | 后端 | Go、Gin、GORM |
 | 前端 | React 19、TypeScript、Rsbuild、Base UI、Tailwind CSS |
-| 数据 | SQLite、MySQL、PostgreSQL、Redis |
+| 数据 | PostgreSQL、Redis |
 | 接口 | REST、SSE、WebSocket、OpenAI/Claude/Gemini 兼容协议 |
 
 ```text
@@ -41,7 +41,8 @@ New API 把多个模型厂商和异构接口收敛到一个可管理的入口。
 ├── router/                 # 路由与中间件装配
 ├── controller/             # HTTP 控制器
 ├── service/                # 业务服务与任务调度
-├── model/                  # GORM 模型、查询与迁移
+├── cmd/db-init/            # 初始化空的 PostgreSQL 数据库
+├── model/                  # GORM 模型、当前表结构和查询
 ├── relay/                  # 上游适配器、请求转换与流式处理
 ├── common/                 # 配置、缓存、JSON、日志等公共能力
 ├── dto/ types/ constant/   # 请求 DTO、协议类型与常量
@@ -73,10 +74,14 @@ SESSION_SECRET=replace-with-a-stable-random-secret
 CRYPTO_SECRET=replace-with-another-stable-random-secret
 ```
 
-不要把真实密钥提交到 Git。随后构建并启动：
+不要把真实密钥提交到 Git。首次使用空库时，先构建镜像并等待 PostgreSQL 就绪。`/db-init` 只在新库运行一次。已有数据的实例参照[离线切换流程](docs/design/database-usage-design.md)。
 
 ```bash
-docker compose up -d --build
+docker compose build new-api
+docker compose up -d postgres redis
+docker compose exec postgres pg_isready
+docker compose run --rm --no-deps --entrypoint /db-init new-api
+docker compose up -d new-api
 ```
 
 打开 <http://localhost:3000>。查看状态和日志：
@@ -90,19 +95,7 @@ docker compose logs -f --tail=200 new-api
 
 ### 使用已发布镜像
 
-只需本地试用时，可以让服务使用 SQLite：
-
-```bash
-docker run --name new-api -d --restart always \
-  -p 3000:3000 \
-  -e TZ=Asia/Shanghai \
-  -v ./data:/data \
-  calciumion/new-api:latest
-```
-
-未设置 `SQL_DSN` 时，服务会使用 `/data`（或 `SQLITE_PATH` 指定位置）下的 SQLite 数据库。生产环境建议使用 PostgreSQL 或 MySQL，设置稳定的 `SESSION_SECRET` 和 `CRYPTO_SECRET`，并固定镜像版本而不是使用 `latest`。
-
-更多生产部署方式见 [部署文档](./docs/deployment/README.md) 和 [官方文档](https://docs.newapi.pro/zh/docs/installation)。
+本分支使用 PostgreSQL，运行服务需要提供 `SQL_DSN`。请使用与数据库结构配套的制品。上游发行版的安装方式见[官方文档](https://docs.newapi.pro/zh/docs/installation)。本仓库的构建和环境说明见[部署文档](./docs/deployment/README.md)。
 
 ## 本地开发
 
@@ -112,7 +105,7 @@ docker run --name new-api -d --restart always \
 | --- | --- |
 | Go | 1.25+（以 `go.mod` 为准） |
 | Bun | 1.x；前端统一使用 Bun，不使用 npm/yarn/pnpm |
-| PostgreSQL / MySQL / SQLite | 三者均受支持；日常联调推荐 PostgreSQL |
+| PostgreSQL | 主库与日志库都使用 PostgreSQL，可共用同一数据库 |
 | Redis | 可选；启用后用于缓存和多节点同步 |
 | Docker Compose | 运行完整开发栈时需要 |
 
@@ -130,7 +123,7 @@ bun run build
 cd ../..
 ```
 
-启动后端（默认 `http://127.0.0.1:3000`）：
+全新空库按[初始化说明](./docs/deployment/README.md#空库初始化与发布检查)向进程注入连接配置并执行一次 `go run ./cmd/db-init`。随后启动后端，默认地址为 `http://127.0.0.1:3000`。
 
 ```bash
 go run main.go
@@ -150,7 +143,9 @@ Rsbuild 会把 `/api`、`/mj` 和 `/pg` 请求代理到本地 Go 服务。前端
 该方式让 Docker 运行 PostgreSQL、Redis 和后端，前端仍在本机运行，适合前端开发和接口联调：
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d
+# 仅在开发环境首次使用空库时执行
+make dev-db-init
+make dev-api
 cd web
 bun install --frozen-lockfile
 cd default
@@ -173,6 +168,7 @@ docker compose -f docker-compose.dev.yml down
 
 | 命令 | 作用 |
 | --- | --- |
+| `make dev-db-init` | 构建后端并初始化空的 Docker 开发库，仅首次执行 |
 | `make dev-api` | 启动 Docker 开发后端、PostgreSQL 和 Redis |
 | `make dev-api-rebuild` | 重建并启动开发后端 |
 | `make start-api` | 本机启动 Go 后端 |

@@ -170,8 +170,6 @@ export interface LogOtherData {
   group_ratio?: number
   user_group_ratio?: number
   billing_usd_to_cny_rate?: number
-  legacy_cny_quota?: number
-  legacy_quota_cutover_rate?: number
   cache_ratio?: number
   cache_creation_ratio?: number
   cache_creation_ratio_5m?: number

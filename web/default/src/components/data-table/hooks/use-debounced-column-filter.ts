@@ -19,8 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import type { ColumnFiltersState, OnChangeFn } from '@tanstack/react-table'
 import * as React from 'react'
 
-import { useDebounce } from '@/hooks/use-debounce'
-
 type UseDebouncedColumnFilterOptions = {
   columnFilters: ColumnFiltersState
   columnId: string
@@ -41,7 +39,6 @@ export function useDebouncedColumnFilter({
   const [inputValue, setInputValue] = React.useState(value)
   const [pendingValue, setPendingValue] = React.useState(value)
   const isComposingRef = React.useRef(false)
-  const debouncedValue = useDebounce(pendingValue, delay)
   const onColumnFiltersChangeRef = React.useRef(onColumnFiltersChange)
   onColumnFiltersChangeRef.current = onColumnFiltersChange
 
@@ -56,15 +53,19 @@ export function useDebouncedColumnFilter({
   }, [value])
 
   React.useEffect(() => {
-    if (debouncedValue === value) return
+    if (pendingValue === value) return
 
-    onColumnFiltersChangeRef.current((previous) => {
-      const filters = previous.filter((filter) => filter.id !== columnId)
-      return debouncedValue
-        ? [...filters, { id: columnId, value: debouncedValue }]
-        : filters
-    })
-  }, [columnId, debouncedValue, value])
+    // A reset or URL change must cancel the previous draft before it commits.
+    const timer = setTimeout(() => {
+      onColumnFiltersChangeRef.current((previous) => {
+        const filters = previous.filter((filter) => filter.id !== columnId)
+        return pendingValue
+          ? [...filters, { id: columnId, value: pendingValue }]
+          : filters
+      })
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [columnId, delay, pendingValue, value])
 
   const updateInputValue = React.useCallback((nextValue: string) => {
     setInputValue(nextValue)

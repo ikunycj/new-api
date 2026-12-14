@@ -17,16 +17,10 @@ import (
 //go:embed public_site_documents
 var publicSiteDocuments embed.FS
 
-var migratedDocumentImage = regexp.MustCompile(`/migration-doc-images/([a-z0-9/.-]+)`)
+var documentImagePlaceholder = regexp.MustCompile(`\./images/([a-z0-9/.-]+)`)
 
-func migratePublicSiteDocuments() error {
-	return DB.Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
-		marker := Option{Key: "PublicSiteDocumentsSeeded", Value: "true"}
-		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&marker)
-		if result.Error != nil || result.RowsAffected == 0 {
-			return result.Error
-		}
-
+func seedPublicSiteDocuments(db *gorm.DB) error {
+	return db.Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
 		const assets = "public_site_documents/"
 		manifest, err := publicSiteDocuments.ReadFile(assets + "manifest.json")
 		if err != nil {
@@ -60,7 +54,7 @@ func migratePublicSiteDocuments() error {
 			}
 
 			imageURLs := make(map[string]string)
-			for _, match := range migratedDocumentImage.FindAllStringSubmatch(file.Content, -1) {
+			for _, match := range documentImagePlaceholder.FindAllStringSubmatch(file.Content, -1) {
 				if _, exists := imageURLs[match[0]]; exists {
 					continue
 				}
@@ -78,7 +72,7 @@ func migratePublicSiteDocuments() error {
 				imageURLs[match[0]] = "/document-images/" + strconv.Itoa(image.ID)
 			}
 			if len(imageURLs) > 0 {
-				content := migratedDocumentImage.ReplaceAllStringFunc(file.Content, func(match string) string {
+				content := documentImagePlaceholder.ReplaceAllStringFunc(file.Content, func(match string) string {
 					return imageURLs[match]
 				})
 				if err := tx.Model(&file).Update("content", content).Error; err != nil {

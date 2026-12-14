@@ -20,36 +20,16 @@ type flowQuotaResponse struct {
 func setupFlowControllerTestDB(t *testing.T) {
 	t.Helper()
 	db := setupModelListControllerTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.QuotaData{}))
+	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.User{}))
+	oldLogs := model.LOG_DB
+	model.LOG_DB = db
+	t.Cleanup(func() { model.LOG_DB = oldLogs })
+	require.NoError(t, db.Exec(`CREATE TABLE usage_flow_15m(bucket bigint,user_id integer,model_name text,use_group text,token_id integer,node_name text,channel_id integer,count bigint,quota bigint,prompt_tokens bigint,completion_tokens bigint)`).Error)
+	require.NoError(t, db.Create(&[]model.User{{Id: 1, Username: "alice", AffCode: "a1"}, {Id: 2, Username: "bob", AffCode: "b2"}}).Error)
 	require.NoError(t, model.DB.Create(&model.Channel{Id: 1, Name: "east"}).Error)
 	require.NoError(t, model.DB.Create(&model.Token{Id: 11, UserId: 1, Key: "sk-primary", Name: "primary"}).Error)
 	require.NoError(t, model.DB.Create(&model.Token{Id: 22, UserId: 2, Key: "sk-backup", Name: "backup"}).Error)
-	require.NoError(t, model.DB.Create(&model.QuotaData{
-		UserID:    1,
-		Username:  "alice",
-		NodeName:  "node-a",
-		TokenID:   11,
-		UseGroup:  "default",
-		ChannelID: 1,
-		ModelName: "gpt-a",
-		CreatedAt: 1100,
-		Count:     2,
-		Quota:     100,
-		TokenUsed: 40,
-	}).Error)
-	require.NoError(t, model.DB.Create(&model.QuotaData{
-		UserID:    2,
-		Username:  "bob",
-		NodeName:  "node-b",
-		TokenID:   22,
-		UseGroup:  "vip",
-		ChannelID: 1,
-		ModelName: "gpt-b",
-		CreatedAt: 1200,
-		Count:     1,
-		Quota:     70,
-		TokenUsed: 30,
-	}).Error)
+	require.NoError(t, db.Exec(`INSERT INTO usage_flow_15m VALUES (900,1,'gpt-a','default',11,'node-a',1,2,100,40,0),(900,2,'gpt-b','vip',22,'node-b',1,1,70,30,0)`).Error)
 }
 
 func decodeFlowQuotaResponse(t *testing.T, recorder *httptest.ResponseRecorder) flowQuotaResponse {
@@ -67,7 +47,7 @@ func TestGetAllFlowQuotaDatesUsesAdminDimensions(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Set("role", common.RoleAdminUser)
-	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/flow?start_timestamp=1000&end_timestamp=2000&username=bob", nil)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/flow?start_timestamp=900&end_timestamp=2000&username=bob", nil)
 
 	GetAllFlowQuotaDates(ctx)
 
@@ -86,7 +66,7 @@ func TestGetAllFlowQuotaDatesUsesRootDimensions(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Set("role", common.RoleRootUser)
-	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/flow?start_timestamp=1000&end_timestamp=2000&username=alice", nil)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/flow?start_timestamp=900&end_timestamp=2000&username=alice", nil)
 
 	GetAllFlowQuotaDates(ctx)
 
@@ -105,7 +85,7 @@ func TestGetUserFlowQuotaDatesRestrictsToAuthenticatedUser(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Set("id", 1)
-	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/flow/self?start_timestamp=1000&end_timestamp=2000", nil)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/data/flow/self?start_timestamp=900&end_timestamp=2000", nil)
 
 	GetUserFlowQuotaDates(ctx)
 

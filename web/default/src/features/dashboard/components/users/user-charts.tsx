@@ -32,6 +32,7 @@ import {
   getDashboardPresetRange,
   processUserChartData,
 } from '@/features/dashboard/lib'
+import { usageChartData } from '@/features/dashboard/lib/usage-chart'
 import type {
   ConsoleChartRange,
   DashboardFilters,
@@ -92,7 +93,11 @@ export function UserCharts(props: UserChartsProps) {
       start_timestamp: dateToUnixTimestamp(start),
       end_timestamp: dateToUnixTimestamp(end),
     }
-  }, [props.consoleRange, props.filters.end_timestamp, props.filters.start_timestamp])
+  }, [
+    props.consoleRange,
+    props.filters.end_timestamp,
+    props.filters.start_timestamp,
+  ])
 
   useEffect(() => {
     const updateTheme = async () => {
@@ -110,12 +115,15 @@ export function UserCharts(props: UserChartsProps) {
     updateTheme()
   }, [resolvedTheme])
 
-  const { data: userData, isLoading, isError } = useQuery({
+  const {
+    data: userData,
+    isLoading,
+    isError,
+  } = useQuery({
     queryKey: ['dashboard', 'user-quota', timeRange],
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       const response = await getUserQuotaDataByUsers(timeRange)
-      if (!response.success) throw new Error('用户统计加载失败')
-      return response.data
+      return usageChartData(client, response, '用户统计加载失败')
     },
     retry: false,
     staleTime: Infinity,
@@ -140,7 +148,11 @@ export function UserCharts(props: UserChartsProps) {
   )
 
   if (isError) {
-    return <p role='alert' className='text-destructive col-span-full text-sm'>用户统计加载失败</p>
+    return (
+      <p role='alert' className='text-destructive col-span-full text-sm'>
+        用户统计加载失败
+      </p>
+    )
   }
   return (
     <div className={props.compact ? 'contents' : 'space-y-3'}>

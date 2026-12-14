@@ -7,7 +7,6 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/glebarez/sqlite"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -123,34 +122,6 @@ func TestUpdateUserLastLoginAtWithIPRecordsTimestampAndIP(t *testing.T) {
 	assert.Equal(t, "198.51.100.42", got.LastLoginIP)
 }
 
-func TestFillUsersLastUsedAtUsesLatestConsumeLogAsFallback(t *testing.T) {
-	setupUserUpdateTestState(t)
-
-	previousLogDB := LOG_DB
-	LOG_DB = DB
-	t.Cleanup(func() {
-		LOG_DB = previousLogDB
-	})
-	require.NoError(t, DB.Exec("DELETE FROM logs").Error)
-	require.NoError(t, DB.Create(&[]Log{
-		{UserId: 10, Type: LogTypeConsume, CreatedAt: 100},
-		{UserId: 10, Type: LogTypeConsume, CreatedAt: 300},
-		{UserId: 10, Type: LogTypeError, CreatedAt: 400},
-		{UserId: 11, Type: LogTypeConsume, CreatedAt: 500},
-	}).Error)
-
-	users := []*User{
-		{Id: 10},
-		{Id: 11, LastUsedAt: 450},
-		{Id: 12},
-	}
-	require.NoError(t, FillUsersLastUsedAt(users))
-
-	assert.Equal(t, int64(300), users[0].LastUsedAt)
-	assert.Equal(t, int64(450), users[1].LastUsedAt)
-	assert.Zero(t, users[2].LastUsedAt)
-}
-
 func TestUpdateUserSettingOnlyUpdatesSetting(t *testing.T) {
 	setupUserUpdateTestState(t)
 
@@ -252,49 +223,6 @@ func TestEditAllowsDuplicateUsername(t *testing.T) {
 	var count int64
 	require.NoError(t, DB.Model(&User{}).Where("username = ?", first.Username).Count(&count).Error)
 	assert.Equal(t, int64(2), count)
-}
-
-func TestMigrateUsernameToNonUniqueSQLite(t *testing.T) {
-	legacyDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-
-	previousDB := DB
-	previousDatabaseType := common.MainDatabaseType()
-	DB = legacyDB
-	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
-	t.Cleanup(func() {
-		DB = previousDB
-		common.SetMainDatabaseType(previousDatabaseType)
-	})
-
-	require.NoError(t, DB.Exec("CREATE TABLE `users` (\n"+
-		"`id` integer primary key,\n"+
-		"`username` varchar(255) UNIQUE,\n"+
-		"`email` varchar(255)\n)").Error)
-	require.NoError(t, migrateUsernameToNonUnique())
-	require.NoError(t, DB.Exec("INSERT INTO users (username) VALUES (?)", "same-name").Error)
-	require.NoError(t, DB.Exec("INSERT INTO users (username) VALUES (?)", "same-name").Error)
-}
-
-func TestRemoveLegacyUserClassificationColumnSQLite(t *testing.T) {
-	legacyDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-
-	previousDB := DB
-	previousDatabaseType := common.MainDatabaseType()
-	DB = legacyDB
-	common.SetMainDatabaseType(common.DatabaseTypeSQLite)
-	t.Cleanup(func() {
-		DB = previousDB
-		common.SetMainDatabaseType(previousDatabaseType)
-	})
-
-	require.NoError(t, DB.Exec("CREATE TABLE `users` (`id` integer primary key, `email` varchar(255), `user_type` varchar(8))").Error)
-	require.NoError(t, DB.Exec("CREATE INDEX `idx_users_user_type` ON `users` (`user_type`)").Error)
-	require.True(t, DB.Migrator().HasColumn(&legacyUserClassificationColumn{}, "user_type"))
-	require.NoError(t, removeLegacyUserClassificationColumn())
-	assert.False(t, DB.Migrator().HasColumn(&legacyUserClassificationColumn{}, "user_type"))
-	assert.False(t, DB.Migrator().HasIndex(&legacyUserClassificationColumn{}, "idx_users_user_type"))
 }
 
 func TestInsertRejectsDuplicateEmailWithoutUniqueIndex(t *testing.T) {

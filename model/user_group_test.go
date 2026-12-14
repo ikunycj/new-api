@@ -7,15 +7,15 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
-	"github.com/glebarez/sqlite"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func TestUserGroupCatalogAndDeletionRules(t *testing.T) {
-	truncateTables(t)
+	setupUsageDatabases(t, true)
+	require.NoError(t, DB.AutoMigrate(&User{}, &UserGroup{}, &Option{}))
+	require.NoError(t, LOG_DB.AutoMigrate(&usageUserDay{}))
 
 	require.NoError(t, EnsureDefaultUserGroup())
 	group, err := CreateUserGroup("enterprise")
@@ -251,22 +251,9 @@ func TestUpdateUserGroupConfigurationPreservesPersistedOptionChanges(t *testing.
 }
 
 func TestListUserGroupSummariesCountsActiveUsersByCurrentGroup(t *testing.T) {
-	truncateTables(t)
-
-	logDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	logSQLDB, err := logDB.DB()
-	require.NoError(t, err)
-	logSQLDB.SetMaxOpenConns(1)
-	require.NoError(t, logDB.AutoMigrate(&Log{}))
-
-	previousLogDB := LOG_DB
-	LOG_DB = logDB
-	t.Cleanup(func() {
-		LOG_DB = previousLogDB
-		require.NoError(t, logSQLDB.Close())
-	})
-
+	setupUsageDatabases(t, true)
+	require.NoError(t, DB.AutoMigrate(&User{}, &UserGroup{}, &Option{}))
+	require.NoError(t, LOG_DB.AutoMigrate(&usageUserDay{}))
 	require.NoError(t, DB.Create(&[]UserGroup{
 		{Name: DefaultUserGroup},
 		{Name: "enterprise"},
@@ -284,18 +271,15 @@ func TestListUserGroupSummariesCountsActiveUsersByCurrentGroup(t *testing.T) {
 	require.NoError(t, DB.Delete(&users[5]).Error)
 
 	now := time.Date(2026, time.August, 25, 12, 0, 0, 0, time.Local)
-	todayStart, tomorrowStart, _, rollingMonthStart, _ := adminConsoleTimeBounds(now)
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{UserId: 1101, Type: LogTypeConsume, CreatedAt: todayStart + 1, Group: "pricing-group-not-user-group"},
-		{UserId: 1101, Type: LogTypeConsume, CreatedAt: todayStart + 2, Group: "pricing-group-not-user-group"},
-		{UserId: 1102, Type: LogTypeConsume, CreatedAt: rollingMonthStart, Group: DefaultUserGroup},
-		{UserId: 1103, Type: LogTypeConsume, CreatedAt: rollingMonthStart - 1, Group: "enterprise"},
-		{UserId: 1104, Type: LogTypeConsume, CreatedAt: tomorrowStart, Group: "enterprise"},
-		{UserId: 1105, Type: LogTypeError, CreatedAt: todayStart + 1, Group: "enterprise"},
-		{UserId: 1106, Type: LogTypeConsume, CreatedAt: todayStart + 1, Group: "enterprise"},
-		{UserId: 1107, Type: LogTypeConsume, CreatedAt: todayStart + 1, Group: "unrelated-pricing-group"},
-		{UserId: 9999, Type: LogTypeConsume, CreatedAt: todayStart + 1, Group: "enterprise"},
-		{UserId: 0, Type: LogTypeConsume, CreatedAt: todayStart + 1, Group: "enterprise"},
+	todayStart := localDayStart(now)
+	require.NoError(t, LOG_DB.Create(&[]usageUserDay{
+		{UserID: 1101, Day: todayStart, Count: 2},
+		{UserID: 1101, Day: localDayStart(now.AddDate(0, 0, -1)), Count: 1},
+		{UserID: 1102, Day: localDayStart(now.AddDate(0, 0, -29)), Count: 1},
+		{UserID: 1103, Day: localDayStart(now.AddDate(0, 0, -30)), Count: 1},
+		{UserID: 1104, Day: nextLocalDay(todayStart), Count: 1},
+		{UserID: 1106, Day: todayStart, Count: 1}, {UserID: 1107, Day: todayStart, Count: 1},
+		{UserID: 9999, Day: todayStart, Count: 1}, {UserID: 0, Day: todayStart, Count: 1},
 	}).Error)
 
 	summaries, err := listUserGroupSummariesAt(now)

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useSearch } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
 
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
@@ -24,6 +24,7 @@ import { useDisplayCurrency } from '@/lib/currency'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
+  LEADERBOARD_SORTS,
   SORT_OPTIONS,
   DEFAULT_TOKEN_UNIT,
   VIEW_MODES,
@@ -35,18 +36,9 @@ import type { PricingDisplayModel, TokenUnit } from '../types'
 
 type FilterState = {
   search?: string
-  sort?: SortOption
   vendors?: string[]
   groups?: string[]
   tokenUnit?: TokenUnit
-  view?: ViewMode
-}
-
-function normalizeViewMode(value: unknown): ViewMode {
-  if (value === VIEW_MODES.TABLE) {
-    return VIEW_MODES.TABLE
-  }
-  return VIEW_MODES.CARD
 }
 
 function parseSearchValues(value?: string): string[] | undefined {
@@ -58,35 +50,58 @@ function parseSearchValues(value?: string): string[] | undefined {
 }
 
 export function useFilters(models: PricingDisplayModel[]) {
-  const { data: leaderboards } = useModelLeaderboards()
+  const { data: leaderboards, isPending: loadingLeaderboards } =
+    useModelLeaderboards()
   const search = useSearch({ from: '/pricing/' })
+  const navigate = useNavigate({ from: '/pricing/' })
   const [filterState, setFilterState] = useState<FilterState>(() => ({
     search: search.search,
-    sort: search.sort,
     vendors: parseSearchValues(search.vendor),
     groups: parseSearchValues(search.group),
     tokenUnit: search.tokenUnit,
-    view: search.view,
   }))
 
   const searchInput = filterState.search || ''
-  const sortBy = filterState.sort ?? SORT_OPTIONS.BEST_VALUE
+  const viewMode = search.view ?? VIEW_MODES.TABLE
+  const leaderboardKind =
+    Object.values(LEADERBOARD_SORTS).find((kind) => kind === search.sort) ??
+    (viewMode === VIEW_MODES.FRONTIER ? LEADERBOARD_SORTS.OVERALL : undefined)
+  const sortBy = leaderboardKind ?? search.sort ?? SORT_OPTIONS.BEST_VALUE
+  const boards = leaderboards?.boards
   const leaderboardEntries =
-    sortBy === SORT_OPTIONS.AGENT ||
-    sortBy === SORT_OPTIONS.CODING ||
-    sortBy === SORT_OPTIONS.CHAT
-      ? leaderboards?.boards[sortBy]
-      : undefined
-  const recommendedModels = leaderboards?.recommended_models
-  const rankedModelOrder = useMemo(() => {
-    if (sortBy === SORT_OPTIONS.BEST_VALUE) return recommendedModels ?? []
-    if (!leaderboardEntries) return []
-
-    const rankedEntries = [...leaderboardEntries].sort(
+    boards?.[leaderboardKind ?? LEADERBOARD_SORTS.OVERALL]
+  const scores = useMemo(() => {
+    const byModel = new Map<string, number>()
+    const rankedEntries = [...(leaderboardEntries ?? [])].sort(
       (a, b) => a.rank - b.rank
     )
-    return [...new Set(rankedEntries.flatMap((entry) => entry.model_ids ?? []))]
-  }, [sortBy, recommendedModels, leaderboardEntries])
+    for (const entry of rankedEntries) {
+      for (const id of entry.model_ids ?? []) {
+        byModel.set(id, entry.score)
+      }
+    }
+    return byModel
+  }, [leaderboardEntries])
+  const releaseDates = useMemo(() => {
+    const dates = new Map<string, string>()
+    for (const entries of Object.values(boards ?? {})) {
+      for (const entry of entries) {
+        if (!entry.release_date) continue
+        for (const id of entry.model_ids ?? []) {
+          dates.set(id, entry.release_date)
+        }
+      }
+    }
+    return dates
+  }, [boards])
+  const recommendedModels = leaderboards?.recommended_models
+  const rankedModelOrder = useMemo(
+    () =>
+      sortBy === SORT_OPTIONS.BEST_VALUE
+        ? (recommendedModels ?? [])
+        : [...scores.keys()],
+    [sortBy, recommendedModels, scores]
+  )
   const vendorFilters = useMemo(
     () => filterState.vendors ?? [],
     [filterState.vendors]
@@ -98,7 +113,6 @@ export function useFilters(models: PricingDisplayModel[]) {
   const tokenUnit: TokenUnit =
     filterState.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
   const displayCurrency = useDisplayCurrency(search.currency)
-  const viewMode = normalizeViewMode(filterState.view)
 
   const updateFilters = useCallback((updates: Record<string, unknown>) => {
     setFilterState((prev) => {
@@ -117,8 +131,14 @@ export function useFilters(models: PricingDisplayModel[]) {
     [updateFilters]
   )
   const setSortingRule = useCallback(
-    (sort: SortOption) => updateFilters({ sort }),
-    [updateFilters]
+    (sort: SortOption) => {
+      void navigate({
+        search: (previous) => ({ ...previous, sort }),
+        replace: true,
+        resetScroll: false,
+      })
+    },
+    [navigate]
   )
   const toggleSelection = useCallback(
     (key: 'vendors' | 'groups', value: string) => {
@@ -146,17 +166,27 @@ export function useFilters(models: PricingDisplayModel[]) {
       updateFilters({ tokenUnit: v === DEFAULT_TOKEN_UNIT ? undefined : v }),
     [updateFilters]
   )
-  const setDisplayCurrency = useSystemConfigStore((state) => state.setPreferredCurrency)
+  const setDisplayCurrency = useSystemConfigStore(
+    (state) => state.setPreferredCurrency
+  )
   const setViewMode = useCallback(
-    (v: ViewMode) =>
-      updateFilters({ view: v === VIEW_MODES.CARD ? undefined : v }),
-    [updateFilters]
+    (v: ViewMode) => {
+      void navigate({
+        search: (previous) => ({
+          ...previous,
+          view: v === VIEW_MODES.TABLE ? undefined : v,
+        }),
+        replace: true,
+        resetScroll: false,
+      })
+    },
+    [navigate]
   )
 
   const filteredModels = useMemo(() => {
     if (!models || models.length === 0) return []
 
-    return filterAndSortModels(
+    const filtered = filterAndSortModels(
       models,
       {
         search: searchInput,
@@ -166,8 +196,17 @@ export function useFilters(models: PricingDisplayModel[]) {
       },
       rankedModelOrder
     )
+    if (viewMode === VIEW_MODES.CARD) return filtered
+    return filtered.map((model) => ({
+      ...model,
+      release_date: model.release_date || releaseDates.get(model.model_name),
+      leaderboard_score: scores.get(model.model_name),
+    }))
   }, [
     models,
+    viewMode,
+    releaseDates,
+    scores,
     searchInput,
     vendorFilters,
     groupFilters,
@@ -191,6 +230,11 @@ export function useFilters(models: PricingDisplayModel[]) {
   return {
     searchInput,
     sortingRule: sortBy,
+    leaderboardKind,
+    loadingLeaderboards,
+    leaderboardUnavailable: Boolean(
+      leaderboardKind && !loadingLeaderboards && !rankedModelOrder.length
+    ),
     vendorFilters,
     groupFilters,
     tokenUnit,
