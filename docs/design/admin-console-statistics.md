@@ -49,7 +49,9 @@
 
 ## 渠道
 
-列表、搜索和编辑详情读取基础信息。页面通过 `POST /api/channel/runtime-metrics` 批量获取动态数据，每次最多 1,000 个 ID，需要渠道读取权限。按优先级排序时先对完整候选集评分再分页，成本与累计用量仅针对当前页查询。[健康指标](../../model/channel_runtime_metrics.go)包括最近有效测试 TTFT、昨日探测成功率与样本数、昨日流式消费平均 TTFT。失败测试只推进最近测试时间，保留上次有效样本。标签行独立选取最近测试和最近有效首 Token 样本。昨日 TTFT 按各渠道有效流式样本数加权，9 条均值 100 ms 和 1 条 500 ms 合并为 140 ms。
+列表、搜索和编辑详情读取基础信息。「响应」读取 `channels.response_time`，单位为毫秒。手动测试和自动探测共用此字段。自动探测保存可用性结果时，无论成功还是失败，都会将整轮耗时（含重试）和完成时间写入 `response_time` 和 `test_time`。没有可用性结果的自动智商测试不覆盖这两个值。
+
+页面通过 `POST /api/channel/runtime-metrics` 批量获取动态数据，每次最多 1,000 个 ID，需要渠道读取权限。按优先级排序时先对完整候选集评分再分页，成本与累计用量仅针对当前页查询。[健康指标](../../model/channel_runtime_metrics.go)包括最近有效测试 TTFT、昨日探测成功率与样本数、昨日流式消费平均 TTFT。失败测试推进最近测试时间，但保留上次有效 TTFT。标签行独立选取最近测试和最近有效首 Token 样本。昨日 TTFT 按各渠道有效流式样本数加权，9 条均值 100 ms 和 1 条 500 ms 合并为 140 ms。
 
 [用量](../../model/channel_usage_metrics.go)返回 `usage_coverage`，其中 `from` 是累计起点，`daily_from` 是今日起点，`until` 是发布上界。`daily_partial` 和 `total_partial` 分别标识异常。标签汇总保留已记录的小计并合并各成员异常标记。未发布、缺价和确认零值分别处理。
 

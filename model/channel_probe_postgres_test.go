@@ -230,7 +230,7 @@ func TestCompleteChannelIQProbeAutoDisablesDegradedUntilAHealthyIQProbe(t *testi
 	lease := common.GetTimestamp() + 300
 	require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, IQLeaseUntil: lease}).Error)
 
-	stored, changed, err := CompleteChannelIQProbe(context.Background(), scoredTestRun(channel.Id, testModel), &ChannelProbeHistory{Success: true}, lease, "", &ChannelIQProbeAnalysis{
+	stored, changed, err := CompleteChannelIQProbe(context.Background(), scoredTestRun(channel.Id, testModel), &ChannelProbeHistory{Success: true, LatencyMs: 125}, lease, "", &ChannelIQProbeAnalysis{
 		Prediction:       "model-a",
 		ModelConfidences: map[string]float64{"model-a": 0.91, "model-b": 0.04},
 	})
@@ -242,6 +242,9 @@ func TestCompleteChannelIQProbeAutoDisablesDegradedUntilAHealthyIQProbe(t *testi
 	var history ChannelProbeHistory
 	require.NoError(t, DB.First(&history, "channel_id = ?", channel.Id).Error)
 	assert.True(t, history.Success)
+	require.NoError(t, DB.First(&channel, channel.Id).Error)
+	assert.Equal(t, 125, channel.ResponseTime)
+	assert.Equal(t, history.CheckedAt, channel.TestTime)
 	var ability Ability
 	require.NoError(t, DB.First(&ability, "channel_id = ?", channel.Id).Error)
 	assert.False(t, ability.Enabled)
@@ -376,6 +379,7 @@ func TestCompleteChannelProbeUsesCurrentStatusAndUnifiedPeriod(t *testing.T) {
 		autoProbe  bool
 		wantStatus int
 	}{
+		{"healthy", common.ChannelStatusEnabled, true, true, common.ChannelStatusEnabled},
 		{"recover", common.ChannelStatusAutoDisabled, true, true, common.ChannelStatusEnabled},
 		{"still failing", common.ChannelStatusAutoDisabled, false, true, common.ChannelStatusAutoDisabled},
 		{"disable independently of business auto ban", common.ChannelStatusEnabled, false, true, common.ChannelStatusAutoDisabled},
@@ -406,6 +410,10 @@ func TestCompleteChannelProbeUsesCurrentStatusAndUnifiedPeriod(t *testing.T) {
 			require.NoError(t, DB.First(&state, "channel_id = ?", channel.Id).Error)
 			assert.Zero(t, state.LeaseUntil)
 			assert.Equal(t, tc.success, state.LastSuccess)
+			require.NoError(t, DB.First(&channel, channel.Id).Error)
+			assert.Equal(t, 42, channel.ResponseTime)
+			assert.Equal(t, state.LastProbeAt, channel.TestTime)
+			assert.Equal(t, channel.ResponseTime, stored.ResponseTime)
 			var history []ChannelProbeHistory
 			require.NoError(t, DB.Find(&history).Error)
 			require.Len(t, history, 1)
@@ -421,7 +429,7 @@ func TestCompleteChannelProbeRejectsExpiredOrReplacedLeaseWithoutChangingStatus(
 	for _, replaced := range []bool{false, true} {
 		t.Run(map[bool]string{false: "expired", true: "replaced"}[replaced], func(t *testing.T) {
 			setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{}, &ChannelProbeState{}, &ChannelProbeHistory{})
-			channel := Channel{Id: 12, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
+			channel := Channel{Id: 12, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true), ResponseTime: 123, TestTime: 456}
 			require.NoError(t, DB.Create(&channel).Error)
 			now := common.GetTimestamp()
 			lease := now - 1
@@ -431,11 +439,13 @@ func TestCompleteChannelProbeRejectsExpiredOrReplacedLeaseWithoutChangingStatus(
 				storedLease = now + 300
 			}
 			require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, LeaseUntil: storedLease}).Error)
-			_, changed, err := CompleteChannelProbe(context.Background(), channel.Id, ChannelProbeHistory{Success: true}, lease, "")
+			_, changed, err := CompleteChannelProbe(context.Background(), channel.Id, ChannelProbeHistory{Success: true, LatencyMs: 42}, lease, "")
 			require.Error(t, err)
 			assert.False(t, changed)
 			require.NoError(t, DB.First(&channel, channel.Id).Error)
 			assert.Equal(t, common.ChannelStatusAutoDisabled, channel.Status)
+			assert.Equal(t, 123, channel.ResponseTime)
+			assert.Equal(t, int64(456), channel.TestTime)
 			var count int64
 			require.NoError(t, DB.Model(&ChannelProbeHistory{}).Count(&count).Error)
 			assert.Zero(t, count)

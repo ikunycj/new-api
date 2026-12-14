@@ -920,13 +920,16 @@ func (channel *Channel) Update(fields ...string) error {
 }
 
 func (channel *Channel) UpdateResponseTime(responseTime int64) {
-	err := DB.Model(channel).Select("response_time", "test_time").Updates(Channel{
-		TestTime:     common.GetTimestamp(),
-		ResponseTime: int(responseTime),
-	}).Error
-	if err != nil {
+	if err := channel.updateResponseTime(DB, responseTime, common.GetTimestamp()); err != nil {
 		common.SysLog(fmt.Sprintf("failed to update response time: channel_id=%d, error=%v", channel.Id, err))
 	}
+}
+
+func (channel *Channel) updateResponseTime(tx *gorm.DB, responseTime, testedAt int64) error {
+	return tx.Model(channel).Select("response_time", "test_time").Updates(Channel{
+		TestTime:     testedAt,
+		ResponseTime: int(responseTime),
+	}).Error
 }
 
 func (channel *Channel) UpdateBalance(balance float64) {

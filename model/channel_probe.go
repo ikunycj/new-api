@@ -243,6 +243,9 @@ func CompleteChannelProbe(ctx context.Context, channelID int, result ChannelProb
 		}
 		result.ChannelID = channelID
 		result.CheckedAt = now
+		if err := channel.updateResponseTime(tx, result.LatencyMs, now); err != nil {
+			return err
+		}
 		return persistChannelProbeResult(tx, channelID, result, leaseUntil)
 	})
 	if err != nil {
@@ -302,6 +305,9 @@ func CompleteChannelIQProbe(ctx context.Context, run *ChannelIQTestRun, result *
 			}
 			result.ChannelID = channelID
 			result.CheckedAt = now
+			if err := channel.updateResponseTime(tx, result.LatencyMs, now); err != nil {
+				return err
+			}
 			if err := tx.Create(result).Error; err != nil {
 				return err
 			}
