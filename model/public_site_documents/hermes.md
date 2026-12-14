@@ -46,14 +46,14 @@ hermes model 是完整的服务商配置向导；会话内的 /model 只能切�
 
 ```
 providers:
-  alltokenapi:
+  gateway:
     api: __NEW_API_SERVER_ADDRESS__/v1
     api_key: "此处替换为 API Key"
     transport: chat_completions
     default_model: 此处替换为准确的模型 ID
 
 model:
-  provider: custom:alltokenapi
+  provider: custom:gateway
   default: 此处替换为准确的模型 ID
 ```
 
@@ -65,7 +65,7 @@ config.yaml
 
 ```
 providers:
-  alltokenapi:
+  gateway:
     discover_models: false
 ```
 
@@ -78,7 +78,7 @@ providers:
 ```
 hermes config path
 hermes config check
-hermes config get providers.alltokenapi --json
+hermes config get providers.gateway --json
 hermes config get model --json
 hermes status
 ```
@@ -115,13 +115,13 @@ hermes gateway restart
 
 ### Hermes 仍使用旧服务商
 
-- model.provider 必须为 custom:alltokenapi，不是 alltokenapi 或 custom。
-- model.default 与 providers.alltokenapi.default_model 应使用相同的准确模型 ID。
+- model.provider 必须为 custom:gateway，不是 gateway 或 custom。
+- model.default 与 providers.gateway.default_model 应使用相同的准确模型 ID。
 - 已运行会话不会自动切换，启动新会话或使用 /model。
 
 ### 认证失败
 
-- 检查 providers.alltokenapi.api_key 是否已填写有效密钥。
+- 检查 providers.gateway.api_key 是否已填写有效密钥。
 - 如果 Hermes 以服务方式运行，重启 Gateway 以重新载入配置文件。
 
 ### 普通对话成功但 Agent 工具调用失败

@@ -10,7 +10,7 @@ This is an AI API gateway/proxy built with Go. It aggregates 40+ upstream AI pro
 
 - Run one local development backend for this workspace on port `3000`. Reuse it when healthy, and restart that instance when required. Use local PostgreSQL for both the main and log databases, and local Redis when enabled. Keep local development data separate from the Aliyun test environment.
 - Keep the Aliyun test PostgreSQL and Redis physically isolated from production. Verify the test schema and data after a deployment. Keep `CHANNEL_UPDATE_FREQUENCY` unset unless the test explicitly needs that updater.
-- Always verify live DNS before deployment or cutover work, and never infer the active environment from historical DNS state. Do not change `alltokenapi.com` DNS without explicit user authorization.
+- Always verify live DNS before deployment or cutover work, and never infer the active environment from historical DNS state. Do not change DNS records without explicit user authorization.
 - The test host is memory-constrained. Never run `docker system df` there because it has previously caused dockerd OOM restarts.
 - Treat the local development `.env` and every deployed `.env` as separate protected configuration. Never copy, synchronize, upload, or overwrite one with another.
 - The local development `.env` configures local services and is not a deployment artifact. Normal development, build, startup, and deployment work must not edit it.
@@ -80,7 +80,7 @@ web/             — Frontend container
 
 ### Naming and namespace rules
 
-- Do not use a product, deployment, customer, or project nickname as a generic code namespace, protocol field, error source, metric namespace, database column, or naming convention. Names such as `ikun` and `alltoken` are not valid defaults for reusable code.
+- Do not use a product, deployment, customer, or project nickname as a generic code namespace, protocol field, error source, metric namespace, database column, or naming convention. Names such as `ikun` are not valid defaults for reusable code.
 - Prefer domain-neutral names that describe the behavior or data contract, such as `gateway`, `routing`, `stable_code`, or `error_source`.
 - A product name may appear only where it is explicitly part of an external product-facing contract (for example, a branded URL, deployment target, or compatibility identifier). Do not introduce new internal aliases or propagate such branding into generic APIs.
 - A historical migration may mention an old product-specific identifier only to rename or remove it; the old name must not remain in the current model, JSON, HTTP, metric, database, or default-configuration contract.

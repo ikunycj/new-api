@@ -67,7 +67,7 @@ AI 协助启动或部署前，应检查应用实际使用的日志库：设置�
 
 先明确目标主机、目标分支及当前授权范围，再读取 [部署流程](../../.agents/skills/deploy-new-api/references/deployment-playbook.md) 和 [环境拓扑](../../.agents/skills/deploy-new-api/references/production-topology.md)。拓扑文件中的历史地址和容器名必须在发布前核实，不能直接作为当前状态。
 
-1. 核实实时 DNS、SSH 目标、应用和数据服务归属；未经授权不得修改 `alltokenapi.com` DNS。
+1. 核实实时 DNS、SSH 目标、应用和数据服务归属；未经明确授权不得修改 DNS 记录。
 2. 检查工作区并保留无关修改，按部署技能核对指定目标分支的本地、已获取远端和实时远端 SHA。
 3. 在工作站的干净工作树中安装锁定依赖、构建前端并交叉编译 Linux 二进制，生成摘要和归档；上传前核对提交和制品摘要。
 4. 上传制品和部署脚本，使用应用当前的 Compose 文件和项目，指定已核实的 PostgreSQL、Redis 容器，复用已有 Docker 镜像及数据网络。保留回滚镜像，只重建应用服务。

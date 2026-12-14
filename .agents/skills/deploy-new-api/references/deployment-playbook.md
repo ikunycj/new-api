@@ -12,7 +12,7 @@
 
 ## 1. Gate and baseline
 
-First confirm the target: `aliyun` (development), `alltokenapi` (production), or `ikun.love` (production). Set `$deployHost` to the user's answer and do not run remote commands until the target is confirmed. Set `$releaseBranch` from the target table (`master` for the existing targets, `ikun.love` for `ikun.love`). For either production target, confirm explicit permission for production writes. Then read repository instructions, inspect the dirty worktree, verify live DNS, and capture a read-only server baseline from `production-topology.md`.
+First confirm the target: `aliyun` (development) or `ikun.love` (production). Set `$deployHost` to the user's answer and do not run remote commands until the target is confirmed. Set `$releaseBranch` from the target table (the configured development branch for `aliyun`, `ikun.love` for production). Confirm explicit permission before any production write. Then read repository instructions, inspect the dirty worktree, verify live DNS, and capture a read-only server baseline from `production-topology.md`.
 
 Check workstation tools:
 
