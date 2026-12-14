@@ -349,6 +349,11 @@ func InitResources() error {
 	if err != nil {
 		return err
 	}
+	if common.IsMasterNode {
+		if err := model.BackfillUserLastUsedAt(); err != nil {
+			return fmt.Errorf("backfill user last usage: %w", err)
+		}
+	}
 
 	// Initialize Redis
 	err = common.InitRedisClient()

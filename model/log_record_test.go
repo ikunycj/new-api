@@ -60,7 +60,7 @@ func TestRecordConsumeAndErrorLogsAlwaysRecordClientIP(t *testing.T) {
 func TestFillUsersRecentIPsUsesLatestAuditRecords(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &User{}, &Log{})
 
-	require.NoError(t, DB.Create(&[]User{
+	require.NoError(t, DB.Omit("AffCode").Create(&[]User{
 		{Id: 101, Username: "login-user"},
 		{Id: 102, Username: "usage-user", LastLoginIP: "203.0.113.9"},
 		{Id: 103, Username: "empty-user"},

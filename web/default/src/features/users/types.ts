@@ -96,9 +96,23 @@ export interface ApiResponse<T = unknown> {
   data?: T
 }
 
+export const userSortBySchema = z.enum([
+  'id',
+  'username',
+  'email',
+  'remark',
+  'quota',
+  'group',
+  'created_at',
+  'last_login_at',
+  'last_used_at',
+])
+
 export interface GetUsersParams {
   p?: number
   page_size?: number
+  sort_by?: z.infer<typeof userSortBySchema>
+  sort_order?: 'asc' | 'desc'
 }
 
 export interface GetUsersResponse {
@@ -112,13 +126,12 @@ export interface GetUsersResponse {
   }
 }
 
-export interface SearchUsersParams {
+export interface SearchUsersParams extends GetUsersParams {
   keyword?: string
+  ip?: string
   group?: string
   role?: string
   status?: string
-  p?: number
-  page_size?: number
 }
 
 export interface UserFormData {

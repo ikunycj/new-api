@@ -380,7 +380,8 @@ func loadOptionsFromDatabase() {
 	}
 	for _, option := range options {
 		if isRetiredOptionKey(option.Key) || option.Key == logoImagesOptionKey ||
-			option.Key == quotaAccountingBasisKey || option.Key == quotaAccountingCutoverRateKey {
+			option.Key == quotaAccountingBasisKey || option.Key == quotaAccountingCutoverRateKey ||
+			option.Key == userLastUsedAtBackfillKey {
 			continue
 		}
 		if IsModelLeaderboardOption(option.Key) {
@@ -627,6 +628,8 @@ func prepareOptionUpdate(key, value string) (preparedOptionUpdate, error) {
 	switch key {
 	case quotaAccountingBasisKey, quotaAccountingCutoverRateKey:
 		return prepared, errors.New("额度记账迁移标记为只读")
+	case userLastUsedAtBackfillKey:
+		return prepared, errors.New("用户最近使用时间迁移标记为只读")
 	case "QuotaPerUnit":
 		if value != "500000" {
 			return prepared, errors.New("额度尺度固定为 500000 quota/USD")

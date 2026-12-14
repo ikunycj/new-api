@@ -361,15 +361,16 @@ func enrichUserListResponsesWithInviteInfo(responses []*userListResponse) error 
 	return nil
 }
 
+func userListSort(c *gin.Context) model.UserSortOptions {
+	return model.UserSortOptions{SortBy: c.Query("sort_by"), SortOrder: c.Query("sort_order")}
+}
+
 func GetAllUsers(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
-	users, total, err := model.GetAllUsers(pageInfo)
+	users, total, err := model.GetAllUsers(pageInfo, userListSort(c))
 	if err != nil {
 		common.ApiError(c, err)
 		return
-	}
-	if err := model.FillUsersLastUsedAt(users); err != nil {
-		common.SysLog("failed to fill users last_used_at: " + err.Error())
 	}
 	if err := model.FillUsersRecentIPs(users); err != nil {
 		common.SysLog("failed to fill users recent IPs: " + err.Error())
@@ -390,6 +391,7 @@ func GetAllUsers(c *gin.Context) {
 func SearchUsers(c *gin.Context) {
 	keyword := c.Query("keyword")
 	group := c.Query("group")
+	ip := strings.TrimSpace(c.Query("ip"))
 	var role *int
 	if roleStr := c.Query("role"); roleStr != "" {
 		if parsed, err := strconv.Atoi(roleStr); err == nil {
@@ -403,13 +405,10 @@ func SearchUsers(c *gin.Context) {
 		}
 	}
 	pageInfo := common.GetPageQuery(c)
-	users, total, err := model.SearchUsers(keyword, group, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+	users, total, err := model.SearchUsers(keyword, group, ip, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), userListSort(c))
 	if err != nil {
 		common.ApiError(c, err)
 		return
-	}
-	if err := model.FillUsersLastUsedAt(users); err != nil {
-		common.SysLog("failed to fill users last_used_at: " + err.Error())
 	}
 	if err := model.FillUsersRecentIPs(users); err != nil {
 		common.SysLog("failed to fill users recent IPs: " + err.Error())
