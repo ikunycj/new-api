@@ -22,7 +22,6 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelMultiplierSyncHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
-	service.RegisterSystemTaskHandler(logRollupHandler{})
 	service.RegisterSystemTaskHandler(consoleRollupHandler{})
 	service.RegisterSystemTaskHandler(modelLeaderboardSyncHandler{})
 }
@@ -39,8 +38,7 @@ func (h consoleRollupHandler) Due(now time.Time, latest *model.SystemTask) bool 
 	if latest == nil || latest.CreatedAt < now.Truncate(h.Interval()).Unix() {
 		return true
 	}
-	// Resume a successful first scan on the next scheduler tick. Each run
-	// still owns a single bounded batch and uses the existing task lease.
+	// Resume a bounded catch-up on the next scheduler tick.
 	if latest.Status != model.SystemTaskStatusSucceeded {
 		return false
 	}
@@ -48,7 +46,7 @@ func (h consoleRollupHandler) Due(now time.Time, latest *model.SystemTask) bool 
 	if err := common.UnmarshalJsonStr(latest.Result, &result); err != nil {
 		return false
 	}
-	return result.Pending && result.CompleteBefore == 0 && result.Rows > 0
+	return result.Pending
 }
 
 func (h consoleRollupHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
@@ -56,27 +54,6 @@ func (h consoleRollupHandler) Run(ctx context.Context, task *model.SystemTask, r
 	defer cancel()
 	boundary := time.Now().Truncate(h.Interval()).Unix()
 	result, err := model.RunConsoleRollup(ctx, boundary)
-	if err != nil {
-		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, result, err)
-		return
-	}
-	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, result, nil)
-}
-
-type logRollupHandler struct{}
-
-func (logRollupHandler) Type() string { return model.SystemTaskTypeLogRollup }
-
-func (logRollupHandler) Enabled() bool {
-	return common.UsingLogDatabase(common.DatabaseTypePostgreSQL) &&
-		common.GetEnvOrDefaultBool("LOG_ROLLUP_ENABLED", true)
-}
-
-func (logRollupHandler) Interval() time.Duration { return 5 * time.Minute }
-func (logRollupHandler) NewPayload() any         { return nil }
-
-func (logRollupHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
-	result, err := model.RunLogRollup(ctx, 30*time.Second)
 	if err != nil {
 		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, result, err)
 		return

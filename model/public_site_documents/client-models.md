@@ -10,12 +10,12 @@
 
    相同模型会按照分组顺序从上到下优先使用；不同模型不互相排斥，可以同时使用。
 
-   [![创建 API Key 时选择多个模型分组](/migration-doc-images/client-models/model-groups.webp)](/migration-doc-images/client-models/model-groups.webp)
+   [![创建 API Key 时选择多个模型分组](./images/client-models/model-groups.webp)](./images/client-models/model-groups.webp)
 
    创建密钥时可以选择多个分组，并通过拖动调整分组优先级。
 2. 下载并打开 [CC Switch](https://github.com/farion1231/cc-switch/releases)，将包含多个模型分组的 API Key 导入 CC Switch。然后进入高级选项，设置模型映射和第三方模型：先获取模型列表，再添加需要在客户端中显示和使用的模型，并填写对应的实际请求模型。
 
-   [![CC Switch 高级选项中的模型映射和第三方模型配置](/migration-doc-images/client-models/cc-switch-mapping.webp)](/migration-doc-images/client-models/cc-switch-mapping.webp)
+   [![CC Switch 高级选项中的模型映射和第三方模型配置](./images/client-models/cc-switch-mapping.webp)](./images/client-models/cc-switch-mapping.webp)
 
    在高级选项中获取模型列表、添加模型，并设置显示名称与实际请求模型。
 3. 保存设置，然后重启客户端使配置生效。

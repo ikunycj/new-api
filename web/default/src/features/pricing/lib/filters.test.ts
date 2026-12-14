@@ -113,7 +113,7 @@ describe('pricing model sorting', () => {
         search: '',
         vendors: ['OpenAI'],
         groups: [],
-        sortBy: SORT_OPTIONS.AGENT,
+        sortBy: SORT_OPTIONS.OVERALL,
       },
       ['claude-fable-5', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna']
     )
@@ -254,7 +254,7 @@ describe('pricing model sorting', () => {
     )
   })
 
-  test('uses the first displayed expression input price with the group multiplier', () => {
+  test('sorts on the short-context price even when the long tier is first', () => {
     const candidates = expandModelsByGroup(
       [
         catalogModels[0],
@@ -264,7 +264,7 @@ describe('pricing model sorting', () => {
           enable_groups: ['vip'],
           billing_mode: 'tiered_expr',
           billing_expr:
-            'len <= 100 ? tier("output_only", c * 20) : len <= 200 ? tier("standard", p * 8) : tier("long", p * 1)',
+            'len > 272000 ? tier("long", p * 20) : tier("standard", p * 8)',
         },
         catalogModels[3],
       ],
@@ -305,7 +305,8 @@ describe('pricing model sorting', () => {
           ...catalogModels[3],
           model_name: 'output-only-model',
           billing_mode: 'tiered_expr',
-          billing_expr: 'tier("output", c * 2)',
+          billing_expr:
+            'len <= 272000 ? tier("output", c * 2) : tier("long", p * 1)',
         },
         { ...catalogModels[4], model_name: 'free-input-model', model_ratio: 0 },
         catalogModels[5],

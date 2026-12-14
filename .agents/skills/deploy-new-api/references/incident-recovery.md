@@ -4,7 +4,7 @@
 
 Treat `rpc error`, BuildKit EOF, or a vanished Docker connection as a host incident, not a source-code build error, until proven otherwise.
 
-The recorded `alltokenapi` failure transferred only about 21 MB of context but spent roughly five minutes doing so. The build then ended in EOF. `dmesg` showed the OOM killer terminated `dockerd`, whose RSS was about 1.1 GiB, on a host with roughly 1.8 GiB RAM. This is why production builds always run on the workstation; do not apply that historical capacity figure to the separate `ikun.love` host.
+Check the kernel logs for an out-of-memory event that terminated `dockerd`. Always run production builds on the workstation.
 
 Collect evidence before changing anything:
 

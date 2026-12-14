@@ -57,8 +57,9 @@ function rangeFor(key: RangeKey) {
   return { start_timestamp: end - seconds, end_timestamp: end }
 }
 
-function money(value: number, billingUSDToCNYRate: number) {
-  return formatBillingCurrencyFromUSD(value || 0, {
+function money(value: number | null | undefined, billingUSDToCNYRate: number) {
+  if (value == null) return '--'
+  return formatBillingCurrencyFromUSD(value, {
     digitsLarge: 4,
     digitsSmall: 6,
     billingUSDToCNYRate,
@@ -334,7 +335,7 @@ export function ChannelReconciliationDialog(props: Props) {
                 ],
                 [
                   t('Estimated cost'),
-                  money(summary?.estimated_cost_usd || 0, billingUSDToCNYRate),
+                  money(summary?.estimated_cost_usd, billingUSDToCNYRate),
                 ],
                 [
                   t('Actual cost'),
@@ -346,14 +347,13 @@ export function ChannelReconciliationDialog(props: Props) {
                 ],
                 [
                   t('Estimate variance'),
-                  money(
-                    summary?.estimate_variance_usd || 0,
-                    billingUSDToCNYRate
-                  ),
+                  money(summary?.estimate_variance_usd, billingUSDToCNYRate),
                 ],
                 [
                   t('Average latency'),
-                  `${Math.round(summary?.average_latency_ms || 0)} ms`,
+                  summary?.average_latency_ms == null
+                    ? '--'
+                    : `${Math.round(summary.average_latency_ms)} ms`,
                 ],
               ].map(([label, value]) => (
                 <div

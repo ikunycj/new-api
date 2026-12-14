@@ -4,71 +4,44 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestGetPreviousDayChannelAverageTTFTsUsesValidStreamingConsumeLogs(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Log{})
-	now := time.Date(2026, time.August, 26, 12, 0, 0, 0, time.Local)
-	start, end := PreviousNaturalDayBounds(now)
-
-	validOther1, err := common.Marshal(map[string]any{"frt": 100.5})
+func TestUsageChannelTTFTAndProbeSamples(t *testing.T) {
+	setupConsoleSources(t, true)
+	day := usageTestDay()
+	now := time.Unix(nextLocalDay(day), 0)
+	require.NoError(t, RecordChannelTestSample(1, UsageManual, 100, 123))
+	require.NoError(t, RecordChannelTestSample(1, UsageProbe, 200, 0))
+	require.NoError(t, RecordChannelTestSample(1, UsageManual, 50, 321))
+	latest, err := GetLatestChannelTestTTFTs([]int{1, 2})
 	require.NoError(t, err)
-	validOther2, err := common.Marshal(map[string]any{"frt": 200.5})
+	assert.Equal(t, map[int]float64{1: 123}, latest)
+	require.NoError(t, RecordChannelTestSample(1, UsageManual, 150, 234))
+	states, err := channelTestStates([]int{1})
 	require.NoError(t, err)
-	todayOther, err := common.Marshal(map[string]any{"frt": 900})
+	assert.Equal(t, int64(200), states[1].LastTestAt)
+	assert.Equal(t, UsageProbe, states[1].LastTestOrigin)
+	assert.Equal(t, 234.0, states[1].LastTTFTMS)
+	require.NoError(t, DB.Create(&[]ChannelProbeHistory{{ChannelID: 1, CheckedAt: day + 10, Success: true}, {ChannelID: 1, CheckedAt: day + 20}, {ChannelID: 3, CheckedAt: day + 20}}).Error)
+	rates, samples, err := GetPreviousDayChannelProbeStats([]int{1, 2, 3}, now)
 	require.NoError(t, err)
-	nonStreamOther, err := common.Marshal(map[string]any{"frt": 400})
+	assert.Equal(t, 50.0, rates[1])
+	assert.Equal(t, 2, samples[1])
+	assert.Zero(t, samples[2])
+	assert.Equal(t, 1, samples[3])
+	assert.Zero(t, rates[3])
+	for i, ms := range []float64{100, 200, 0, 900} {
+		require.NoError(t, recordUsage(&Log{ChannelId: 1, Type: LogTypeConsume, CreatedAt: day + int64(i)*900, IsStream: i != 3}, UsageCustomer, "", map[string]any{"frt": ms}))
+	}
+	_, err = RunConsoleRollup(t.Context(), now.Unix())
 	require.NoError(t, err)
-	negativeOther, err := common.Marshal(map[string]any{"frt": -1})
+	metrics, err := GetChannelRankingMetrics([]int{1, 2}, now)
 	require.NoError(t, err)
-
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{ChannelId: 1001, Type: LogTypeConsume, IsStream: true, CreatedAt: start + 1, Other: string(validOther1)},
-		{ChannelId: 1001, Type: LogTypeConsume, IsStream: true, CreatedAt: end - 1, Other: string(validOther2)},
-		{ChannelId: 1001, Type: LogTypeConsume, IsStream: true, CreatedAt: end, Other: string(todayOther)},
-		{ChannelId: 1001, Type: LogTypeError, IsStream: true, CreatedAt: start + 2, Other: string(todayOther)},
-		{ChannelId: 1001, Type: LogTypeConsume, IsStream: false, CreatedAt: start + 3, Other: string(nonStreamOther)},
-		{ChannelId: 1001, Type: LogTypeConsume, IsStream: true, CreatedAt: start + 4, Other: string(negativeOther)},
-		{ChannelId: 1001, Type: LogTypeConsume, IsStream: true, CreatedAt: start + 5, Other: "not-json"},
-	}).Error)
-
-	averages, err := GetPreviousDayChannelAverageTTFTs([]int{1001, 1002}, now)
-	require.NoError(t, err)
-	assert.InDelta(t, 150.5, averages[1001], 0.000001)
-	assert.Zero(t, averages[1002])
-}
-
-func TestGetLatestChannelTestTTFTsIncludesManualAndAutomaticTests(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Log{})
-
-	manualTTFT, err := common.Marshal(map[string]any{"frt": 80})
-	require.NoError(t, err)
-	automaticTTFT, err := common.Marshal(map[string]any{"frt": 120})
-	require.NoError(t, err)
-	userNamedTestTTFT, err := common.Marshal(map[string]any{"frt": 999})
-	require.NoError(t, err)
-	olderTTFT, err := common.Marshal(map[string]any{"frt": 90})
-	require.NoError(t, err)
-	invalidTTFT, err := common.Marshal(map[string]any{"frt": -1})
-	require.NoError(t, err)
-
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{ChannelId: 1001, Type: LogTypeConsume, TokenName: ChannelTestTokenName, CreatedAt: 100, Other: string(manualTTFT)},
-		{ChannelId: 1001, Type: LogTypeConsume, TokenName: ChannelProbeTokenName, CreatedAt: 200, Other: string(automaticTTFT)},
-		// A regular API key can use the same display name; it must not be
-		// mistaken for a channel-test log merely because its token name matches.
-		{ChannelId: 1001, TokenId: 1234, Type: LogTypeConsume, TokenName: ChannelTestTokenName, CreatedAt: 300, Other: string(userNamedTestTTFT)},
-		{ChannelId: 1001, Type: LogTypeConsume, TokenName: "普通请求", CreatedAt: 300, Other: string(invalidTTFT)},
-		{ChannelId: 1002, Type: LogTypeConsume, TokenName: ChannelTestTokenName, CreatedAt: 100, Other: string(olderTTFT)},
-		{ChannelId: 1002, Type: LogTypeConsume, TokenName: ChannelProbeTokenName, CreatedAt: 200, Other: string(invalidTTFT)},
-	}).Error)
-
-	ttfts, err := GetLatestChannelTestTTFTs([]int{1001, 1002, 1003})
-	require.NoError(t, err)
-	assert.Equal(t, float64(120), ttfts[1001])
-	assert.Equal(t, float64(90), ttfts[1002])
-	assert.Zero(t, ttfts[1003])
+	assert.Equal(t, 150.0, metrics[1].PreviousDayAverageTTFTMs)
+	assert.EqualValues(t, 2, metrics[1].PreviousDayTTFTSampleCount)
+	assert.EqualValues(t, 150, metrics[1].LastTTFTAtMS)
+	assert.Equal(t, 234.0, metrics[1].LastTestTTFTMs)
+	assert.Zero(t, metrics[2].PreviousDayTTFTSampleCount)
 }

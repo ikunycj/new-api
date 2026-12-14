@@ -47,6 +47,7 @@ func TestGetPricingUsesDefaultGroupCatalogAndEffectiveModelMemberships(t *testin
 	previousEnabled := ratio_setting.PricingGroupEnabled2JSONString()
 	previousOrder := ratio_setting.PricingGroupOrder2JSONString()
 	previousDisplayNames := ratio_setting.PricingGroupDisplayName2JSONString()
+	previousRemarks := ratio_setting.PricingGroupRemark2JSONString()
 	previousAllowlist := ratio_setting.PricingGroupModelAllowlist2JSONString()
 	previousPermissions := setting.UserGroupPricingGroups2JSONString()
 	t.Cleanup(func() {
@@ -54,6 +55,7 @@ func TestGetPricingUsesDefaultGroupCatalogAndEffectiveModelMemberships(t *testin
 		require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(previousEnabled))
 		require.NoError(t, ratio_setting.UpdatePricingGroupOrderByJSONString(previousOrder))
 		require.NoError(t, ratio_setting.UpdatePricingGroupDisplayNameByJSONString(previousDisplayNames))
+		require.NoError(t, ratio_setting.UpdatePricingGroupRemarkByJSONString(previousRemarks))
 		require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
 		require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(previousPermissions))
 		model.InvalidatePricingCache()
@@ -63,6 +65,7 @@ func TestGetPricingUsesDefaultGroupCatalogAndEffectiveModelMemberships(t *testin
 	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"default":true,"disabled":false,"viewer-only":true}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupOrderByJSONString(`["disabled","default","viewer-only"]`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupDisplayNameByJSONString(`{"disabled":"ChatGPT企业"}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupRemarkByJSONString(`{"default":"常规定价","viewer-only":"私有备注"}`))
 	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"default":["default","disabled"],"viewer":["viewer-only"]}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"default":["allowed-model"]}`))
 
@@ -91,16 +94,18 @@ func TestGetPricingUsesDefaultGroupCatalogAndEffectiveModelMemberships(t *testin
 
 		require.Equal(t, http.StatusOK, recorder.Code)
 		var payload struct {
-			Success     bool               `json:"success"`
-			Data        []model.Pricing    `json:"data"`
-			GroupRatio  map[string]float64 `json:"group_ratio"`
-			UsableGroup map[string]string  `json:"usable_group"`
+			Success      bool               `json:"success"`
+			Data         []model.Pricing    `json:"data"`
+			GroupRatio   map[string]float64 `json:"group_ratio"`
+			GroupRemarks map[string]string  `json:"group_remarks"`
+			UsableGroup  map[string]string  `json:"usable_group"`
 		}
 		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &payload))
 		require.True(t, payload.Success)
 		assert.Equal(t, map[string]float64{"default": 1, "disabled": 0.8}, payload.GroupRatio)
 		assert.Equal(t, map[string]string{"default": "default", "disabled": "ChatGPT企业"}, payload.UsableGroup)
 
+		assert.Equal(t, map[string]string{"default": "常规定价"}, payload.GroupRemarks)
 		groupsByModel := make(map[string][]string)
 		for _, item := range payload.Data {
 			groupsByModel[item.ModelName] = item.EnableGroup

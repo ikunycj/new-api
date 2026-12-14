@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -231,7 +230,7 @@ func TestCompleteChannelIQProbeAutoDisablesDegradedUntilAHealthyIQProbe(t *testi
 	lease := common.GetTimestamp() + 300
 	require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, IQLeaseUntil: lease}).Error)
 
-	stored, changed, err := CompleteChannelIQProbe(context.Background(), scoredTestRun(channel.Id, testModel), &ChannelProbeHistory{Success: true}, lease, "", &ChannelIQProbeAnalysis{
+	stored, changed, err := CompleteChannelIQProbe(context.Background(), scoredTestRun(channel.Id, testModel), &ChannelProbeHistory{Success: true, LatencyMs: 125}, lease, "", &ChannelIQProbeAnalysis{
 		Prediction:       "model-a",
 		ModelConfidences: map[string]float64{"model-a": 0.91, "model-b": 0.04},
 	})
@@ -243,6 +242,9 @@ func TestCompleteChannelIQProbeAutoDisablesDegradedUntilAHealthyIQProbe(t *testi
 	var history ChannelProbeHistory
 	require.NoError(t, DB.First(&history, "channel_id = ?", channel.Id).Error)
 	assert.True(t, history.Success)
+	require.NoError(t, DB.First(&channel, channel.Id).Error)
+	assert.Equal(t, 125, channel.ResponseTime)
+	assert.Equal(t, history.CheckedAt, channel.TestTime)
 	var ability Ability
 	require.NoError(t, DB.First(&ability, "channel_id = ?", channel.Id).Error)
 	assert.False(t, ability.Enabled)
@@ -377,6 +379,7 @@ func TestCompleteChannelProbeUsesCurrentStatusAndUnifiedPeriod(t *testing.T) {
 		autoProbe  bool
 		wantStatus int
 	}{
+		{"healthy", common.ChannelStatusEnabled, true, true, common.ChannelStatusEnabled},
 		{"recover", common.ChannelStatusAutoDisabled, true, true, common.ChannelStatusEnabled},
 		{"still failing", common.ChannelStatusAutoDisabled, false, true, common.ChannelStatusAutoDisabled},
 		{"disable independently of business auto ban", common.ChannelStatusEnabled, false, true, common.ChannelStatusAutoDisabled},
@@ -407,6 +410,10 @@ func TestCompleteChannelProbeUsesCurrentStatusAndUnifiedPeriod(t *testing.T) {
 			require.NoError(t, DB.First(&state, "channel_id = ?", channel.Id).Error)
 			assert.Zero(t, state.LeaseUntil)
 			assert.Equal(t, tc.success, state.LastSuccess)
+			require.NoError(t, DB.First(&channel, channel.Id).Error)
+			assert.Equal(t, 42, channel.ResponseTime)
+			assert.Equal(t, state.LastProbeAt, channel.TestTime)
+			assert.Equal(t, channel.ResponseTime, stored.ResponseTime)
 			var history []ChannelProbeHistory
 			require.NoError(t, DB.Find(&history).Error)
 			require.Len(t, history, 1)
@@ -422,7 +429,7 @@ func TestCompleteChannelProbeRejectsExpiredOrReplacedLeaseWithoutChangingStatus(
 	for _, replaced := range []bool{false, true} {
 		t.Run(map[bool]string{false: "expired", true: "replaced"}[replaced], func(t *testing.T) {
 			setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{}, &ChannelProbeState{}, &ChannelProbeHistory{})
-			channel := Channel{Id: 12, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
+			channel := Channel{Id: 12, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true), ResponseTime: 123, TestTime: 456}
 			require.NoError(t, DB.Create(&channel).Error)
 			now := common.GetTimestamp()
 			lease := now - 1
@@ -432,11 +439,13 @@ func TestCompleteChannelProbeRejectsExpiredOrReplacedLeaseWithoutChangingStatus(
 				storedLease = now + 300
 			}
 			require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, LeaseUntil: storedLease}).Error)
-			_, changed, err := CompleteChannelProbe(context.Background(), channel.Id, ChannelProbeHistory{Success: true}, lease, "")
+			_, changed, err := CompleteChannelProbe(context.Background(), channel.Id, ChannelProbeHistory{Success: true, LatencyMs: 42}, lease, "")
 			require.Error(t, err)
 			assert.False(t, changed)
 			require.NoError(t, DB.First(&channel, channel.Id).Error)
 			assert.Equal(t, common.ChannelStatusAutoDisabled, channel.Status)
+			assert.Equal(t, 123, channel.ResponseTime)
+			assert.Equal(t, int64(456), channel.TestTime)
 			var count int64
 			require.NoError(t, DB.Model(&ChannelProbeHistory{}).Count(&count).Error)
 			assert.Zero(t, count)
@@ -474,67 +483,6 @@ func TestRelayAutoDisableDoesNotCreateOrRescheduleProbeState(t *testing.T) {
 			require.NoError(t, DB.First(&after, "channel_id = ?", channel.Id).Error)
 			assert.Equal(t, state, after)
 		})
-	}
-}
-
-func TestRemoveLegacyChannelProbePolicyColumnsPreservesUnifiedPolicy(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Channel{})
-	require.NoError(t, DB.Exec(`ALTER TABLE channels ADD COLUMN probe_failure_auto_ban boolean, ADD COLUMN probe_success_auto_enable boolean`).Error)
-	channels := []Channel{
-		{Id: 21, AutoProbeEnabled: common.GetPointer(true), AutoBan: common.GetPointer(0)},
-		{Id: 22, AutoProbeEnabled: common.GetPointer(false), AutoBan: common.GetPointer(1)},
-		{Id: 23},
-	}
-	require.NoError(t, DB.Create(&channels).Error)
-	require.NoError(t, DB.Exec(`UPDATE channels SET probe_failure_auto_ban = true, probe_success_auto_enable = false`).Error)
-	require.NoError(t, removeLegacyChannelProbePolicyColumns())
-	require.NoError(t, removeLegacyChannelProbePolicyColumns())
-	require.NoError(t, DB.AutoMigrate(&Channel{}))
-	assert.False(t, DB.Migrator().HasColumn(&Channel{}, "probe_failure_auto_ban"))
-	assert.False(t, DB.Migrator().HasColumn(&Channel{}, "probe_success_auto_enable"))
-	var stored []Channel
-	require.NoError(t, DB.Order("id").Find(&stored).Error)
-	require.Len(t, stored, 3)
-	assert.Equal(t, common.GetPointer(true), stored[0].AutoProbeEnabled)
-	assert.Equal(t, common.GetPointer(false), stored[1].AutoProbeEnabled)
-	assert.Nil(t, stored[2].AutoProbeEnabled)
-	assert.False(t, stored[0].GetAutoBan())
-	assert.True(t, stored[1].GetAutoBan())
-	payload, err := common.Marshal(stored)
-	require.NoError(t, err)
-	assert.NotContains(t, string(payload), "probe_failure_auto_ban")
-	assert.NotContains(t, string(payload), "probe_success_auto_enable")
-}
-
-func TestRemoveLegacyChannelProbePolicyColumnsHandlesConcurrentDrop(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Channel{})
-	require.NoError(t, DB.Exec(`ALTER TABLE channels ADD COLUMN probe_failure_auto_ban boolean, ADD COLUMN probe_success_auto_enable boolean`).Error)
-	columns := []string{"probe_failure_auto_ban", "probe_success_auto_enable"}
-	var dropped []string
-	require.NoError(t, DB.Callback().Raw().Before("gorm:raw").Register("test:concurrent_probe_policy_drop", func(query *gorm.DB) {
-		sql := query.Statement.SQL.String()
-		if !strings.HasPrefix(sql, `ALTER TABLE "channels" DROP COLUMN `) {
-			return
-		}
-		for _, column := range columns {
-			if strings.HasSuffix(sql, `"`+column+`"`) {
-				// 在存在性检查后、实际 DDL 前删列，确定性复现另一 master 抢先完成的窗口。
-				// 直接使用连接执行，避免再次进入当前回调；两次 DDL 都由真实 PostgreSQL 执行。
-				_, err := query.Statement.ConnPool.ExecContext(query.Statement.Context, `ALTER TABLE "channels" DROP COLUMN "`+column+`"`)
-				query.AddError(err)
-				dropped = append(dropped, column)
-				return
-			}
-		}
-	}))
-	t.Cleanup(func() { assert.NoError(t, DB.Callback().Raw().Remove("test:concurrent_probe_policy_drop")) })
-
-	require.NoError(t, removeLegacyChannelProbePolicyColumns())
-	assert.Equal(t, columns, dropped)
-	require.NoError(t, removeLegacyChannelProbePolicyColumns())
-	assert.Equal(t, columns, dropped, "重复迁移不应再次尝试删除已移除列")
-	for _, column := range columns {
-		assert.False(t, DB.Migrator().HasColumn(&Channel{}, column))
 	}
 }
 
@@ -773,7 +721,6 @@ func TestChannelRecoveryHoldsRowLockUntilStatusAndAbilitiesCommit(t *testing.T) 
 				DB = previousDB
 				common.SetMainDatabaseType(previousType)
 				common.MemoryCacheEnabled = previousCache
-				initCol()
 				assert.NoError(t, db.Exec(`DROP SCHEMA "`+schema+`" CASCADE`).Error)
 				_ = otherPool.Close()
 				_ = pool.Close()
@@ -782,7 +729,6 @@ func TestChannelRecoveryHoldsRowLockUntilStatusAndAbilitiesCommit(t *testing.T) 
 			require.NoError(t, other.Exec(`SET search_path TO "`+schema+`"`).Error)
 			DB, common.MemoryCacheEnabled = db, false
 			common.SetMainDatabaseType(common.DatabaseTypePostgreSQL)
-			initCol()
 			require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}, &ChannelProbeState{}, &ChannelProbeHistory{}))
 			channel := Channel{Id: 29, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
 			require.NoError(t, DB.Create(&channel).Error)

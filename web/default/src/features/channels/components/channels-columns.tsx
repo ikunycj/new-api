@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 /* eslint-disable react-refresh/only-export-components */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
+import dayjs from 'dayjs'
 import {
   AlertTriangle,
   ChevronDown,
@@ -50,7 +51,6 @@ import {
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
-import dayjs from 'dayjs'
 import { formatTimestampToDate } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { useAuthStore } from '@/stores/auth-store'
@@ -121,7 +121,10 @@ function ChannelNameDetails({ channel }: { channel: Channel }) {
 
   return (
     <div className='text-muted-foreground flex max-w-full min-w-0 items-center gap-2 text-xs'>
-      <span className='flex max-w-full shrink-0 items-center gap-1' title={typeName}>
+      <span
+        className='flex max-w-full shrink-0 items-center gap-1'
+        title={typeName}
+      >
         <span className='shrink-0' aria-hidden>
           {getLobeIcon(`${getChannelTypeIcon(channel.type)}.Color`, 14)}
         </span>
@@ -176,9 +179,7 @@ function ChannelNameDetails({ channel }: { channel: Channel }) {
             </TooltipTrigger>
             <TooltipContent side='top'>
               <div className='max-w-xs space-y-1'>
-                <div className='text-xs'>
-                  {t('From IO.NET deployment')}
-                </div>
+                <div className='text-xs'>{t('From IO.NET deployment')}</div>
                 {deploymentId && (
                   <div className='text-muted-foreground font-mono text-xs'>
                     {t('Deployment ID')}: {deploymentId}
@@ -312,7 +313,9 @@ function PriceMultiplierCell({
   if (syncError) {
     syncStatus = '未取得上游倍率'
   } else if (channel.price_multiplier_checked_at) {
-    syncStatus = dayjs.unix(channel.price_multiplier_checked_at).format('MM-DD HH:mm:ss')
+    syncStatus = dayjs
+      .unix(channel.price_multiplier_checked_at)
+      .format('MM-DD HH:mm:ss')
   }
 
   return (
@@ -343,7 +346,7 @@ function PriceMultiplierCell({
               {syncStatus}
             </TooltipTrigger>
             <TooltipContent>
-              <p className='whitespace-pre-wrap [overflow-wrap:anywhere]'>
+              <p className='[overflow-wrap:anywhere] whitespace-pre-wrap'>
                 {syncError || syncStatus}
               </p>
             </TooltipContent>
@@ -425,6 +428,7 @@ function ConcurrencyCell({ channel }: { channel: Channel }) {
 const SENSITIVE_MASK = '••••'
 
 function PeriodMetricCell(props: {
+  coverage: Channel['usage_coverage']
   dailyLabel: string
   dailyValue: string
   totalLabel: string
@@ -436,15 +440,25 @@ function PeriodMetricCell(props: {
     <TooltipProvider>
       <div className='-ml-1.5 flex items-center gap-1'>
         {[
-          { label: props.dailyLabel, value: props.dailyValue },
-          { label: props.totalLabel, value: props.totalValue },
+          {
+            label: props.dailyLabel,
+            value: props.dailyValue,
+            from: props.coverage?.daily_from,
+            partial: props.coverage?.daily_partial,
+          },
+          {
+            label: props.totalLabel,
+            value: props.totalValue,
+            from: props.coverage?.from,
+            partial: props.coverage?.total_partial,
+          },
         ].map((metric) => (
           <Tooltip key={metric.label}>
             <TooltipTrigger
               render={
                 <StatusBadge
                   label={sensitiveVisible ? metric.value : SENSITIVE_MASK}
-                  variant='neutral'
+                  variant={metric.partial ? 'warning' : 'neutral'}
                   size='sm'
                   copyable={false}
                   showDot={false}
@@ -457,6 +471,17 @@ function PeriodMetricCell(props: {
                 {metric.label}:{' '}
                 {sensitiveVisible ? metric.value : SENSITIVE_MASK}
               </p>
+              {metric.from != null &&
+                props.coverage &&
+                (metric.from < props.coverage.until ? (
+                  <p>
+                    {formatTimestampToDate(metric.from)} 至{' '}
+                    {formatTimestampToDate(props.coverage.until)}
+                  </p>
+                ) : (
+                  <p>尚无已发布的统计区间</p>
+                ))}
+              {metric.partial && <p>有采集缺口，仅显示已记录的小计</p>}
             </TooltipContent>
           </Tooltip>
         ))}
@@ -471,6 +496,7 @@ function ChannelCostCell({ channel }: { channel: Channel }) {
 
   return (
     <PeriodMetricCell
+      coverage={channel.usage_coverage}
       dailyLabel='日成本（人民币估算，含探测）'
       dailyValue={formatChannelCostCNY(channel.daily_cost_cny, locale)}
       totalLabel='总成本（人民币估算，含探测）'
@@ -479,7 +505,8 @@ function ChannelCostCell({ channel }: { channel: Channel }) {
   )
 }
 
-function formatTokenMillions(tokens: number, locale?: string): string {
+function formatTokenMillions(tokens: number | null, locale?: string): string {
+  if (tokens == null) return '--'
   if (tokens === 0) {
     return '0'
   }
@@ -499,6 +526,7 @@ function ChannelTokenUsageCell({ channel }: { channel: Channel }) {
 
   return (
     <PeriodMetricCell
+      coverage={channel.usage_coverage}
       dailyLabel={t('Daily Usage')}
       dailyValue={formatTokenMillions(channel.daily_tokens, locale)}
       totalLabel={t('Total Usage')}
@@ -826,7 +854,9 @@ export function useChannelsColumns(
         meta: { mobileHidden: true },
         cell: ({ row }) => {
           const score = row.original.priority_score
-          if (score == null && row.original.runtimeMetricsState) return pendingMetric(row.original)
+          if (score == null && row.original.runtimeMetricsState) {
+            return pendingMetric(row.original)
+          }
           if (score == null || !Number.isFinite(score)) {
             return <span className='text-muted-foreground text-xs'>-</span>
           }
@@ -845,13 +875,14 @@ export function useChannelsColumns(
         accessorKey: 'previous_day_probe_success_rate',
         header: t('Previous-day probe success rate'),
         cell: ({ row }) => {
-          if (row.original.runtimeMetricsState) return pendingMetric(row.original)
+          if (row.original.runtimeMetricsState) {
+            return pendingMetric(row.original)
+          }
+          if (!row.original.previous_day_probe_sample_count) return '--'
           const rawRate = row.getValue(
             'previous_day_probe_success_rate'
           ) as number
-          const rate = Number.isFinite(rawRate)
-            ? Math.min(100, Math.max(0, rawRate))
-            : 100
+          const rate = Math.min(100, Math.max(0, rawRate))
           return (
             <StatusBadge
               label={`${rate.toFixed(1)}%`}
@@ -871,7 +902,9 @@ export function useChannelsColumns(
         accessorKey: 'last_test_ttft_ms',
         header: t('TTFT'),
         cell: ({ row }) => {
-          if (row.original.runtimeMetricsState) return pendingMetric(row.original)
+          if (row.original.runtimeMetricsState) {
+            return pendingMetric(row.original)
+          }
           const formatTTFT = (value: number) =>
             Number.isFinite(value) && value > 0 ? `${Math.round(value)}ms` : '-'
           const recentTest = formatTTFT(row.original.last_test_ttft_ms)
@@ -884,7 +917,7 @@ export function useChannelsColumns(
           return (
             <div className='flex flex-col items-start gap-0.5 text-xs leading-tight tabular-nums'>
               <span className='whitespace-nowrap'>
-                {t('Recent test')}: {recentTest}
+                {t('Last valid test')}: {recentTest}
               </span>
               <span className='text-muted-foreground whitespace-nowrap'>
                 {t('Yesterday average')}: {yesterdayAverage}
@@ -967,7 +1000,9 @@ export function useChannelsColumns(
         meta: { mobileHidden: true },
         cell: ({ row }) => {
           const testTime = getDisplayTestTime(row.original)
-          if (row.original.runtimeMetricsState) return pendingMetric(row.original)
+          if (row.original.runtimeMetricsState) {
+            return pendingMetric(row.original)
+          }
           const isAutomaticProbe = row.original.last_test_is_auto === true
 
           // For invalid timestamps, show "Never" badge
@@ -1015,9 +1050,12 @@ export function useChannelsColumns(
       {
         accessorKey: 'daily_cost_cny',
         header: '日成本 / 总成本（¥）',
-        cell: ({ row }) => row.original.runtimeMetricsState
-          ? pendingMetric(row.original)
-          : <ChannelCostCell channel={row.original} />,
+        cell: ({ row }) =>
+          row.original.runtimeMetricsState ? (
+            pendingMetric(row.original)
+          ) : (
+            <ChannelCostCell channel={row.original} />
+          ),
         size: 180,
         enableSorting: false,
       },
@@ -1026,9 +1064,12 @@ export function useChannelsColumns(
       {
         accessorKey: 'daily_tokens',
         header: `${t('Daily Usage')} / ${t('Total Usage')}`,
-        cell: ({ row }) => row.original.runtimeMetricsState
-          ? pendingMetric(row.original)
-          : <ChannelTokenUsageCell channel={row.original} />,
+        cell: ({ row }) =>
+          row.original.runtimeMetricsState ? (
+            pendingMetric(row.original)
+          ) : (
+            <ChannelTokenUsageCell channel={row.original} />
+          ),
         size: 175,
         enableSorting: false,
       },
@@ -1118,7 +1159,7 @@ export function useChannelsColumns(
                   )}
                 </TooltipTrigger>
                 <TooltipContent side='top'>
-                  <div className='max-h-64 overflow-y-auto font-mono text-sm whitespace-normal [overflow-wrap:anywhere]'>
+                  <div className='max-h-64 overflow-y-auto font-mono text-sm [overflow-wrap:anywhere] whitespace-normal'>
                     {modelArray.map((model) => (
                       <div key={model}>{model}</div>
                     ))}

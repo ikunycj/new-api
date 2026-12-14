@@ -19,7 +19,7 @@ func TestConsoleRollupSchedulesByQuarterHour(t *testing.T) {
 	assert.True(t, handler.Due(now.Add(45*time.Minute), last))
 }
 
-func TestConsoleRollupContinuesOnlySuccessfulBackfill(t *testing.T) {
+func TestConsoleRollupResumesSuccessfulPendingBatches(t *testing.T) {
 	handler := consoleRollupHandler{}
 	now := time.Date(2026, 12, 13, 14, 34, 0, 0, time.Local)
 	last := &model.SystemTask{
@@ -33,7 +33,7 @@ func TestConsoleRollupContinuesOnlySuccessfulBackfill(t *testing.T) {
 	assert.True(t, handler.Due(now.Add(11*time.Minute), last))
 	last.Status = model.SystemTaskStatusSucceeded
 	last.Result = `{"rows":120000,"logs_complete_before":1797141600,"pending":true}`
-	assert.False(t, handler.Due(now, last))
+	assert.True(t, handler.Due(now, last))
 	last.Result = `{"rows":1329,"logs_complete_before":1797143400,"pending":false}`
 	assert.False(t, handler.Due(now, last))
 	assert.True(t, handler.Due(now.Add(11*time.Minute), last))

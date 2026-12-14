@@ -165,13 +165,6 @@ func isRetiredOptionKey(key string) bool {
 	return false
 }
 
-func removeRetiredOptions() error {
-	if len(retiredOptionKeys) == 0 {
-		return nil
-	}
-	return DB.Where(commonKeyCol+" IN ?", retiredOptionKeys).Delete(&Option{}).Error
-}
-
 func AllOption() ([]*Option, error) {
 	var options []*Option
 	var err error
@@ -379,8 +372,7 @@ func loadOptionsFromDatabase() {
 		"PricingGroupRoutingStrategy": "",
 	}
 	for _, option := range options {
-		if isRetiredOptionKey(option.Key) || option.Key == logoImagesOptionKey ||
-			option.Key == quotaAccountingBasisKey || option.Key == quotaAccountingCutoverRateKey {
+		if isRetiredOptionKey(option.Key) || option.Key == logoImagesOptionKey {
 			continue
 		}
 		if IsModelLeaderboardOption(option.Key) {
@@ -625,8 +617,6 @@ func prepareOptionUpdate(key, value string) (preparedOptionUpdate, error) {
 		return prepared, errors.New("请使用模型排序榜单设置接口")
 	}
 	switch key {
-	case quotaAccountingBasisKey, quotaAccountingCutoverRateKey:
-		return prepared, errors.New("额度记账迁移标记为只读")
 	case "QuotaPerUnit":
 		if value != "500000" {
 			return prepared, errors.New("额度尺度固定为 500000 quota/USD")

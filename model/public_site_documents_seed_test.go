@@ -11,12 +11,12 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestMigratePublicSiteDocuments(t *testing.T) {
+func TestSeedPublicSiteDocuments(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &Option{}, &PublicSiteFile{}, &PublicSiteDocumentImage{})
 
 	robots := PublicSiteFile{Name: "robots.txt", Path: "/robots.txt", Content: "User-agent: *\n"}
 	require.NoError(t, CreatePublicSiteFile(&robots))
-	require.NoError(t, migratePublicSiteDocuments())
+	require.NoError(t, seedPublicSiteDocuments(DB))
 
 	docs, err := ListPublicSiteDocuments(PublicSiteDocumentOrder{
 		Language: language.SimplifiedChinese, OtherCategory: "其他",
@@ -53,7 +53,7 @@ func TestMigratePublicSiteDocuments(t *testing.T) {
 	require.Positive(t, screenshotID)
 	imageURL := fmt.Sprintf("/document-images/%d", screenshotID)
 	assert.Contains(t, codex.Content, "[![Codex 官网]("+imageURL+")]("+imageURL+")")
-	assert.NotContains(t, codex.Content, "/migration-doc-images/")
+	assert.NotContains(t, codex.Content, "./images/")
 	screenshot, err := GetPublicSiteDocumentImage(screenshotID)
 	require.NoError(t, err)
 	assert.Equal(t, codex.ID, screenshot.FileID)
@@ -69,7 +69,8 @@ func TestMigratePublicSiteDocuments(t *testing.T) {
 	quickStart, err := GetPublicSiteFileByPath("/docs/quick-start")
 	require.NoError(t, err)
 	require.NoError(t, DeletePublicSiteFile(quickStart.ID))
-	require.NoError(t, migratePublicSiteDocuments())
+	require.NoError(t, DB.AutoMigrate(&Setup{}))
+	require.NoError(t, CheckSetup())
 
 	storedHome, err := GetPublicSiteFileByPath(home.Path)
 	require.NoError(t, err)

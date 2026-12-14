@@ -22,12 +22,18 @@ import type { TokenUnit } from './types'
 // Pricing Constants
 // ----------------------------------------------------------------------------
 
+export const LEADERBOARD_SORTS = {
+  OVERALL: 'overall',
+  CODING: 'coding',
+  REASONING: 'reasoning',
+  PROFESSIONAL: 'professional',
+  KNOWLEDGE: 'knowledge',
+} as const
+
 /** Sort options for pricing models */
 export const SORT_OPTIONS = {
   BEST_VALUE: 'best-value',
-  AGENT: 'agent',
-  CODING: 'coding',
-  CHAT: 'chat',
+  ...LEADERBOARD_SORTS,
   NAME: 'name',
   PRICE_LOW: 'price-low',
   PRICE_HIGH: 'price-high',
@@ -74,6 +80,7 @@ export type PricingCurrency =
 export const VIEW_MODES = {
   CARD: 'card',
   TABLE: 'table',
+  FRONTIER: 'frontier',
 } as const
 
 export type ViewMode = (typeof VIEW_MODES)[keyof typeof VIEW_MODES]

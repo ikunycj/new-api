@@ -21,6 +21,7 @@ import z from 'zod'
 
 import { Users } from '@/features/users'
 import { InvitedUsers } from '@/features/users/invited-users'
+import { userSortBySchema } from '@/features/users/types'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -28,6 +29,9 @@ const usersSearchSchema = z.object({
   page: z.number().optional().catch(1),
   pageSize: z.number().optional().catch(undefined),
   filter: z.string().optional().catch(''),
+  ip: z.string().optional().catch(''),
+  sort_by: userSortBySchema.optional().catch(undefined),
+  sort_order: z.enum(['asc', 'desc']).optional().catch(undefined),
   status: z
     .array(z.enum(['-1', '1', '2']))
     .optional()

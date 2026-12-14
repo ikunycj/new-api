@@ -1,0 +1,139 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+
+import type { PricingDisplayModel } from '../types'
+import { expandModelsByGroup } from './model-helpers'
+import { buildPriceFrontier } from './price-frontier'
+
+const [base] = expandModelsByGroup(
+  [
+    {
+      id: 1,
+      model_name: 'example',
+      quota_type: 0,
+      model_ratio: 1,
+      completion_ratio: 5,
+      cache_ratio: 0.1,
+      enable_groups: ['regular', 'discount', 'free'],
+    },
+  ],
+  ['regular', 'discount', 'free'],
+  { regular: 1, discount: 0.25, free: 0 }
+)
+const sample: PricingDisplayModel = { ...base, leaderboard_score: 70 }
+
+describe('Model price frontier', () => {
+  test('weights base input, output and cache quotes by benchmark use case', () => {
+    for (const [kind, price] of [
+      ['overall', 1.54],
+      ['coding', 0.334],
+      ['professional', 1.54],
+      ['reasoning', 8],
+      ['knowledge', 4],
+    ] as const) {
+      assert.equal(
+        buildPriceFrontier([sample], kind, [], true).points[0].price,
+        price
+      )
+    }
+  })
+  test('uses the cheapest selected rate including zero, or the unscaled official price', () => {
+    assert.equal(
+      buildPriceFrontier([sample], 'reasoning', [], false).points[0].price,
+      0
+    )
+    assert.equal(
+      buildPriceFrontier([sample], 'reasoning', ['regular', 'discount'], false)
+        .points[0].price,
+      2
+    )
+    assert.equal(
+      buildPriceFrontier([sample], 'reasoning', ['discount'], true).points[0]
+        .price,
+      8
+    )
+  })
+  test('uses the short-context tier regardless of order and retains explicit zero quotes', () => {
+    const model = {
+      ...sample,
+      billing_mode: 'tiered_expr',
+      billing_expr:
+        'len > 272000 ? tier("long", p * 8 + c * 30 + cr * 1) : tier("base", p * 2 + c * 12 + cr * 0)',
+    }
+    assert.equal(
+      buildPriceFrontier([model], 'coding', ['discount'], false).points[0]
+        .price,
+      0.04
+    )
+  })
+  test('requires a cache quote only for profiles that use cache, not a synthetic zero', () => {
+    const models = [
+      { ...sample, cache_ratio: null },
+      {
+        ...sample,
+        billing_mode: 'tiered_expr',
+        billing_expr: 'tier("base", p * 2 + c * 10)',
+      },
+    ]
+    assert.equal(buildPriceFrontier(models, 'coding', [], true).excluded, 2)
+    assert.equal(buildPriceFrontier(models, 'knowledge', [], true).included, 2)
+  })
+  test('counts missing scores, invalid prices, incomplete tiers and non-token fees as excluded', () => {
+    const dynamic = { ...sample, billing_mode: 'tiered_expr' }
+    const models = [
+      { ...sample, leaderboard_score: undefined },
+      { ...sample, completion_ratio: Number.NaN },
+      { ...sample, quota_type: 1 },
+      { ...dynamic, billing_expr: 'tier("input", p * 1)' },
+      { ...dynamic, billing_expr: 'tier("per", fixed(1))' },
+      {
+        ...dynamic,
+        billing_expr: 'tier("image", p * 1 + c * 3) * image_count',
+      },
+    ]
+    const result = buildPriceFrontier(models, 'knowledge', [], true)
+    assert.equal(result.excluded, models.length)
+    assert.deepEqual(result.frontier, [])
+  })
+  test('keeps exact ties but not lower scores at the same price or more expensive equal scores', () => {
+    const models = [
+      [2, 75],
+      [1, 70],
+      [1, 65],
+      [1, 70],
+      [3, 75],
+      [4, 80],
+    ].map(([ratio, score], index) => ({
+      ...sample,
+      model_name: String(index),
+      model_ratio: ratio,
+      leaderboard_score: score,
+    }))
+    const result = buildPriceFrontier(models, 'knowledge', [], true)
+    assert.deepEqual(
+      result.frontier.map((p) => p.models.map((m) => m.model_name)),
+      [['1', '3'], ['0'], ['5']]
+    )
+    assert.equal(result.included, 6)
+    assert.equal(result.points.length, 5)
+    assert.deepEqual(result.frontier[2].previous, { price: 8, score: 75 })
+  })
+})

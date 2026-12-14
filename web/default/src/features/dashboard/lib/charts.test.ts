@@ -23,7 +23,7 @@ describe('published console chart intervals', () => {
       undefined,
       'tokens',
       {
-        scope: 'console',
+        revision: 7,
         start_timestamp: start,
         end_timestamp: start + hour - 1,
       }
@@ -53,7 +53,7 @@ describe('published console chart intervals', () => {
         undefined,
         'tokens',
         {
-          scope: 'console',
+          revision: 7,
           start_timestamp: start,
           end_timestamp: last + hour - 1,
         }
@@ -91,7 +91,7 @@ describe('published console chart intervals', () => {
   test('pads users only within the published hours and keeps unscoped trends unpadded', () => {
     const data = [{ ...point, username: 'a', quota: 200 }]
     const charts = processUserChartData(data, 'hour', undefined, 10, 'quota', {
-      scope: 'console',
+      revision: 7,
       start_timestamp: start,
       end_timestamp: start + 2 * hour - 1,
     })
@@ -108,6 +108,21 @@ describe('published console chart intervals', () => {
     assert.equal(dashboard.spec_user_trend.data[0].values.length, 1)
   })
 
+  test('keeps users with identical display names separate', () => {
+    const data = [1, 2].map((user_id) => ({
+      ...point,
+      username: 'same',
+      user_id,
+      quota: 100,
+    }))
+    const chart = processUserChartData(data, 'hour')
+    const trend: { User: string }[] = chart.spec_user_trend.data[0].values
+    assert.deepEqual(trend.map((row) => row.User).sort(), [
+      'same #1',
+      'same #2',
+    ])
+  })
+
   test('leaves an empty result empty', () => {
     const charts = processChartData(
       [],
@@ -116,7 +131,7 @@ describe('published console chart intervals', () => {
       undefined,
       'tokens',
       {
-        scope: 'console',
+        revision: 7,
         start_timestamp: start,
         end_timestamp: start + hour - 1,
       }

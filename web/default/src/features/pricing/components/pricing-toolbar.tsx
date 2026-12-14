@@ -21,10 +21,14 @@ import {
   ArrowDownAZ,
   ArrowDownNarrowWide,
   ArrowDownWideNarrow,
-  Bot,
+  ArrowUpRight,
+  BookOpen,
+  BriefcaseBusiness,
+  ChartScatter,
   Code,
   Grid2X2,
-  MessageSquare,
+  FlaskConical,
+  Trophy,
   Star,
   Table2,
 } from 'lucide-react'
@@ -37,6 +41,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import type { ModelLeaderboardKind } from '@/hooks/use-model-leaderboards'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
@@ -54,7 +59,7 @@ import { SearchBar } from './search-bar'
 
 type SegmentOption = {
   value: string
-  label?: string
+  label?: React.ReactNode
   icon?: React.ComponentType<{ className?: string }>
   tooltip?: string
 }
@@ -64,6 +69,7 @@ export interface PricingToolbarProps {
   onSearchChange: (value: string) => void
   onClearSearch: () => void
   sortingRule: SortOption
+  leaderboardKind?: ModelLeaderboardKind
   onSortingRuleChange: (value: SortOption) => void
   tokenUnit: TokenUnit
   onTokenUnitChange: (value: TokenUnit) => void
@@ -78,11 +84,12 @@ export interface PricingToolbarProps {
   vendors: PricingVendor[]
   groups: string[]
   groupLabels: Record<string, string>
+  groupRemarks: Record<string, string>
   groupRatios: Record<string, number>
   models: PricingModel[]
 }
 
-function SegmentedControl(props: {
+export function SegmentedControl(props: {
   options: SegmentOption[]
   value: string
   onChange: (value: string) => void
@@ -102,10 +109,11 @@ function SegmentedControl(props: {
             key={option.value}
             type='button'
             onClick={() => props.onChange(option.value)}
+            aria-label={option.tooltip}
             aria-pressed={isActive}
             className={cn(
               'inline-flex h-full items-center justify-center rounded-md text-xs font-medium transition-all',
-              Icon && !option.label ? 'w-7' : 'gap-1.5 px-3',
+              Icon && !option.label ? 'w-7' : 'gap-1 px-2 sm:px-3',
               isActive
                 ? 'bg-primary text-primary-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
@@ -133,30 +141,52 @@ function SegmentedControl(props: {
   )
 }
 
+const filterRow = 'col-span-full grid grid-cols-subgrid items-center'
+const filterOptions =
+  'flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain py-1 whitespace-nowrap [scrollbar-width:thin]'
+const filterChip =
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:ring-inset'
+
 export function PricingToolbar(props: PricingToolbarProps) {
   const { t } = useTranslation()
   const sortingRulesLabelId = useId()
-  const sortingOptions = [
-    { value: SORT_OPTIONS.BEST_VALUE, label: t('Best Value'), icon: Star },
-    { value: SORT_OPTIONS.AGENT, label: t('Agent capability'), icon: Bot },
-    { value: SORT_OPTIONS.CODING, label: t('Coding capability'), icon: Code },
+  const isFrontier = props.viewMode === VIEW_MODES.FRONTIER
+  const rankings = [
+    { value: SORT_OPTIONS.OVERALL, label: t('Overall ranking'), icon: Trophy },
+    { value: SORT_OPTIONS.CODING, label: t('Coding ranking'), icon: Code },
     {
-      value: SORT_OPTIONS.CHAT,
-      label: t('Chat capability'),
-      icon: MessageSquare,
+      value: SORT_OPTIONS.REASONING,
+      label: t('Research ranking'),
+      icon: FlaskConical,
     },
     {
-      value: SORT_OPTIONS.PRICE_LOW,
-      label: t('Price: Low to High'),
-      icon: ArrowDownNarrowWide,
+      value: SORT_OPTIONS.PROFESSIONAL,
+      label: t('Professional work ranking'),
+      icon: BriefcaseBusiness,
     },
     {
-      value: SORT_OPTIONS.PRICE_HIGH,
-      label: t('Price: High to Low'),
-      icon: ArrowDownWideNarrow,
+      value: SORT_OPTIONS.KNOWLEDGE,
+      label: t('Knowledge Q&A ranking'),
+      icon: BookOpen,
     },
-    { value: SORT_OPTIONS.NAME, label: t('Name'), icon: ArrowDownAZ },
   ] as const
+  const sortingOptions = isFrontier
+    ? rankings
+    : ([
+        { value: SORT_OPTIONS.BEST_VALUE, label: t('Best Value'), icon: Star },
+        ...rankings,
+        {
+          value: SORT_OPTIONS.PRICE_LOW,
+          label: t('Price: Low to High'),
+          icon: ArrowDownNarrowWide,
+        },
+        {
+          value: SORT_OPTIONS.PRICE_HIGH,
+          label: t('Price: High to Low'),
+          icon: ArrowDownWideNarrow,
+        },
+        { value: SORT_OPTIONS.NAME, label: t('Name'), icon: ArrowDownAZ },
+      ] as const)
 
   const handleTokenUnitChange = (value: string) => {
     props.onTokenUnitChange(value as TokenUnit)
@@ -172,13 +202,13 @@ export function PricingToolbar(props: PricingToolbarProps) {
 
   return (
     <section className='flex flex-col gap-3'>
-      <div className='flex flex-col gap-3'>
-        <section className='space-y-2'>
+      <div className='grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-3'>
+        <section className={filterRow}>
           <h2
             id={sortingRulesLabelId}
             className='text-muted-foreground text-xs font-semibold'
           >
-            {t('Sorting rules')}
+            {isFrontier ? t('Score ranking') : t('Sorting rules')}
           </h2>
           <RadioGroup
             aria-labelledby={sortingRulesLabelId}
@@ -189,17 +219,20 @@ export function PricingToolbar(props: PricingToolbarProps) {
               )
               if (option) props.onSortingRuleChange(option.value)
             }}
-            className='flex flex-wrap'
+            className={filterOptions}
           >
             {sortingOptions.map(({ value, label, icon: Icon }) => (
               <Radio.Root
                 key={value}
                 value={value}
-                className='group border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground data-checked:border-primary/50 data-checked:bg-primary/10 data-checked:text-foreground focus-visible:ring-ring/50 relative inline-flex min-h-9 items-center justify-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1'
+                className={cn(
+                  filterChip,
+                  'group border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground data-checked:border-primary/50 data-checked:bg-primary/10 data-checked:text-foreground outline-none'
+                )}
               >
                 <Icon
                   aria-hidden='true'
-                  className='group-data-checked:text-primary size-4 shrink-0'
+                  className='group-data-checked:text-primary size-3.5 shrink-0'
                 />
                 {label}
               </Radio.Root>
@@ -207,11 +240,11 @@ export function PricingToolbar(props: PricingToolbarProps) {
           </RadioGroup>
         </section>
 
-        <section aria-label={t('Provider')} className='space-y-2'>
+        <section aria-label={t('Vendor')} className={filterRow}>
           <h2 className='text-muted-foreground text-xs font-semibold'>
-            {t('Provider')}
+            {t('Vendor')}
           </h2>
-          <div className='flex flex-wrap gap-2' role='group'>
+          <div className={filterOptions} role='group'>
             {props.vendors.map((vendor) => {
               const selected = props.vendorFilters.includes(vendor.name)
               const count = props.models.filter(
@@ -225,7 +258,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
                   aria-pressed={selected}
                   onClick={() => props.onVendorToggle(vendor.name)}
                   className={cn(
-                    'inline-flex min-h-9 items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors',
+                    filterChip,
                     selected
                       ? 'border-primary/50 bg-primary/10 text-foreground'
                       : 'border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
@@ -233,7 +266,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
                 >
                   {vendor.icon && (
                     <span className='shrink-0'>
-                      {getLobeIcon(vendor.icon, 18)}
+                      {getLobeIcon(vendor.icon, 15)}
                     </span>
                   )}
                   <span className='max-w-40 truncate'>{vendor.name}</span>
@@ -246,11 +279,11 @@ export function PricingToolbar(props: PricingToolbarProps) {
           </div>
         </section>
 
-        <section aria-label={t('Pricing group')} className='space-y-2'>
+        <section aria-label={t('Pricing group')} className={filterRow}>
           <h2 className='text-muted-foreground text-xs font-semibold'>
             {t('Pricing group')}
           </h2>
-          <div className='flex flex-wrap gap-2' role='group'>
+          <div className={filterOptions} role='group'>
             {props.groups.map((group) => {
               const selected = props.groupFilters.includes(group)
               const count = props.models.filter((model) =>
@@ -259,14 +292,15 @@ export function PricingToolbar(props: PricingToolbarProps) {
               const ratio = formatGroupRatio(
                 getConfiguredGroupRatio(props.groupRatios, group)
               )
-              return (
+              const remark = props.groupRemarks[group]
+              const button = (
                 <button
                   key={group}
                   type='button'
                   aria-pressed={selected}
                   onClick={() => props.onGroupToggle(group)}
                   className={cn(
-                    'inline-flex min-h-9 items-center gap-2 rounded-md border px-3 py-1.5 text-sm transition-colors',
+                    filterChip,
                     selected
                       ? 'border-primary/50 bg-primary/10 text-foreground'
                       : 'border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
@@ -285,19 +319,47 @@ export function PricingToolbar(props: PricingToolbarProps) {
                   </span>
                 </button>
               )
+              if (!remark) return button
+              return (
+                <Tooltip key={group}>
+                  <TooltipTrigger render={button} closeOnClick={false} />
+                  <TooltipContent
+                    side='top'
+                    className='max-w-72 wrap-anywhere whitespace-pre-wrap'
+                  >
+                    {remark}
+                  </TooltipContent>
+                </Tooltip>
+              )
             })}
           </div>
         </section>
       </div>
 
       <div className='border-border/70 flex flex-wrap items-center gap-2 border-t pt-3'>
-        <div className='flex min-w-0 grow basis-72 items-center justify-between gap-2'>
+        <div className='flex min-w-0 grow basis-80 items-center gap-3'>
           <SearchBar
             value={props.searchInput}
             onChange={props.onSearchChange}
             onClear={props.onClearSearch}
             className='w-full max-w-56 min-w-0'
           />
+          <a
+            href={
+              props.leaderboardKind && props.leaderboardKind !== 'overall'
+                ? `https://aihot.news/leaderboard/category/${props.leaderboardKind}`
+                : 'https://aihot.news/leaderboard'
+            }
+            target='_blank'
+            rel='noreferrer'
+            className='text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-0.5 text-xs whitespace-nowrap underline-offset-4 hover:underline'
+          >
+            {t('Model rankings')}
+            <ArrowUpRight aria-hidden='true' className='size-3.5' />
+          </a>
+        </div>
+
+        <div className='flex flex-wrap items-center gap-2'>
           <SegmentedControl
             options={[
               { value: PRICING_CURRENCIES.CNY, label: '¥ CNY' },
@@ -307,9 +369,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
             onChange={handleCurrencyChange}
             ariaLabel={t('Currency')}
           />
-        </div>
 
-        <div className='flex flex-wrap items-center gap-2'>
           <SegmentedControl
             options={[
               { value: 'M', label: '/1M' },
@@ -331,6 +391,19 @@ export function PricingToolbar(props: PricingToolbarProps) {
                 value: VIEW_MODES.TABLE,
                 icon: Table2,
                 tooltip: t('Table view'),
+              },
+              {
+                value: VIEW_MODES.FRONTIER,
+                icon: ChartScatter,
+                tooltip: t('Price vs. score'),
+                label: (
+                  <>
+                    <span className='hidden sm:inline'>
+                      {t('Price vs. score')}
+                    </span>
+                    <span className='sm:hidden'>{t('Chart')}</span>
+                  </>
+                ),
               },
             ]}
             value={props.viewMode}

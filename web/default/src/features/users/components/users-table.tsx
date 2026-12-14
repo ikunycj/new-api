@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
+import type { SortingState } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -26,7 +27,9 @@ import {
   DISABLED_ROW_MOBILE,
   DataTablePage,
   useDataTable,
+  useDebouncedColumnFilter,
 } from '@/components/data-table'
+import { Input } from '@/components/ui/input'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 
@@ -37,7 +40,7 @@ import {
   getUserRoleOptions,
   isUserDeleted,
 } from '../constants'
-import type { User } from '../types'
+import { userSortBySchema, type User } from '../types'
 import { DataTableBulkActions } from './data-table-bulk-actions'
 import { useUsersColumns } from './users-columns'
 import { useUsers } from './users-provider'
@@ -53,6 +56,11 @@ export function UsersTable() {
   const columns = useUsersColumns()
   const { refreshTrigger } = useUsers()
   const isMobile = useMediaQuery('(max-width: 640px)')
+  const search = route.useSearch()
+  const navigate = route.useNavigate()
+  const sorting: SortingState = search.sort_by
+    ? [{ id: search.sort_by, desc: search.sort_order !== 'asc' }]
+    : []
 
   const {
     globalFilter,
@@ -63,11 +71,12 @@ export function UsersTable() {
     onPaginationChange,
     ensurePageInRange,
   } = useTableUrlState({
-    search: route.useSearch(),
-    navigate: route.useNavigate(),
+    search,
+    navigate,
     pagination: { defaultPage: 1, defaultPageSize: isMobile ? 10 : 20 },
     globalFilter: { enabled: true, key: 'filter' },
     columnFilters: [
+      { columnId: 'ip', searchKey: 'ip', type: 'string' },
       { columnId: 'status', searchKey: 'status', type: 'array' },
       { columnId: 'role', searchKey: 'role', type: 'array' },
       {
@@ -80,20 +89,15 @@ export function UsersTable() {
       },
     ],
   })
-  const statusFilter =
-    (columnFilters.find((filter) => filter.id === 'status')?.value as
-      | string[]
-      | undefined) ?? []
-  const roleFilter =
-    (columnFilters.find((filter) => filter.id === 'role')?.value as
-      | string[]
-      | undefined) ?? []
-  const groupFilter =
-    (
-      columnFilters.find((filter) => filter.id === 'group')?.value as
-        | string[]
-        | undefined
-    )?.[0] ?? ''
+  const ipFilter = useDebouncedColumnFilter({
+    columnFilters,
+    columnId: 'ip',
+    onColumnFiltersChange,
+  })
+  const ip = search.ip?.trim()
+  const status = search.status?.[0]
+  const role = search.role?.[0]
+  const group = search.group
 
   const { data: groupsData } = useQuery({
     queryKey: ['groups'],
@@ -108,30 +112,33 @@ export function UsersTable() {
       pagination.pageIndex + 1,
       pagination.pageSize,
       globalFilter,
-      statusFilter,
-      roleFilter,
-      groupFilter,
+      ip,
+      status,
+      role,
+      group,
+      search.sort_by,
+      search.sort_order,
       refreshTrigger,
     ],
     queryFn: async () => {
-      const hasFilter = globalFilter?.trim()
-      const hasColumnFilter =
-        statusFilter.length > 0 || roleFilter.length > 0 || Boolean(groupFilter)
+      const hasFilter = globalFilter?.trim() || ip || status || role || group
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
+        sort_by: search.sort_by,
+        sort_order: search.sort_order,
       }
 
-      const result =
-        hasFilter || hasColumnFilter
-          ? await searchUsers({
-              ...params,
-              keyword: globalFilter,
-              status: statusFilter[0] ?? '',
-              role: roleFilter[0] ?? '',
-              group: groupFilter,
-            })
-          : await getUsers(params)
+      const result = hasFilter
+        ? await searchUsers({
+            ...params,
+            keyword: globalFilter,
+            ip,
+            status,
+            role,
+            group,
+          })
+        : await getUsers(params)
 
       if (!result.success) {
         toast.error(
@@ -174,6 +181,20 @@ export function UsersTable() {
     onPaginationChange,
     onGlobalFilterChange,
     onColumnFiltersChange,
+    sorting,
+    onSortingChange: (updater) => {
+      const [next] = typeof updater === 'function' ? updater(sorting) : updater
+      const order = next?.desc ? 'desc' : 'asc'
+      void navigate({
+        search: (prev) => ({
+          ...prev,
+          page: undefined,
+          sort_by: next ? userSortBySchema.parse(next.id) : undefined,
+          sort_order: next ? order : undefined,
+        }),
+      })
+    },
+    manualSorting: true,
     manualPagination: true,
     manualFiltering: true,
     totalCount: data?.total || 0,
@@ -194,6 +215,19 @@ export function UsersTable() {
       applyHeaderSize
       toolbarProps={{
         searchPlaceholder: t('Filter by username, name, email or remark...'),
+        additionalSearch: (
+          <Input
+            type='search'
+            aria-label='按注册、最近登录或最近使用 IP 筛选'
+            placeholder='注册、登录或使用 IP'
+            value={ipFilter.inputValue}
+            onChange={ipFilter.onChange}
+            onCompositionStart={ipFilter.onCompositionStart}
+            onCompositionEnd={ipFilter.onCompositionEnd}
+            className='w-full sm:w-[180px]'
+          />
+        ),
+        onReset: ipFilter.resetInput,
         filters: [
           {
             columnId: 'status',

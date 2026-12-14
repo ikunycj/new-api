@@ -26,7 +26,11 @@ import { LogStatCards } from '@/features/dashboard/components/models/log-stat-ca
 import { ModelCharts } from '@/features/dashboard/components/models/model-charts'
 import { UserCharts } from '@/features/dashboard/components/users/user-charts'
 import { DEFAULT_TIME_GRANULARITY } from '@/features/dashboard/constants'
-import type { ConsoleChartRange, DashboardFilters } from '@/features/dashboard/types'
+import { usageChartData } from '@/features/dashboard/lib/usage-chart'
+import type {
+  ConsoleChartRange,
+  DashboardFilters,
+} from '@/features/dashboard/types'
 import dayjs from '@/lib/dayjs'
 
 export type AdminAnalyticsSection = 'overview' | 'flow'
@@ -55,32 +59,45 @@ export function AdminAnalytics(props: AdminAnalyticsProps) {
   return (
     <div className='space-y-3 sm:space-y-4'>
       <LogStatCards includeAdminData adminData={props.adminData} />
-      {coverage && (start < end ? (
-        <HourlyCharts filters={props.filters} start={start} end={end} />
-      ) : (
-        <p className='text-muted-foreground text-xs'>已发布区间内暂无完整小时，图表待更新。</p>
-      ))}
+      {coverage &&
+        (start < end ? (
+          <HourlyCharts
+            revision={coverage.revision}
+            filters={props.filters}
+            start={start}
+            end={end}
+          />
+        ) : (
+          <p className='text-muted-foreground text-xs'>
+            所选时段没有完整的小时明细。
+          </p>
+        ))}
     </div>
   )
 }
 
-function HourlyCharts(props: { filters: DashboardFilters; start: number; end: number }) {
+function HourlyCharts(props: {
+  revision: number
+  filters: DashboardFilters
+  start: number
+  end: number
+}) {
   const [topUserLimit, setTopUserLimit] = useState(10)
-  const timeGranularity = props.filters.time_granularity ?? DEFAULT_TIME_GRANULARITY
+  const timeGranularity =
+    props.filters.time_granularity ?? DEFAULT_TIME_GRANULARITY
   const range = useMemo<ConsoleChartRange>(
     () => ({
-      scope: 'console',
+      revision: props.revision,
       start_timestamp: props.start,
       end_timestamp: props.end - 1,
     }),
-    [props.start, props.end]
+    [props.start, props.end, props.revision]
   )
   const usage = useQuery({
     queryKey: ['admin-console-usage', range],
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       const response = await getUserQuotaDates(range, true)
-      if (!response.success) throw new Error('用量统计加载失败')
-      return response.data
+      return usageChartData(client, response, '用量统计加载失败')
     },
     staleTime: 60_000,
     refetchOnWindowFocus: false,
@@ -91,11 +108,13 @@ function HourlyCharts(props: { filters: DashboardFilters; start: number; end: nu
   return (
     <div className='grid gap-3 md:grid-cols-2'>
       <p className='text-muted-foreground col-span-full text-xs tabular-nums'>
-        图表按完整小时统计，{dayjs.unix(props.start).format('YYYY-MM-DD HH:mm')} 至{' '}
-        {dayjs.unix(props.end).format('YYYY-MM-DD HH:mm')}
+        图表按完整小时统计，{dayjs.unix(props.start).format('YYYY-MM-DD HH:mm')}{' '}
+        至 {dayjs.unix(props.end).format('YYYY-MM-DD HH:mm')}
       </p>
       {usage.isError ? (
-        <p role='alert' className='text-destructive col-span-full text-sm'>用量统计加载失败</p>
+        <p role='alert' className='text-destructive col-span-full text-sm'>
+          用量统计加载失败
+        </p>
       ) : (
         <>
           <ConsumptionDistributionChart

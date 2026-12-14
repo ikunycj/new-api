@@ -16,11 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
+import { Skeleton } from '@/components/ui/skeleton'
 
 import {
   LoadingSkeleton,
@@ -33,7 +34,13 @@ import {
 import { PRICING_CURRENCIES, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
-import { expandModelsByGroup, getCatalogGroups } from './lib/model-helpers'
+import {
+  expandModelsByGroup,
+  getCatalogGroups,
+  getConfiguredGroupRatio,
+} from './lib/model-helpers'
+
+const PriceFrontier = lazy(() => import('./components/price-frontier'))
 
 export function Pricing() {
   const { t } = useTranslation()
@@ -46,6 +53,7 @@ export function Pricing() {
     vendors,
     groupRatio,
     catalogGroups,
+    groupRemarks,
     endpointMap,
     isLoading,
     priceRate,
@@ -65,6 +73,9 @@ export function Pricing() {
   const {
     searchInput,
     sortingRule,
+    leaderboardKind,
+    leaderboardUnavailable,
+    loadingLeaderboards,
     vendorFilters,
     groupFilters,
     tokenUnit,
@@ -114,6 +125,25 @@ export function Pricing() {
       )
     }
 
+    if (viewMode === VIEW_MODES.FRONTIER && leaderboardKind) {
+      const placeholder = <Skeleton className='h-64 w-full lg:h-96' />
+      if (loadingLeaderboards) return placeholder
+      if (leaderboardUnavailable) return null
+      return (
+        <Suspense fallback={placeholder}>
+          <PriceFrontier
+            models={filteredModels}
+            groups={groupFilters}
+            kind={leaderboardKind}
+            tokenUnit={tokenUnit}
+            showInCny={showPricesInCny}
+            usdExchangeRate={usdExchangeRate}
+            onModelClick={handleModelClick}
+          />
+        </Suspense>
+      )
+    }
+
     if (viewMode === VIEW_MODES.CARD) {
       return (
         <ModelCardGrid
@@ -130,6 +160,11 @@ export function Pricing() {
     return (
       <PricingTable
         models={filteredModels}
+        groups={availableGroups.map((group) => ({
+          group,
+          label: catalogGroups[group] || group,
+          ratio: getConfiguredGroupRatio(groupRatio, group),
+        }))}
         priceRate={priceRate}
         usdExchangeRate={usdExchangeRate}
         tokenUnit={tokenUnit}
@@ -164,6 +199,7 @@ export function Pricing() {
             onSearchChange={setSearchInput}
             onClearSearch={clearSearch}
             sortingRule={sortingRule}
+            leaderboardKind={leaderboardKind}
             onSortingRuleChange={setSortingRule}
             tokenUnit={tokenUnit}
             onTokenUnitChange={setTokenUnit}
@@ -178,10 +214,16 @@ export function Pricing() {
             vendors={vendors || []}
             groups={availableGroups}
             groupLabels={catalogGroups || {}}
+            groupRemarks={groupRemarks}
             groupRatios={groupRatio || {}}
             models={models || []}
           />
 
+          {leaderboardUnavailable && (
+            <span role='status' className='text-muted-foreground -my-2 text-xs'>
+              {t('No ranking data available')}
+            </span>
+          )}
           {renderPricingContent()}
         </main>
 

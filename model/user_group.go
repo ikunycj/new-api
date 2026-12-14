@@ -97,9 +97,7 @@ func (group *UserGroup) BeforeUpdate(_ *gorm.DB) error {
 	return nil
 }
 
-// EnsureDefaultUserGroup makes the built-in default group available after
-// migration and is safe to call repeatedly. Its configuration is mutable,
-// but its identity cannot be deleted.
+// EnsureDefaultUserGroup inserts the built-in group without replacing its configuration.
 func EnsureDefaultUserGroup() error {
 	if DB == nil {
 		return errors.New("database is not initialized")
@@ -172,11 +170,13 @@ func listUserGroupSummariesAt(now time.Time) ([]UserGroupSummary, error) {
 		return nil, errors.New("log database is not initialized")
 	}
 
-	todayStart, tomorrowStart, _, rollingMonthStart, _ := adminConsoleTimeBounds(now)
+	todayStart := localDayStart(now)
+	tomorrowStart := nextLocalDay(todayStart)
+	rollingMonthStart := localDayStart(now.AddDate(0, 0, -29))
 	var activityRows []userGroupActivityRow
-	if err := LOG_DB.Model(&Log{}).
-		Select("user_id, MAX(created_at) AS last_active_at").
-		Where("type = ? AND user_id <> 0 AND created_at >= ? AND created_at < ?", LogTypeConsume, rollingMonthStart, tomorrowStart).
+	if err := LOG_DB.Model(&usageUserDay{}).
+		Select("user_id, MAX(day) AS last_active_at").
+		Where("user_id <> 0 AND day >= ? AND day < ?", rollingMonthStart, tomorrowStart).
 		Group("user_id").
 		Scan(&activityRows).Error; err != nil {
 		return nil, err

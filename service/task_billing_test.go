@@ -22,6 +22,14 @@ import (
 	"gorm.io/gorm"
 )
 
+// The unit fixture has no PostgreSQL transaction ID. Publication is tested on PostgreSQL.
+type taskUsageEvent struct {
+	model.UsageEvent `gorm:"embedded"`
+	IngestXID        int64 `gorm:"column:ingest_xid;default:0"`
+}
+
+func (taskUsageEvent) TableName() string { return "usage_events" }
+
 func TestMain(m *testing.M) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -46,6 +54,8 @@ func TestMain(m *testing.M) {
 		&model.User{},
 		&model.Token{},
 		&model.Log{},
+		&taskUsageEvent{},
+		&model.UsageIncident{},
 		&model.Channel{},
 		&model.TopUp{},
 		&model.UserSubscription{},
@@ -69,6 +79,8 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM users")
 		model.DB.Exec("DELETE FROM tokens")
 		model.DB.Exec("DELETE FROM logs")
+		model.DB.Exec("DELETE FROM usage_events")
+		model.DB.Exec("DELETE FROM usage_incidents")
 		model.DB.Exec("DELETE FROM channels")
 		model.DB.Exec("DELETE FROM top_ups")
 		model.DB.Exec("DELETE FROM user_subscriptions")
@@ -364,6 +376,11 @@ func getLastLog(t *testing.T) *model.Log {
 	if err != nil {
 		return nil
 	}
+	if log.EventID != "" {
+		var event model.UsageEvent
+		require.NoError(t, model.LOG_DB.Where("event_id=?", log.EventID).First(&event).Error)
+		log.Quota = int(event.Quota)
+	}
 	return &log
 }
 
@@ -407,6 +424,11 @@ func TestRefundTaskQuota_Wallet(t *testing.T) {
 	assert.Equal(t, model.LogTypeRefund, log.Type)
 	assert.Equal(t, preConsumed, log.Quota)
 	assert.Equal(t, "test-model", log.ModelName)
+	var refund model.UsageEvent
+	require.NoError(t, model.LOG_DB.First(&refund, "event_id = ?", "task:refund:"+task.TaskID).Error)
+	assert.Equal(t, refund.EventID, log.EventID)
+	assert.Equal(t, task.TaskID, refund.TaskID)
+	assert.Equal(t, int64(preConsumed), refund.Quota)
 }
 
 func TestRefundTaskQuota_Subscription(t *testing.T) {

@@ -16,59 +16,27 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
-
-import { cn } from '@/lib/utils'
-
-export interface PriceValueComparisonProps {
-  current: ReactNode
-  official?: ReactNode
-  unit?: ReactNode
-  className?: string
-  currentClassName?: string
-  officialClassName?: string
-  unitClassName?: string
+interface PriceValueComparisonProps {
+  label: string
+  current?: string
+  official?: string
 }
 
-export function PriceValueComparison(props: PriceValueComparisonProps) {
-  const { t } = useTranslation()
-  const hasOfficialPrice = props.official !== undefined
-
+export function PriceValueComparison({
+  label,
+  current,
+  official,
+}: PriceValueComparisonProps) {
   return (
-    <span className={cn('block max-w-full min-w-0', props.className)}>
-      <span
-        className={cn(
-          'block font-mono text-sm tabular-nums',
-          hasOfficialPrice && 'text-primary font-semibold',
-          props.currentClassName
-        )}
-      >
-        {props.current}
+    <span className='text-muted-foreground block text-xs! leading-5 whitespace-nowrap'>
+      {label}
+      <span className='text-primary ms-0.5 font-mono text-sm font-semibold tabular-nums'>
+        {current ?? '–'}
       </span>
-      {hasOfficialPrice && (
-        <span
-          className={cn(
-            'text-muted-foreground/60 mt-0.5 block whitespace-nowrap text-[11px] leading-4',
-            props.officialClassName
-          )}
-        >
-          {t('Official list price')}:{' '}
-          <del className='font-mono tabular-nums decoration-current'>
-            {props.official}
-          </del>
-        </span>
-      )}
-      {props.unit !== undefined && (
-        <span
-          className={cn(
-            'text-muted-foreground/50 block text-[10px]',
-            props.unitClassName
-          )}
-        >
-          {props.unit}
-        </span>
-      )}
+      <span className='mx-1'>/</span>
+      <del className='text-muted-foreground font-mono text-xs! tabular-nums line-through'>
+        {official ?? '–'}
+      </del>
     </span>
   )
 }

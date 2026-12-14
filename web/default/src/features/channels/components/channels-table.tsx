@@ -288,7 +288,6 @@ export function ChannelsTable() {
       const snapshot = Date.now()
       if (shouldSearch) {
         const result = await searchChannels({
-          view: 'basic',
           keyword: globalFilter,
           model: modelFilter,
           group:
@@ -312,7 +311,6 @@ export function ChannelsTable() {
         return { ...result, snapshot }
       } else {
         const result = await getChannels({
-          view: 'basic',
           group:
             groupFilter.length > 0 && !groupFilter.includes('all')
               ? groupFilter[0]

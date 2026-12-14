@@ -39,7 +39,11 @@ import {
 import { formatChannelDisplayName } from '@/features/admin-console/channel-display'
 import { getPricingGroups } from '@/features/channels/api'
 import { processChartData } from '@/features/dashboard/lib'
-import type { ConsoleChartRange, DashboardMetric, QuotaDataItem } from '@/features/dashboard/types'
+import type {
+  ConsoleChartRange,
+  DashboardMetric,
+  QuotaDataItem,
+} from '@/features/dashboard/types'
 import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
 import { useThemeRadiusPx } from '@/lib/theme-radius'
 import { formatChartTime, type TimeGranularity } from '@/lib/time'
@@ -89,19 +93,21 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
     refetchInterval: false,
     refetchIntervalInBackground: false,
   })
-  const { start_timestamp, end_timestamp } = props.consoleRange
+  const { start_timestamp, end_timestamp, revision } = props.consoleRange
   const timezoneOffset = new Date().getTimezoneOffset()
   const cacheTrendQuery = useQuery({
     queryKey: [
       'admin-console-cache-trend',
+      revision,
       props.dimension,
       start_timestamp,
       end_timestamp,
       props.timeGranularity,
       timezoneOffset,
     ],
-    queryFn: () =>
-      getAdminConsoleCacheTrend({
+    queryFn: ({ client }) =>
+      getAdminConsoleCacheTrend(client, {
+        revision,
         dimension: props.dimension,
         start_timestamp,
         end_timestamp,
@@ -550,7 +556,9 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
           </span>
         </div>
         {cacheTrendQuery.isError && (
-          <p role='alert' className='text-destructive pl-8 text-xs'>缓存趋势加载失败</p>
+          <p role='alert' className='text-destructive pl-8 text-xs'>
+            缓存趋势加载失败
+          </p>
         )}
         {cacheTrendHasSeries && (
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 pl-8 text-xs tabular-nums'>

@@ -1,6 +1,6 @@
 ---
 name: deploy-new-api
-description: Build, deploy, verify, diagnose, and roll back QuantumNous/new-api from the workstation to the selected SSH deployment host (`aliyun` for development, `alltokenapi` production, or `ikun.love` production), using a locally cross-compiled Linux binary and the existing Docker image. Use for new-api releases, `/opt/new-api`, PostgreSQL/Redis coexistence, artifact upload, failed remote Docker builds, production health checks, or rollback work.
+description: Build, deploy, verify, diagnose, and roll back QuantumNous/new-api from the workstation to the selected SSH deployment host (`aliyun` for development or `ikun.love` for production), using a locally cross-compiled Linux binary and the existing Docker image. Use for new-api releases, `/opt/new-api`, PostgreSQL/Redis coexistence, artifact upload, failed remote Docker builds, production health checks, or rollback work.
 ---
 
 # Deploy new-api
@@ -9,11 +9,10 @@ Deploy the latest commit on the branch assigned to the selected host without com
 
 ## Select the deployment host first
 
-Before every deployment, confirm the target SSH alias and environment with the user. The supported choices are `aliyun` (development), `alltokenapi` (production), and `ikun.love` (production). Do not infer the target from the current branch, historical notes, DNS, or the last deployment. Set the selected SSH alias as `$deployHost` and use it consistently for all remote commands. The host table in [references/production-topology.md](references/production-topology.md) supplies the branch and remote overrides for the selected target.
+Before every deployment, confirm the target SSH alias and environment with the user. The supported choices are `aliyun` (development) and `ikun.love` (production). Do not infer the target from the current branch, historical notes, DNS, or the last deployment. Set the selected SSH alias as `$deployHost` and use it consistently for all remote commands. The host table in [references/production-topology.md](references/production-topology.md) supplies the branch and remote overrides for the selected target.
 
 - `aliyun`: development/test server. Follow the test-topology constraints in `AGENTS.md`: the remote service and the local development process intentionally use `NODE_TYPE=master` and share the Aliyun test PostgreSQL/Redis, which remain isolated from production.
-- `alltokenapi`: production server. Deploy only the configured production branch (`master` unless the topology is deliberately changed), use the production authorization gate, verify live DNS, and run the rollback checks below.
-- `ikun.love`: production server for `https://ikun.love`. Deploy only `origin/ikun.love`. Verify the application's live Compose project, image, and data containers against the topology reference. This target also requires the production authorization gate, live DNS verification, and rollback checks below.
+- `ikun.love`: production server for `https://ikun.love`. Deploy only `origin/ikun.love`. Verify the application's live Compose project, image, and data containers against the topology reference. This target requires the production authorization gate, live DNS verification, and rollback checks below.
 
 ## Require the latest target branch
 
@@ -33,11 +32,11 @@ Stop if the local branch is missing, any SHA differs, the remote query fails, or
 
 ## Enforce the safety contract
 
-1. Require the selected deployment host in the current conversation before any deployment. For `alltokenapi` and `ikun.love`, also require explicit authorization before a remote write, image retag, container recreation, or production restart. Read-only inspection and local builds are allowed after the host is selected.
+1. Require the selected deployment host in the current conversation before any deployment. For production, also require explicit authorization before a remote write, image retag, container recreation, or production restart. Read-only inspection and local builds are allowed after the host is selected.
 2. Inspect repository instructions and `git status` first. Preserve unrelated dirty files; build only the verified latest commit on the selected target branch from a detached clean worktree.
 3. Never print, upload, replace, or commit `.env` values. Never overwrite `/opt/new-api/.env`, `data`, or `logs`.
 4. Use the selected target's verified Compose files, project, and existing PostgreSQL, Redis, and Docker network. Keep both data containers running during the release.
-5. Never run a source or multi-stage Docker build on the production host. Its memory is insufficient and a failed build can OOM-kill Docker.
+5. Never run a source or multi-stage Docker build on the production host. Build on the workstation to avoid exhausting server memory.
 6. Keep a rollback image until the new release passes local and public checks.
 7. Verify every destructive cleanup target is inside the expected temporary directory before removal.
 

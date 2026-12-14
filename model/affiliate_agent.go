@@ -71,8 +71,3 @@ func removeAffiliateMembershipWithTx(tx *gorm.DB, userID int) error {
 	}
 	return tx.Where("user_id = ?", userID).Delete(&AffiliateUserOverride{}).Error
 }
-
-func backfillAffiliateAgentRoles() error {
-	return DB.Model(&User{}).Where("role = ? AND id IN (?)", common.RoleCommonUser,
-		DB.Model(&AffiliateUserOverride{}).Select("user_id")).Update("role", common.RoleAgent).Error
-}

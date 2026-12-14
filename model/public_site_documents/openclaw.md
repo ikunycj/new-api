@@ -37,7 +37,7 @@ openclaw.json
   models: {
     mode: "merge",
     providers: {
-      alltokenapi: {
+      gateway: {
         baseUrl: "__NEW_API_SERVER_ADDRESS__/v1",
         apiKey: "此处替换为 API Key",
         api: "openai-responses",
@@ -53,7 +53,7 @@ openclaw.json
   agents: {
     defaults: {
       model: {
-        primary: "alltokenapi/此处替换为准确的模型 ID",
+        primary: "gateway/此处替换为准确的模型 ID",
       },
     },
   },
@@ -74,12 +74,12 @@ OpenClaw 允许注释、未加引号的键和尾随逗号。请确认 apiKey 已
 
 ```
 openclaw config validate
-openclaw models list --provider alltokenapi
+openclaw models list --provider gateway
 openclaw models status
 ```
 
 - config validate 成功。
-- 模型列表中出现 alltokenapi/模型ID。
+- 模型列表中出现 gateway/模型ID。
 - models status 的默认模型与认证状态正确。
 
 需要真实发起一次最小模型请求时，可以运行以下探测命令。它会消耗少量 Token 并可能触发限流。
@@ -87,7 +87,7 @@ openclaw models status
 真实请求探测
 
 ```
-openclaw models status --probe --probe-provider alltokenapi
+openclaw models status --probe --probe-provider gateway
 ```
 
 完成后启动一个简短 Agent 任务，并在[使用日志](/usage-logs) 中确认请求模型、接口和状态。
@@ -110,7 +110,7 @@ openclaw doctor
 ```
 
 - 检查 JSON5 层级和逗号。
-- 检查 models.providers.alltokenapi.apiKey 是否已填写有效密钥。
+- 检查 models.providers.gateway.apiKey 是否已填写有效密钥。
 - 不要添加文档中不存在的字段；OpenClaw 会拒绝未知字段。
 
 ### 404 或请求路径错误
@@ -121,9 +121,9 @@ openclaw doctor
 
 ### 模型显示但无法调用
 
-- 检查 models.providers.alltokenapi.models[].id 与默认模型中的 ID 是否完全一致。
+- 检查 models.providers.gateway.models[].id 与默认模型中的 ID 是否完全一致。
 - 确认模型支持工具调用；能普通对话不代表能完成 Agent 工具循环。
-- 运行 openclaw models status --probe --probe-provider alltokenapi，区分认证、格式和模型错误。
+- 运行 openclaw models status --probe --probe-provider gateway，区分认证、格式和模型错误。
 
 ### 不确定 contextWindow 或 maxTokens
 

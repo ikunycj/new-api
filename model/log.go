@@ -11,7 +11,6 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
 
@@ -33,13 +32,6 @@ func applyExplicitLogTextFilter(tx *gorm.DB, column string, value string) (*gorm
 }
 
 func buildLogLikeCondition(column string, value string) (string, string, error) {
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		pattern, err := sanitizeClickHouseLikePattern(value)
-		if err != nil {
-			return "", "", err
-		}
-		return column + " LIKE ?", pattern, nil
-	}
 
 	pattern, err := sanitizeLikePattern(value)
 	if err != nil {
@@ -53,7 +45,7 @@ func getLogSearchUserIDs(keyword string) ([]int, error) {
 
 	var userIDs []int
 	query := DB.Unscoped().Model(&User{}).
-		Where("(username LIKE ? ESCAPE '!' OR display_name LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!' OR remark LIKE ? ESCAPE '!')", pattern, pattern, pattern, pattern).
+		Where("(username ILIKE ? ESCAPE '!' OR display_name ILIKE ? ESCAPE '!' OR email ILIKE ? ESCAPE '!' OR remark ILIKE ? ESCAPE '!')", pattern, pattern, pattern, pattern).
 		Select("id")
 	if userID, err := strconv.Atoi(strings.TrimSpace(keyword)); err == nil {
 		query = query.Or("id = ?", userID)
@@ -69,13 +61,7 @@ func escapeLikeLiteral(input string) string {
 }
 
 func buildLogContainsCondition(column string, value string) (string, string) {
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		value = strings.ReplaceAll(value, `\`, `\\`)
-		value = strings.ReplaceAll(value, "%", `\%`)
-		value = strings.ReplaceAll(value, "_", `\_`)
-		return column + " LIKE ?", "%" + value + "%"
-	}
-	return column + " LIKE ? ESCAPE '!'", "%" + escapeLikeLiteral(value) + "%"
+	return column + " ILIKE ? ESCAPE '!'", "%" + escapeLikeLiteral(value) + "%"
 }
 
 func applyLogKeywordFilter(tx *gorm.DB, keyword string) (*gorm.DB, error) {
@@ -93,7 +79,7 @@ func applyLogKeywordFilterForAudience(tx *gorm.DB, keyword string, public bool) 
 		"logs.model_name",
 		"logs.token_name",
 		"logs.username",
-		"logs." + logGroupCol,
+		"logs." + commonGroupCol,
 		"logs.request_id",
 	}
 	if !public {
@@ -124,26 +110,18 @@ func applyLogKeywordFilterForAudience(tx *gorm.DB, keyword string, public bool) 
 	return tx.Where("("+strings.Join(conditions, " OR ")+")", args...), nil
 }
 
-func sanitizeClickHouseLikePattern(input string) (string, error) {
-	input = strings.ReplaceAll(input, `\`, `\\`)
-	input = strings.ReplaceAll(input, `_`, `\_`)
-
-	if err := validateLikePattern(input); err != nil {
-		return "", err
-	}
-	return input, nil
-}
-
 type Log struct {
+	EventID             string `json:"-"`
+	UpstreamPath        string `gorm:"-" json:"-"`
 	Id                  int    `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2"`
 	UserId              int    `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1"`
-	CreatedAt           int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type;index:idx_logs_rollup_day,priority:2"`
-	Type                int    `json:"type" gorm:"index:idx_created_at_type;index:idx_logs_rollup_day,priority:1"`
+	CreatedAt           int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type"`
+	Type                int    `json:"type" gorm:"index:idx_created_at_type"`
 	Content             string `json:"content"`
 	Username            string `json:"username" gorm:"index;index:index_username_model_name,priority:2;default:''"`
 	TokenName           string `json:"token_name" gorm:"index;default:''"`
 	ModelName           string `json:"model_name" gorm:"index;index:index_username_model_name,priority:1;default:''"`
-	Quota               int    `json:"quota" gorm:"default:0"`
+	Quota               int    `json:"quota" gorm:"-"`
 	PromptTokens        int    `json:"prompt_tokens" gorm:"default:0"`
 	CompletionTokens    int    `json:"completion_tokens" gorm:"default:0"`
 	InputTokensTotal    int    `json:"input_tokens_total" gorm:"default:0"`
@@ -152,7 +130,7 @@ type Log struct {
 	CacheStatsAvailable bool   `json:"cache_stats_available"`
 	UseTime             int    `json:"use_time" gorm:"default:0"`
 	IsStream            bool   `json:"is_stream"`
-	ChannelId           int    `json:"channel" gorm:"index;index:idx_logs_rollup_day,priority:3"`
+	ChannelId           int    `json:"channel" gorm:"index"`
 	ChannelName         string `json:"channel_name" gorm:"->"`
 	TokenId             int    `json:"token_id" gorm:"default:0;index"`
 	Group               string `json:"group" gorm:"index"`
@@ -184,163 +162,7 @@ func ensureLogRequestId(log *Log) {
 
 func createLog(log *Log) error {
 	ensureLogRequestId(log)
-	err := LOG_DB.Create(log).Error
-	if err == nil || !common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
-		return err
-	}
-	switch log.Type {
-	case LogTypeConsume, LogTypeError, LogTypeRefund:
-		// Record the gap only after the source write has failed. A statistics
-		// outage must never make a successful log write fail.
-		day := localDayStart(time.Unix(log.CreatedAt, 0))
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		gapErr := LOG_DB.WithContext(ctx).Exec(`INSERT INTO console_days (bucket_start, dirty, sealed, missing)
-			VALUES (?,false,false,true) ON CONFLICT (bucket_start) DO UPDATE SET missing=true`, day).Error
-		return fmt.Errorf("写入日志失败，统计日期起点 %d，请核对明细: %w", day, errors.Join(err, gapErr))
-	}
-	return err
-}
-
-// FillUsersLastUsedAt supplies historical values for users created before the
-// persistent last-used timestamp was introduced.
-func FillUsersLastUsedAt(users []*User) error {
-	userIDs := make([]int, 0, len(users))
-	for _, user := range users {
-		if user != nil && user.LastUsedAt == 0 {
-			userIDs = append(userIDs, user.Id)
-		}
-	}
-	if len(userIDs) == 0 {
-		return nil
-	}
-
-	var lastUsedRows []struct {
-		UserId     int   `gorm:"column:user_id"`
-		LastUsedAt int64 `gorm:"column:last_used_at"`
-	}
-	if err := LOG_DB.Model(&Log{}).
-		Select("user_id, MAX(created_at) AS last_used_at").
-		Where("type = ? AND user_id IN ?", LogTypeConsume, userIDs).
-		Group("user_id").
-		Scan(&lastUsedRows).Error; err != nil {
-		return err
-	}
-
-	lastUsedByUserID := make(map[int]int64, len(lastUsedRows))
-	for _, row := range lastUsedRows {
-		lastUsedByUserID[row.UserId] = row.LastUsedAt
-	}
-	for _, user := range users {
-		if user != nil && user.LastUsedAt == 0 {
-			user.LastUsedAt = lastUsedByUserID[user.Id]
-		}
-	}
-	return nil
-}
-
-// FillUsersRecentIPs fills missing login and usage IPs from the latest
-// corresponding audit records. Empty log IPs remain empty instead of falling
-// back to an older record, because that would misrepresent the latest request.
-func FillUsersRecentIPs(users []*User) error {
-	userIDs := make([]int, 0, len(users))
-	loginMissing := make([]int, 0, len(users))
-	usedMissing := make([]int, 0, len(users))
-	for _, user := range users {
-		if user == nil {
-			continue
-		}
-		userIDs = append(userIDs, user.Id)
-		if strings.TrimSpace(user.LastLoginIP) == "" {
-			loginMissing = append(loginMissing, user.Id)
-		}
-		if strings.TrimSpace(user.LastUsedIP) == "" {
-			usedMissing = append(usedMissing, user.Id)
-		}
-	}
-	if len(userIDs) == 0 {
-		return nil
-	}
-
-	loginIPs, err := latestUserLogIPs(loginMissing, LogTypeLogin)
-	if err != nil {
-		return err
-	}
-	usedIPs, err := latestUserLogIPs(usedMissing, LogTypeConsume)
-	if err != nil {
-		return err
-	}
-	for _, user := range users {
-		if user == nil {
-			continue
-		}
-		if strings.TrimSpace(user.LastLoginIP) == "" {
-			user.LastLoginIP = loginIPs[user.Id]
-		}
-		if strings.TrimSpace(user.LastUsedIP) == "" {
-			user.LastUsedIP = usedIPs[user.Id]
-		}
-	}
-	return nil
-}
-
-func latestUserLogIPs(userIDs []int, logType int) (map[int]string, error) {
-	result := make(map[int]string, len(userIDs))
-	if len(userIDs) == 0 {
-		return result, nil
-	}
-	var latestRows []struct {
-		UserID   int   `gorm:"column:user_id"`
-		LatestAt int64 `gorm:"column:latest_at"`
-	}
-	if err := LOG_DB.Model(&Log{}).
-		Select("user_id, MAX(created_at) AS latest_at").
-		Where("user_id IN ? AND type = ?", userIDs, logType).
-		Group("user_id").
-		Scan(&latestRows).Error; err != nil {
-		return nil, err
-	}
-	if len(latestRows) == 0 {
-		return result, nil
-	}
-
-	latestAt := make([]int64, 0, len(latestRows))
-	for _, row := range latestRows {
-		latestAt = append(latestAt, row.LatestAt)
-	}
-	var rows []struct {
-		UserID    int    `gorm:"column:user_id"`
-		CreatedAt int64  `gorm:"column:created_at"`
-		ID        int    `gorm:"column:id"`
-		IP        string `gorm:"column:ip"`
-	}
-	if err := LOG_DB.Model(&Log{}).
-		Select("user_id, created_at, id, ip").
-		Where("user_id IN ? AND type = ? AND created_at IN ?", userIDs, logType, latestAt).
-		Order("created_at DESC").
-		Order("id DESC").
-		Find(&rows).Error; err != nil {
-		return nil, err
-	}
-
-	latestByUser := make(map[int]int64, len(latestRows))
-	for _, row := range latestRows {
-		latestByUser[row.UserID] = row.LatestAt
-	}
-	for _, row := range rows {
-		if latestByUser[row.UserID] != row.CreatedAt {
-			continue
-		}
-		if _, exists := result[row.UserID]; exists {
-			continue
-		}
-		result[row.UserID] = strings.TrimSpace(row.IP)
-	}
-	return result, nil
-}
-
-func clickHouseLogOrder(prefix string) string {
-	return prefix + "created_at desc, " + prefix + "request_id desc"
+	return LOG_DB.Create(log).Error
 }
 
 func assignDisplayLogIds(logs []*Log, startIdx int) {
@@ -393,7 +215,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 
 var publicLogOtherFields = []string{
 	"model_ratio", "group_ratio", "completion_ratio", "cache_tokens", "cache_ratio", "model_price",
-	"user_group_ratio", "quota_currency", "billing_usd_to_cny_rate", "legacy_cny_quota", "legacy_quota_cutover_rate", "frt", "reasoning_effort", "request_path",
+	"user_group_ratio", "quota_currency", "billing_usd_to_cny_rate", "frt", "reasoning_effort", "request_path",
 	"ws", "audio", "audio_input", "audio_output", "text_input", "text_output", "audio_ratio", "audio_completion_ratio",
 	"cache_creation_tokens", "cache_creation_ratio", "cache_creation_tokens_5m", "cache_creation_ratio_5m",
 	"cache_creation_tokens_1h", "cache_creation_ratio_1h", "cache_creation_tokens_12h", "cache_creation_ratio_12h",
@@ -406,12 +228,51 @@ var publicLogOtherFields = []string{
 	"pre_consumed_quota", "actual_quota", "login_method", "user_agent", "op",
 }
 
+// Resolve only the current page. Financial amounts belong to the usage event,
+// never to a second independently mutable copy on the diagnostic log.
+func fillLogQuotas(logs []*Log) error {
+	ids := make([]string, 0, len(logs))
+	for _, l := range logs {
+		if l.Type == LogTypeConsume || l.Type == LogTypeRefund {
+			if l.EventID == "" {
+				return errors.New("消费日志缺少用量事件标识")
+			}
+			ids = append(ids, l.EventID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []UsageEvent
+	if err := LOG_DB.Select("event_id,quota").Where("event_id IN ?", ids).Find(&rows).Error; err != nil {
+		return err
+	}
+	quotas := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		quotas[row.EventID] = row.Quota
+	}
+	for _, l := range logs {
+		if l.EventID == "" || (l.Type != LogTypeConsume && l.Type != LogTypeRefund) {
+			continue
+		}
+		quota, found := quotas[l.EventID]
+		if !found {
+			return errors.New("消费日志缺少对应的用量事件")
+		}
+		l.Quota = int(quota)
+	}
+	return nil
+}
+
 func GetLogByTokenId(tokenId int) (logs []*Log, err error) {
 	order := "id desc"
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		order = clickHouseLogOrder("")
-	}
 	err = LOG_DB.Model(&Log{}).Where("token_id = ?", tokenId).Order(order).Limit(common.MaxRecentItems).Find(&logs).Error
+	if err != nil {
+		return nil, err
+	}
+	if err = fillLogQuotas(logs); err != nil {
+		return nil, err
+	}
 	formatUserLogs(logs, 0)
 	return logs, err
 }
@@ -560,7 +421,6 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 	username := c.GetString("username")
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
-	otherStr := common.MapToJsonStr(other)
 	log := &Log{
 		UserId:            userId,
 		Username:          username,
@@ -580,15 +440,17 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 		Ip:                c.ClientIP(),
 		RequestId:         requestId,
 		UpstreamRequestId: upstreamRequestId,
-		Other:             otherStr,
+		UpstreamPath:      c.GetString(common.UpstreamPathKey),
 	}
-	err := createLog(log)
+	err := recordUsage(log, UsageCustomer, common.NodeName, other)
 	if err != nil {
 		logger.LogError(c, "failed to record log: "+err.Error())
 	}
 }
 
 type RecordConsumeLogParams struct {
+	Origin              UsageOrigin
+	EventID             string
 	ChannelId           int                    `json:"channel_id"`
 	PromptTokens        int                    `json:"prompt_tokens"`
 	CompletionTokens    int                    `json:"completion_tokens"`
@@ -607,20 +469,12 @@ type RecordConsumeLogParams struct {
 	Other               map[string]interface{} `json:"other"`
 }
 
-func quotaLogOther(other map[string]interface{}) string {
-	if other == nil {
-		other = make(map[string]interface{}, 2)
-	}
-	other["quota_currency"] = "USD"
-	other["usd_exchange_rate"] = operation_setting.USDExchangeRate
-	return common.MapToJsonStr(other)
-}
-
 func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams) {
 	if c != nil {
 		UpdateUserLastUsedIP(userId, c.ClientIP())
 	}
 	if !common.LogConsumeEnabled {
+		markUsageCaptureDisabled()
 		return
 	}
 	logger.LogInfo(c, fmt.Sprintf("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))
@@ -628,8 +482,8 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
-	otherStr := quotaLogOther(params.Other)
 	log := &Log{
+		EventID:             params.EventID,
 		UserId:              userId,
 		Username:            username,
 		CreatedAt:           createdAt,
@@ -652,29 +506,16 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		Ip:                  c.ClientIP(),
 		RequestId:           requestId,
 		UpstreamRequestId:   upstreamRequestId,
-		Other:               otherStr,
+		UpstreamPath:        c.GetString(common.UpstreamPathKey),
 	}
-	err := createLog(log)
+	err := recordUsage(log, params.Origin, common.NodeName, params.Other)
 	if err != nil {
 		logger.LogError(c, "failed to record log: "+err.Error())
-	}
-	if common.DataExportEnabled {
-		LogQuotaData(QuotaDataLogParams{
-			UserID:    userId,
-			Username:  username,
-			ModelName: params.ModelName,
-			Quota:     params.Quota,
-			CreatedAt: createdAt,
-			TokenUsed: params.PromptTokens + params.CompletionTokens,
-			UseGroup:  params.Group,
-			TokenID:   params.TokenId,
-			ChannelID: params.ChannelId,
-			NodeName:  common.NodeName,
-		})
 	}
 }
 
 type RecordTaskBillingLogParams struct {
+	EventID   string
 	UserId    int
 	LogType   int
 	Content   string
@@ -689,6 +530,7 @@ type RecordTaskBillingLogParams struct {
 
 func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	if params.LogType == LogTypeConsume && !common.LogConsumeEnabled {
+		markUsageCaptureDisabled()
 		return
 	}
 	username, _ := GetUsernameById(params.UserId, false)
@@ -700,6 +542,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	}
 	createdAt := common.GetTimestamp()
 	log := &Log{
+		EventID:   params.EventID,
 		UserId:    params.UserId,
 		Username:  username,
 		CreatedAt: createdAt,
@@ -711,28 +554,10 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 		ChannelId: params.ChannelId,
 		TokenId:   params.TokenId,
 		Group:     params.Group,
-		Other:     quotaLogOther(params.Other),
 	}
-	err := createLog(log)
+	err := recordUsage(log, UsageCustomer, params.NodeName, params.Other)
 	if err != nil {
 		common.SysLog("failed to record task billing log: " + err.Error())
-	}
-	if params.LogType == LogTypeConsume && common.DataExportEnabled {
-		nodeName := params.NodeName
-		if nodeName == "" {
-			nodeName = common.NodeName
-		}
-		LogQuotaData(QuotaDataLogParams{
-			UserID:    params.UserId,
-			Username:  username,
-			ModelName: params.ModelName,
-			Quota:     params.Quota,
-			CreatedAt: createdAt,
-			UseGroup:  params.Group,
-			TokenID:   params.TokenId,
-			ChannelID: params.ChannelId,
-			NodeName:  nodeName,
-		})
 	}
 }
 
@@ -769,22 +594,19 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 		tx = tx.Where("logs.channel_id = ?", channel)
 	}
 	if group != "" {
-		tx = tx.Where("logs."+logGroupCol+" = ?", group)
+		tx = tx.Where("logs."+commonGroupCol+" = ?", group)
 	}
 	err = tx.Model(&Log{}).Count(&total).Error
 	if err != nil {
 		return nil, 0, err
 	}
 	order := "logs.created_at desc, logs.id desc"
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		order = clickHouseLogOrder("logs.")
-	}
 	err = tx.Order(order).Limit(num).Offset(startIdx).Find(&logs).Error
 	if err != nil {
 		return nil, 0, err
 	}
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		assignDisplayLogIds(logs, startIdx)
+	if err = fillLogQuotas(logs); err != nil {
+		return nil, 0, err
 	}
 	if err = populateLogUserDetails(logs); err != nil {
 		return logs, total, err
@@ -865,7 +687,7 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 		tx = tx.Where("logs.created_at <= ?", endTimestamp)
 	}
 	if group != "" {
-		tx = tx.Where("logs."+logGroupCol+" = ?", group)
+		tx = tx.Where("logs."+commonGroupCol+" = ?", group)
 	}
 	err = tx.Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
@@ -873,15 +695,15 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 		return nil, 0, errors.New("查询日志失败")
 	}
 	order := "logs.id desc"
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		order = clickHouseLogOrder("logs.")
-	}
 	err = tx.Order(order).Limit(num).Offset(startIdx).Find(&logs).Error
 	if err != nil {
 		common.SysError("failed to search user logs: " + err.Error())
 		return nil, 0, errors.New("查询日志失败")
 	}
 
+	if err = fillLogQuotas(logs); err != nil {
+		return nil, 0, err
+	}
 	formatUserLogs(logs, startIdx)
 	return logs, total, err
 }
@@ -906,7 +728,7 @@ func querySumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, mo
 	if userId != 0 && channel != 0 {
 		return stat, errors.New("不支持按内部渠道查询")
 	}
-	tx := LOG_DB.Table("logs").Select("COALESCE(sum(quota), 0) quota")
+	tx := LOG_DB.Table("logs").Joins("JOIN (SELECT event_id,quota FROM usage_events) AS e ON e.event_id=logs.event_id").Select("COALESCE(sum(e.quota), 0) quota")
 
 	// 为rpm和tpm创建单独的查询
 	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
@@ -954,9 +776,9 @@ func querySumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, mo
 		cacheQuery = cacheQuery.Where("channel_id = ?", channel)
 	}
 	if group != "" {
-		tx = tx.Where(logGroupCol+" = ?", group)
-		rpmTpmQuery = rpmTpmQuery.Where(logGroupCol+" = ?", group)
-		cacheQuery = cacheQuery.Where(logGroupCol+" = ?", group)
+		tx = tx.Where(commonGroupCol+" = ?", group)
+		rpmTpmQuery = rpmTpmQuery.Where(commonGroupCol+" = ?", group)
+		cacheQuery = cacheQuery.Where(commonGroupCol+" = ?", group)
 	}
 
 	tx = tx.Where("type = ?", LogTypeConsume)
@@ -1023,33 +845,5 @@ func DeleteOldLogBatch(ctx context.Context, targetTimestamp int64, limit int) (i
 		return 0, ctx.Err()
 	}
 
-	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
-		// ClickHouse DELETE is a heavy mutation that rewrites data parts, so
-		// per-batch mutations would be pathologically slow. Remove all matching
-		// rows in a single synchronous mutation regardless of limit; the reported
-		// count lets the caller's progress loop complete in one pass.
-		total, err := CountOldLog(ctx, targetTimestamp)
-		if err != nil {
-			return 0, err
-		}
-		if total == 0 {
-			return 0, nil
-		}
-		if err := LOG_DB.WithContext(ctx).Exec(
-			"ALTER TABLE logs DELETE WHERE created_at < ? SETTINGS mutations_sync = 1",
-			targetTimestamp,
-		).Error; err != nil {
-			return 0, err
-		}
-		return total, nil
-	}
-
-	if common.UsingLogDatabase(common.DatabaseTypePostgreSQL) {
-		return deletePublishedLogBatch(ctx, targetTimestamp, limit)
-	}
-	result := LOG_DB.WithContext(ctx).Where("created_at < ?", targetTimestamp).Limit(limit).Delete(&Log{})
-	if nil != result.Error {
-		return 0, result.Error
-	}
-	return result.RowsAffected, nil
+	return deletePublishedLogBatch(ctx, targetTimestamp, limit)
 }

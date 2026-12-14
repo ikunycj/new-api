@@ -23,7 +23,7 @@ import type { TimeGranularity } from '@/lib/time'
 // ============================================================================
 
 export interface ConsoleChartRange {
-  scope: 'console'
+  revision: number
   start_timestamp: number
   end_timestamp: number
 }

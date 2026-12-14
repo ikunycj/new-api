@@ -35,11 +35,11 @@ export function LoadingSkeleton(props: LoadingSkeletonProps) {
       </div>
       <Skeleton className='h-10 w-full rounded-lg' />
       <FilterBarSkeleton />
-      {viewMode === VIEW_MODES.TABLE ? (
-        <TableContentSkeleton />
-      ) : (
-        <CardContentSkeleton />
+      {viewMode === VIEW_MODES.FRONTIER && (
+        <Skeleton className='h-64 w-full lg:h-96' />
       )}
+      {viewMode === VIEW_MODES.TABLE && <TableContentSkeleton />}
+      {viewMode === VIEW_MODES.CARD && <CardContentSkeleton />}
     </div>
   )
 }
@@ -127,7 +127,18 @@ function TableContentSkeleton() {
             ))}
           </div>
         </div>
-        {['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].map((skeleton) => (
+        {[
+          'one',
+          'two',
+          'three',
+          'four',
+          'five',
+          'six',
+          'seven',
+          'eight',
+          'nine',
+          'ten',
+        ].map((skeleton) => (
           <div
             key={skeleton}
             className='flex items-center gap-4 border-b px-4 py-3 last:border-b-0'

@@ -38,10 +38,10 @@ opencode.json
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "alltokenapi/此处替换为准确的模型 ID",
-  "small_model": "alltokenapi/此处替换为准确的模型 ID",
+  "model": "gateway/此处替换为准确的模型 ID",
+  "small_model": "gateway/此处替换为准确的模型 ID",
   "provider": {
-    "alltokenapi": {
+    "gateway": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "IKUN LOVE API",
       "options": {
@@ -73,7 +73,7 @@ opencode.json
 ## 4. 选择并验证模型 {#verify}
 
 1. 启动 opencode。
-2. 在 TUI 中输入 /models，选择 alltokenapi/模型ID。
+2. 在 TUI 中输入 /models，选择 gateway/模型ID。
 3. 发送一个简短提示，或执行一次非交互测试。
 4. 在 [使用日志](/usage-logs) 确认请求模型、状态和费用。
 
@@ -85,15 +85,15 @@ opencode run "只回复 OK"
 
 ## 5. 常见问题 {#troubleshooting}
 
-### /models 中没有 alltokenapi
+### /models 中没有 gateway
 
 - 检查 opencode.json 的生效范围和 JSON/JSONC 语法。
-- Provider ID 必须在 model、small_model 和 provider 配置中都写成 alltokenapi。
-- 模型必须定义在 provider.alltokenapi.models 中。
+- Provider ID 必须在 model、small_model 和 provider 配置中都写成 gateway。
+- 模型必须定义在 provider.gateway.models 中。
 
 ### 认证失败
 
-- 确认 provider.alltokenapi.options.apiKey 已替换为有效密钥。
+- 确认 provider.gateway.options.apiKey 已替换为有效密钥。
 - 如果曾使用 /connect，不要同时保留错误的 auth.json 凭据；排障时只保留一种来源。
 
 ### 404、流式输出或工具调用失败

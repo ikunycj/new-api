@@ -14,18 +14,16 @@ func setupChannelUpdateTestDB(t *testing.T) {
 	t.Helper()
 	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, testDB.AutoMigrate(&Channel{}, &Ability{}))
+	require.NoError(t, testDB.AutoMigrate(&Channel{}, &Ability{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
 
 	previousDB := DB
 	previousMainDatabaseType := common.MainDatabaseType()
 	previousLogDatabaseType := common.LogDatabaseType()
 	DB = testDB
 	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	initCol()
 	t.Cleanup(func() {
 		DB = previousDB
 		common.SetDatabaseTypes(previousMainDatabaseType, previousLogDatabaseType)
-		initCol()
 	})
 }
 
@@ -256,7 +254,7 @@ func TestUpdateChannelStatusRestoresMemoryCacheMembership(t *testing.T) {
 }
 
 func TestEditChannelByTagOnlyUpdatesOriginallyMatchedChannels(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{})
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{}, &BillingGroupRoute{}, &BillingGroupChannel{})
 	oldTag := "old"
 	newTag := "new"
 	require.NoError(t, DB.Create(&[]Channel{
@@ -287,7 +285,7 @@ func TestEditChannelByTagOnlyUpdatesOriginallyMatchedChannels(t *testing.T) {
 }
 
 func TestInheritedChannelNotesAndTagGroups(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{})
+	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{}, &BillingGroupRoute{}, &BillingGroupChannel{})
 	const builtin = "https://api.openai.com"
 	const custom = "https://example.test/proxy"
 	channels := []Channel{

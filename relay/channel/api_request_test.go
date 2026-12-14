@@ -87,6 +87,8 @@ func TestDoApiRequestEnforcesClaudeCachingOnOutboundJSON(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, response.StatusCode, string(body))
 			require.JSONEq(t, tt.want, string(body))
+			path, _, _ := strings.Cut(tt.path, "?")
+			require.Equal(t, path, ctx.GetString(common2.UpstreamPathKey))
 		})
 	}
 }

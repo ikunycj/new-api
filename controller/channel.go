@@ -83,16 +83,6 @@ func enrichCurrentChannelConcurrency(channels []*model.Channel) {
 	}
 }
 
-func enrichChannelRuntimeMetrics(channels []*model.Channel) {
-	prepareChannelListRows(channels)
-	ids := channelListIDs(channels)
-	runtimeMetrics, err := model.GetChannelRuntimeMetrics(ids, time.Now())
-	if err != nil {
-		common.SysLog("failed to load channel runtime metrics: " + err.Error())
-	}
-	applyChannelRuntimeMetrics(channels, runtimeMetrics)
-}
-
 func prepareChannelListRows(channels []*model.Channel) {
 	model.EnrichChannelIQProbeMetrics(channels)
 	for _, channel := range channels {
@@ -120,24 +110,26 @@ func applyChannelRuntimeMetrics(channels []*model.Channel, runtimeMetrics map[in
 			continue
 		}
 		metrics := runtimeMetrics[channel.Id]
-		channel.LastTestTime = channel.TestTime
-		channel.LastTestIsAuto = false
-		if metrics.LastProbeAt > channel.TestTime {
-			channel.LastTestTime = metrics.LastProbeAt
-			channel.LastTestIsAuto = true
-		}
+		channel.LastTestTime = metrics.LastTestAt
+		channel.LastTestIsAuto = metrics.LastTestOrigin == model.UsageProbe
 		channel.LastTestTTFTMs = metrics.LastTestTTFTMs
 		channel.PreviousDayProbeSuccessRate = metrics.PreviousDayProbeSuccessRate
 		channel.PreviousDayProbeSampleCount = metrics.PreviousDayProbeSampleCount
 		channel.PreviousDayAverageTTFTMs = metrics.PreviousDayAverageTTFTMs
-		channel.DailyTokens = metrics.Usage.DailyTokens
-		channel.TotalTokens = metrics.Usage.TotalTokens
+		channel.UsageCoverage = &metrics.Usage.Coverage
+		channel.DailyTokens, channel.TotalTokens = nil, nil
+		if !metrics.Usage.DailyUnavailable {
+			channel.DailyTokens = &metrics.Usage.DailyTokens
+		}
+		if !metrics.Usage.TotalUnavailable {
+			channel.TotalTokens = &metrics.Usage.TotalTokens
+		}
 		channel.DailyCostCNY = nil
 		channel.TotalCostCNY = nil
-		if !metrics.Usage.DailyCostIncomplete {
+		if channel.DailyTokens != nil && !metrics.Usage.DailyCostIncomplete {
 			channel.DailyCostCNY = channel.EstimateCostCNY(metrics.Usage.DailyBaseCostUSD, metrics.Usage.DailyBaseCostCNY)
 		}
-		if !metrics.Usage.TotalCostIncomplete {
+		if channel.TotalTokens != nil && !metrics.Usage.TotalCostIncomplete {
 			channel.TotalCostCNY = channel.EstimateCostCNY(metrics.Usage.TotalBaseCostUSD, metrics.Usage.TotalBaseCostCNY)
 		}
 	}
@@ -228,9 +220,8 @@ func GetAllChannels(c *gin.Context) {
 		}
 	}
 	prioritySort := sortOptions.SortBy == "priority" && groupFilter != ""
-	basic := c.Query("view") == "basic"
 	var priorityReference []*model.Channel
-	if groupFilter != "" && (!basic || prioritySort) {
+	if prioritySort {
 		var err error
 		priorityReference, err = loadChannelPriorityReference(groupFilter, "")
 		if err != nil {
@@ -296,14 +287,7 @@ func GetAllChannels(c *gin.Context) {
 		service.SortChannelsByPriority(channelData, priorityReference, groupFilter, sortOptions.SortOrder != "asc")
 		channelData = channelPageSlice(channelData, pageInfo.GetPage(), pageInfo.GetPageSize())
 	}
-	if basic {
-		prepareChannelListRows(channelData)
-	} else {
-		enrichChannelRuntimeMetrics(channelData)
-	}
-	if !prioritySort && len(priorityReference) > 0 {
-		service.CalculateChannelPriorityScores(channelData, priorityReference, groupFilter)
-	}
+	prepareChannelListRows(channelData)
 
 	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
 	var results []struct {
@@ -411,10 +395,9 @@ func SearchChannels(c *gin.Context) {
 	idSort, _ := strconv.ParseBool(c.Query("id_sort"))
 	sortOptions := model.NewChannelSortOptions(c.Query("sort_by"), c.Query("sort_order"), idSort)
 	prioritySort := sortOptions.SortBy == "priority" && groupFilter != ""
-	basic := c.Query("view") == "basic"
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
 	var priorityReference []*model.Channel
-	if groupFilter != "" && (!basic || prioritySort) {
+	if prioritySort {
 		var err error
 		priorityReference, err = loadChannelPriorityReference(groupFilter, modelKeyword)
 		if err != nil {
@@ -517,14 +500,7 @@ func SearchChannels(c *gin.Context) {
 		service.SortChannelsByPriority(channelData, priorityReference, groupFilter, sortOptions.SortOrder != "asc")
 	}
 	pagedData := channelPageSlice(channelData, page, pageSize)
-	if basic {
-		prepareChannelListRows(pagedData)
-	} else {
-		enrichChannelRuntimeMetrics(pagedData)
-	}
-	if !prioritySort && len(priorityReference) > 0 {
-		service.CalculateChannelPriorityScores(pagedData, priorityReference, groupFilter)
-	}
+	prepareChannelListRows(pagedData)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -554,7 +530,7 @@ func GetChannel(c *gin.Context) {
 		return
 	}
 	if channel != nil {
-		enrichChannelRuntimeMetrics([]*model.Channel{channel})
+		prepareChannelListRows([]*model.Channel{channel})
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

@@ -82,8 +82,6 @@ export function GlobalSettingsCard(props: GlobalSettingsCardProps) {
   const updateOption = useUpdateOption()
   const leaderboards = useModelLeaderboardSettings()
   const [isSaving, setIsSaving] = useState(false)
-  const isLeaderboardSyncBlockingSave =
-    leaderboards.hasChanges && leaderboards.sync.isPending
   const defaultPassThrough =
     props.defaultValues['global.pass_through_request_enabled']
   const defaultThinkingBlacklist =
@@ -151,7 +149,7 @@ export function GlobalSettingsCard(props: GlobalSettingsCardProps) {
   const pingEnabled = form.watch('general_setting.ping_interval_enabled')
 
   const onSubmit = async (values: GlobalModelSettingsFormValues) => {
-    if (isSaving || isLeaderboardSyncBlockingSave) return
+    if (isSaving) return
 
     const flattenedDefaults = canonicalizeGlobalModelSettings(
       props.defaultValues
@@ -188,11 +186,7 @@ export function GlobalSettingsCard(props: GlobalSettingsCardProps) {
       <Separator />
       <Form {...form}>
         <SettingsForm onSubmit={submit}>
-          <SettingsPageFormActions
-            onSave={submit}
-            isSaving={isSaving}
-            isSaveDisabled={isLeaderboardSyncBlockingSave}
-          />
+          <SettingsPageFormActions onSave={submit} isSaving={isSaving} />
 
           <div className='space-y-6 lg:col-span-2'>
             <FormField

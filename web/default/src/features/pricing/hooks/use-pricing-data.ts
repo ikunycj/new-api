@@ -67,6 +67,7 @@ export function usePricingData() {
     vendors: data?.vendors ?? [],
     groupRatio: data?.group_ratio ?? {},
     catalogGroups: data?.usable_group ?? {},
+    groupRemarks: data?.group_remarks ?? {},
     endpointMap: data?.supported_endpoint ?? {},
     isLoading,
     error,
