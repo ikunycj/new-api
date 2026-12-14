@@ -184,18 +184,13 @@ func GetLogCacheTrend(c *gin.Context) {
 		Granularity:    c.DefaultQuery("granularity", "hour"),
 		TimezoneOffset: timezoneOffset,
 	}
-	var trend []model.LogCacheTrendPoint
-	var err error
-	if c.Query("scope") == "console" {
-		trend, err = model.GetConsoleCacheTrend(c.Request.Context(), filters)
-	} else {
-		trend, err = model.GetLogCacheTrend(filters)
-	}
-	if err != nil {
-		common.ApiErrorMsg(c, err.Error())
+	rev, ok := usageRevision(c)
+	if !ok {
 		return
 	}
-	common.ApiSuccess(c, trend)
+	filters.Revision = rev
+	trend, err := model.GetConsoleCacheTrend(c.Request.Context(), filters)
+	writeUsageChart(c, trend, err)
 }
 
 func GetLogFilterOptions(c *gin.Context) {

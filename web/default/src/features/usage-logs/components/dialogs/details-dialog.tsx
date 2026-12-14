@@ -409,7 +409,7 @@ function BillingBreakdown(props: {
 
   rows.push({
     label: t('Total Cost'),
-    value: formatUsageLogQuota(other.legacy_cny_quota ?? log.quota, other),
+    value: formatUsageLogQuota(log.quota, other),
   })
 
   if (rows.length === 0) return null
@@ -893,7 +893,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
             <DetailRow
               label={t('Fee Amount')}
               value={formatUsageLogQuota(
-                other.fee_quota ?? other.legacy_cny_quota ?? props.log.quota,
+                other.fee_quota ?? props.log.quota,
                 other
               )}
               mono

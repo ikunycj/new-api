@@ -16,7 +16,7 @@ IKUN LOVE API 同时提供 OpenAI 兼容、Anthropic Claude Messages 兼容和 G
 
 推荐使用 CC Switch 管理 Agent 客户端配置。本站 API Key 页面支持为 Claude Code、Codex 和 Gemini CLI 发起一键导入，其他已收录客户端可按对应指南手动配置。
 
-![](/migration-doc-images/integrations/cc-switch-logo.png)
+![](./images/integrations/cc-switch-logo.png)
 
 CC Switch
 

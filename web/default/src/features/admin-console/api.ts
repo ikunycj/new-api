@@ -16,6 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { QueryClient } from '@tanstack/react-query'
+
+import { usageChartData } from '@/features/dashboard/lib/usage-chart'
 import { api } from '@/lib/api'
 import type { TimeGranularity } from '@/lib/time'
 
@@ -37,6 +40,7 @@ export interface AdminConsoleTimeRange {
 }
 
 export interface AdminConsoleCacheTrendParams extends AdminConsoleTimeRange {
+  revision: number
   dimension: AdminConsoleCacheTrendDimension
   granularity: Extract<TimeGranularity, 'hour' | 'day' | 'week'>
   timezone_offset: number
@@ -46,7 +50,7 @@ export async function getAdminConsoleStats(
   params: Required<AdminConsoleTimeRange>
 ): Promise<AdminConsoleStats> {
   const response = await api.get<AdminConsoleResponse>('/api/admin/console', {
-    params: { ...params, scope: 'range' },
+    params,
   })
   if (!response.data.success || !response.data.data) {
     throw new Error(response.data.message || '管理控制台数据加载失败')
@@ -78,14 +82,12 @@ export async function getAdminConsoleRealtimeStats(
 }
 
 export async function getAdminConsoleCacheTrend(
+  client: QueryClient,
   params: AdminConsoleCacheTrendParams
 ): Promise<AdminConsoleCacheTrendPoint[]> {
   const response = await api.get<AdminConsoleCacheTrendResponse>(
     '/api/log/cache-trend',
-    { params: { ...params, scope: 'console' } }
+    { params }
   )
-  if (!response.data.success || !response.data.data) {
-    throw new Error(response.data.message || '缓存命中率数据加载失败')
-  }
-  return response.data.data
+  return usageChartData(client, response.data, '缓存命中率数据加载失败')
 }

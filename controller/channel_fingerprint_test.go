@@ -128,7 +128,7 @@ func TestFingerprintChallengesUseRelayMappingAndHeaders(t *testing.T) {
 	for _, challenge := range challenges {
 		result := testChannelWithPromptEngine(
 			context.Background(), channel, userID, "gpt-4o", "", false,
-			modelTestTokenName, "", challenge.Prompt, channelIQTestEngineFingerprint, nil,
+			model.UsageManual, "", challenge.Prompt, channelIQTestEngineFingerprint, nil,
 		)
 		require.NoError(t, result.localErr)
 		require.NotEmpty(t, result.response)
@@ -183,7 +183,7 @@ func TestFingerprintTestPropagatesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	result := testChannelWithFingerprint(ctx, channel, userID, "gpt-4o", "", modelTestTokenName, nil)
+	result := testChannelWithFingerprint(ctx, channel, userID, "gpt-4o", "", model.UsageManual, nil)
 	require.Error(t, result.localErr)
 	assert.ErrorIs(t, result.localErr, context.Canceled)
 	assert.Empty(t, transport.snapshot())
@@ -199,7 +199,7 @@ func TestFingerprintTestPropagatesUpstreamFailure(t *testing.T) {
 	before := model.ChannelProbeState{ChannelID: channel.Id, IQLeaseUntil: now + 300, LeaseUntil: now + 220, LastSuccess: true}
 	require.NoError(t, model.DB.Create(&before).Error)
 
-	result := testChannelWithFingerprint(t.Context(), channel, userID, "gpt-4o", "", channelProbeTokenName, common.GetPointer(channelProbeLogGroupRatio))
+	result := testChannelWithFingerprint(t.Context(), channel, userID, "gpt-4o", "", model.UsageProbe, common.GetPointer(channelProbeLogGroupRatio))
 	require.Error(t, result.localErr)
 	assert.Equal(t, http.StatusServiceUnavailable, result.upstreamFailureStatus)
 	assert.Len(t, transport.snapshot(), 3)

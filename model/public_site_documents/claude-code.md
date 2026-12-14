@@ -20,27 +20,27 @@ claude update
 
 1. 从 [CC Switch 发布页](https://github.com/farion1231/cc-switch/releases) 安装并打开 CC Switch。
 
-   [![CC Switch 发布页安装包列表](/migration-doc-images/cc-switch/step-01-1520.f704c73a6eb1.webp)](/migration-doc-images/cc-switch/step-01-1520.f704c73a6eb1.webp)
+   [![CC Switch 发布页安装包列表](./images/cc-switch/step-01-1520.f704c73a6eb1.webp)](./images/cc-switch/step-01-1520.f704c73a6eb1.webp)
 
    在发布页选择适合自己设备的安装包。
 2. 在 [API Key 页面](/keys) 打开密钥的操作菜单，选择 CC Switch 导入。
 
-   [![打开 CC Switch 导入入口](/migration-doc-images/cc-switch/step-04-1520.03c352daa9ff.webp)](/migration-doc-images/cc-switch/step-04-1520.03c352daa9ff.webp)
+   [![打开 CC Switch 导入入口](./images/cc-switch/step-04-1520.03c352daa9ff.webp)](./images/cc-switch/step-04-1520.03c352daa9ff.webp)
 
    创建密钥后打开 CC Switch 导入入口。
 3. 客户端选择 Claude，模型选择刚才确认的 Claude 模型。
 
-   [![打开 CC Switch 导入对话框](/migration-doc-images/cc-switch/step-05-1520.0d6281dc4d60.webp)](/migration-doc-images/cc-switch/step-05-1520.0d6281dc4d60.webp)
+   [![打开 CC Switch 导入对话框](./images/cc-switch/step-05-1520.0d6281dc4d60.webp)](./images/cc-switch/step-05-1520.0d6281dc4d60.webp)
 
    允许浏览器打开 ccswitch:// 链接后查看导入对话框。
 4. 保留生成的服务根地址 `__NEW_API_SERVER_ADDRESS__`，不要手动添加 /v1；详细说明可查看 [CC Switch 一键导入指南](/docs/tools/cc-switch)。
 
-   [![确认 CC Switch 导入信息](/migration-doc-images/cc-switch/step-06-1520.f89c84dae388.webp)](/migration-doc-images/cc-switch/step-06-1520.f89c84dae388.webp)
+   [![确认 CC Switch 导入信息](./images/cc-switch/step-06-1520.f89c84dae388.webp)](./images/cc-switch/step-06-1520.f89c84dae388.webp)
 
    导入前检查服务商、模型和端点信息。
 5. 在 CC Switch 中保存并启用服务商，然后完全退出并重新打开 Claude Code。
 
-   [![启用导入后的 CC Switch 配置](/migration-doc-images/cc-switch/step-07-1520.24a51ac729c8.webp)](/migration-doc-images/cc-switch/step-07-1520.24a51ac729c8.webp)
+   [![启用导入后的 CC Switch 配置](./images/cc-switch/step-07-1520.24a51ac729c8.webp)](./images/cc-switch/step-07-1520.24a51ac729c8.webp)
 
    导入成功后启用配置并重启 Agent。
 

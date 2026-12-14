@@ -6,9 +6,8 @@ DEV_POSTGRES_SERVICE = postgres
 DEV_API_SERVICE = new-api
 DEV_POSTGRES_DB = new-api
 DEV_POSTGRES_USER = root
-DEV_SQLITE_PATH ?= one-api.db
 
-.PHONY: all build-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test
+.PHONY: all build-web build-all-web start-api dev dev-db-init dev-api dev-api-rebuild dev-web reset-setup test
 
 all: build-web start-api
 
@@ -20,6 +19,11 @@ build-web:
 start-api:
 	@echo "Starting api dev server..."
 	@cd $(API_DIR) && go run main.go &
+
+dev-db-init:
+	@docker compose -f $(DEV_COMPOSE_FILE) build $(DEV_API_SERVICE)
+	@docker compose -f $(DEV_COMPOSE_FILE) up -d --wait $(DEV_POSTGRES_SERVICE)
+	@docker compose -f $(DEV_COMPOSE_FILE) run --rm --no-deps --entrypoint /db-init $(DEV_API_SERVICE)
 
 dev-api:
 	@echo "Starting api services (docker)..."
@@ -57,15 +61,7 @@ reset-setup:
 			-c "DELETE FROM options WHERE key IN ('SelfUseModeEnabled', 'DemoSiteEnabled');"; \
 		echo "Restarting docker dev api so setup status is recalculated..."; \
 		docker compose -f $(DEV_COMPOSE_FILE) restart $(DEV_API_SERVICE); \
-	elif db_path="$${SQLITE_PATH:-$(DEV_SQLITE_PATH)}"; db_path="$${db_path%%\?*}"; [ -f "$$db_path" ]; then \
-		db_path="$${SQLITE_PATH:-$(DEV_SQLITE_PATH)}"; \
-		db_path="$${db_path%%\?*}"; \
-		echo "Detected local SQLite database: $$db_path"; \
-		sqlite3 "$$db_path" \
-			"DELETE FROM setups; DELETE FROM users WHERE role = 100; DELETE FROM options WHERE key IN ('SelfUseModeEnabled', 'DemoSiteEnabled');"; \
-		echo "SQLite setup state reset. Restart the local api process before testing the setup wizard."; \
 	else \
-		echo "No running docker dev PostgreSQL or local SQLite database found."; \
-		echo "Start the dev stack with 'make dev-api', or set SQLITE_PATH/DEV_SQLITE_PATH to your local SQLite database."; \
+		echo "The development PostgreSQL service is not running."; \
 		exit 1; \
 	fi

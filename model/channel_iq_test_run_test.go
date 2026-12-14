@@ -7,21 +7,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestIQSnapshotBackfillPreservesKnownResultsOnce(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Channel{}, &ChannelIQTestRun{})
-	snapshot := `{"iq_probe_engine":"fingerprint","iq_probe_test_model":"original","iq_probe_prediction":"detected","iq_probe_confidence":0,"iq_probe_at":100}`
-	require.NoError(t, DB.Create(&[]Channel{{Id: 1, OtherInfo: snapshot}, {Id: 2, OtherInfo: snapshot}, {Id: 3, OtherInfo: `{"iq_probe_test_model":"unknown","iq_probe_at":50}`}}).Error)
-	require.NoError(t, DB.Create(&ChannelIQTestRun{ChannelID: 2, TestModel: "original", Engine: "fingerprint", Status: IQTestSucceeded, Source: "manual", CompletedAt: 100}).Error)
-	require.NoError(t, backfillChannelIQSnapshots())
-	require.NoError(t, backfillChannelIQSnapshots())
-	var runs []ChannelIQTestRun
-	require.NoError(t, DB.Order("channel_id").Find(&runs).Error)
-	require.Len(t, runs, 2)
-	assert.Equal(t, 1, runs[0].ChannelID)
-	assert.Equal(t, "original", runs[0].TestModel)
-	assert.Equal(t, "snapshot", runs[0].Source)
-	assert.EqualValues(t, 100, runs[0].CompletedAt)
-	assert.Nil(t, runs[0].DurationMs)
-	assert.JSONEq(t, `{"prediction":"detected","probability":0,"decision":"scored"}`, string(runs[0].Analysis))
-	assert.Equal(t, "manual", runs[1].Source)
+func TestUsageChannelIQResultsKeepLatestPerModel(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &ChannelIQTestRun{})
+	rows := []ChannelIQTestRun{{ChannelID: 1, TestModel: "a", CompletedAt: 1}, {ChannelID: 1, TestModel: "a", CompletedAt: 2}, {ChannelID: 1, TestModel: "b", CompletedAt: 3}, {ChannelID: 2, TestModel: "a", CompletedAt: 4}}
+	require.NoError(t, DB.Create(&rows).Error)
+	latest, err := LatestChannelIQTestRuns(t.Context(), 1, []string{"a", "b"})
+	require.NoError(t, err)
+	ids := map[string]int64{}
+	for _, r := range latest {
+		ids[r.TestModel] = r.CompletedAt
+	}
+	assert.Equal(t, map[string]int64{"a": 2, "b": 3}, ids)
 }

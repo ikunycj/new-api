@@ -43,6 +43,7 @@ func TestUpdateUserRolePostgres(t *testing.T) {
 	previousDB, previousLogDB, previousRedis := model.DB, model.LOG_DB, common.RedisEnabled
 	model.DB, model.LOG_DB, common.RedisEnabled = tx, tx, false
 	t.Cleanup(func() { model.DB, model.LOG_DB, common.RedisEnabled = previousDB, previousLogDB, previousRedis })
+	require.NoError(t, authz.SeedBuiltInRoles(tx))
 	require.NoError(t, authz.Init(tx))
 	require.NoError(t, tx.Create(&model.UserGroup{Name: "default"}).Error)
 	users := []model.User{

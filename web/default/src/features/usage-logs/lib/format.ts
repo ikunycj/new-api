@@ -37,12 +37,7 @@ export function formatUsageLogQuota(
   quota: number,
   other: LogOtherData | null
 ): string {
-  const recordedRate = other?.billing_usd_to_cny_rate
-  const legacyRate =
-    recordedRate != null && Number.isFinite(recordedRate) && recordedRate > 0
-      ? recordedRate
-      : other?.legacy_quota_cutover_rate
-  return formatLogQuota(quota, legacyRate)
+  return formatLogQuota(quota, other?.billing_usd_to_cny_rate)
 }
 
 const PARAM_OVERRIDE_ACTION_MAP: Record<string, string> = {

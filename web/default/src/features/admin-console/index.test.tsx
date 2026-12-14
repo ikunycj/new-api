@@ -6,8 +6,6 @@ import { createInstance } from 'i18next'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { I18nextProvider } from 'react-i18next'
 
-import dayjs from '@/lib/dayjs'
-
 import { AdminConsole } from './index'
 import type { AdminConsoleCoverage } from './types'
 
@@ -29,8 +27,13 @@ async function renderOverview(coverage: Partial<AdminConsoleCoverage>) {
         ...coverage,
       },
       api_keys: { total: 15, enabled: 10, active: 0 },
-      users: { total: 121, today: 5, active_today: 0 },
-      revenue: { today: 125.21, order_count: 13 },
+      channels: { total: 2, enabled: 2, auto_disabled: 0, disabled: 0 },
+      performance: {},
+      tokens: { total: 512, cache_hit_rate: null },
+      requests: { success: 17, failed: 2 },
+      net_quota: 400,
+      users: { total: 121, new: 5, active: 3 },
+      revenue: { amount: 125.21, order_count: 13 },
     },
   })
   const html = renderToStaticMarkup(
@@ -43,20 +46,9 @@ async function renderOverview(coverage: Partial<AdminConsoleCoverage>) {
   return html.replaceAll(/<[^>]*>/g, '')
 }
 
-test('shows backfill progress and independently published wallet and account metrics', async () => {
-  const cursor = walletStart - 2 * 86400
-  const text = await renderOverview({
-    status: 'pending',
-    backfill_cursor: cursor,
-    backfill_target: walletStart,
-    correcting: true,
-  })
-  assert.ok(
-    text.includes(`已处理至 ${dayjs.unix(cursor).format('YYYY-MM-DD HH:mm')}`)
-  )
-  assert.ok(
-    text.includes(`目标 ${dayjs.unix(walletStart).format('YYYY-MM-DD HH:mm')}`)
-  )
+test('shows independently sampled wallet and account metrics while usage is pending', async () => {
+  const text = await renderOverview({ status: 'pending' })
+  assert.match(text, /用量待更新/)
   assert.ok(text.includes('125.21订单数 13'))
   assert.ok(text.includes('新增用户+5活跃 -- / 总共 121'))
   assert.ok(text.includes('API 密钥15已用 -- / 启用 10'))
@@ -67,8 +59,18 @@ test('shows backfill progress and independently published wallet and account met
 test('keeps wallet orders visible when log coverage is missing', async () => {
   const text = await renderOverview({ status: 'missing' })
   assert.match(text, /订单数 13/)
-  assert.match(text, /用户扣费--历史缺失/)
+  assert.match(text, /渠道2启用 2/)
+  assert.match(text, /用户净扣费--未覆盖/)
   assert.doesNotMatch(text, /历史日志回填中|预估净利润/)
+})
+
+test('a log database outage is distinct from a period before collection started', async () => {
+  const text = await renderOverview({ status: 'unavailable' })
+  assert.match(text, /用量暂不可用/)
+  assert.match(text, /用户净扣费--暂不可用/)
+  assert.match(text, /渠道2启用 2/)
+  assert.match(text, /订单数 13/)
+  assert.doesNotMatch(text, /未覆盖|历史缺失/)
 })
 
 test('shows account totals without claiming a wallet or signup interval', async () => {
@@ -80,4 +82,26 @@ test('shows account totals without claiming a wallet or signup interval', async 
   assert.match(text, /钱包收入--待更新/)
   assert.ok(text.includes('新增用户--活跃 -- / 总共 121'))
   assert.doesNotMatch(text, /订单数|钱包与新增用户/)
+})
+
+test('retains trusted totals without presenting incomplete metrics as zero', async () => {
+  const text = await renderOverview({
+    status: 'partial',
+    start: walletStart - 2 * 86400,
+    end: walletEnd,
+    incidents: [
+      {
+        channel_id: 17,
+        start_at: walletStart - 86400,
+        end_at: walletStart,
+        reason: 'write_failed',
+      },
+    ],
+  })
+  assert.match(text, /渠道 #17.*采集异常/)
+  assert.ok(text.includes('请求19成功 17 / 失败 2'))
+  assert.match(text, /平均响应--无耗时样本/)
+  assert.match(text, /缓存命中 --/)
+  assert.match(text, /活跃 3/)
+  assert.match(text, /订单数 13/)
 })

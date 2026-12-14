@@ -16,7 +16,6 @@ func TestSearchUserTokensUnifiedQueryMatchesNameOrKey(t *testing.T) {
 	previousLogDatabaseType := common.LogDatabaseType()
 
 	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	initCol()
 
 	db, err := gorm.Open(sqlite.Open("file:token_search?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
@@ -29,7 +28,6 @@ func TestSearchUserTokensUnifiedQueryMatchesNameOrKey(t *testing.T) {
 		}
 		DB = previousDB
 		common.SetDatabaseTypes(previousMainDatabaseType, previousLogDatabaseType)
-		initCol()
 	})
 
 	tokens := []Token{

@@ -17,7 +17,7 @@ cd default
 bun run build
 ```
 
-从仓库根目录启动后端：
+首次使用空库时，先按下文完成数据库初始化。后端从仓库根目录启动。
 
 ```bash
 go run main.go
@@ -37,11 +37,17 @@ bun run dev
 
 `aliyun` 测试环境使用自己的 PostgreSQL 和 Redis，数据服务须与生产环境物理隔离。测试主机的 New API 和 OpenResty 默认保持运行。部署后核对测试库的 schema 和测试数据。`CHANNEL_UPDATE_FREQUENCY` 默认保持未设置。
 
-### 日志聚合表检查
+### 空库初始化与发布检查
 
-AI 协助启动或部署前，应检查应用实际使用的日志库：设置了 `LOG_SQL_DSN` 时使用独立日志库，否则使用 `SQL_DSN` 对应主库。
+服务要求 PostgreSQL。新建空库时，向独立建库进程提供 `SQL_DSN` 和业务时区 `TZ`。分库部署还需提供 `LOG_SQL_DSN`。省略日志库连接时复用主库。在仓库根目录执行一次以下命令，命令不会加载本地 `.env`。
 
-核对 `log_rollup_state`、`channel_usage_rollups` 的表、字段及查询索引，结构参考 [log_rollup.go](../../model/log_rollup.go)。缺失或不完整时，按 AGENTS.md 执行一次性修复，验证后立即删除临时 SQL 和执行器。只核对库名、schema、表和索引；不得输出连接串或凭证，不删除日志、不重置聚合状态、不手工插入状态行，也不把临时修复加入启动迁移。
+```bash
+go run ./cmd/db-init
+```
+
+初始化负责创建当前表、索引、默认用户组、站点文档、内置权限和统计进度。首个管理员通过站点设置创建。日常服务只需要当前表的读写和序列使用权限。重复执行建库会报错，已有数据的数据库按[存量环境切换流程](../design/database-usage-design.md)离线处理。分库时两个事务独立提交，部分失败后需同时核对两边。
+
+部署前核对实际目标库、schema、表和索引，确认 `usage_events`、`usage_progress`、各汇总表和主库 `usage_incidents` 齐全。部署后检查发布截止时间、[控制台与渠道用量](../design/admin-console-statistics.md)和详情清理保护。不要手动重置进度或输出连接凭证。
 
 ## 配置边界
 
@@ -59,7 +65,7 @@ AI 协助启动或部署前，应检查应用实际使用的日志库：设置�
 
 部署官方发行版时，使用上游仓库的 `docker-compose.yml`，配置 PostgreSQL 和 Redis 密码及 `SESSION_SECRET` 后执行 `docker compose up -d`。官方模板同时启动 New API、PostgreSQL 和 Redis，生产环境应从官方 Releases 选定镜像版本。[New API 官方 Docker Compose 指南](https://docs.newapi.ai/en/docs/installation/deployment-methods/docker-compose-installation)
 
-运行当前分支的代码时，使用本仓库根目录的 `docker-compose.yml` 从源码构建镜像。根目录的 `docker-compose.yml` 和 `docker-compose.dev.yml` 均支持通过 `GENERATE_DEFAULT_TOKEN=true` 为账号密码注册的新用户创建初始 API 密钥。[README 的 Compose 步骤](../../README.md#docker-compose完整本地服务)
+运行当前分支的代码时，使用本仓库根目录的 `docker-compose.yml` 从源码构建镜像。首次部署空库时，等待 PostgreSQL 就绪，再通过 `docker compose run --rm --no-deps --entrypoint /db-init new-api` 初始化，成功后启动服务。根目录的 `docker-compose.yml` 和 `docker-compose.dev.yml` 均支持通过 `GENERATE_DEFAULT_TOKEN=true` 为账号密码注册的新用户创建初始 API 密钥。[README 的 Compose 步骤](../../README.md#docker-compose完整本地服务)
 
 在「系统管理 → 计费与支付 → 用户初始值」中，可以通过「默认 API 分组」为自动创建的初始密钥添加多个定价分组，并调整优先顺序。默认选项为「跟随用户分组」。
 

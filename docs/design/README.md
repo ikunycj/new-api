@@ -4,7 +4,8 @@
 
 | 文档 | 状态与用途 |
 | --- | --- |
-| [管理员控制台统计改造与迁移](admin-console-rollup-migration.md) | 已在本地实现刻钟增量发布、渠道日表复用、卡片与图表读取。生产容量与上线检查见文档 |
+| [控制台与渠道用量统计](admin-console-statistics.md) | 刻钟与自然日汇总、数据覆盖范围、利润口径和日志清理保护 |
+| [数据库初始化与用量架构](database-usage-design.md) | 当前实现、主库与日志库边界、离线导入、历史取舍和切换验证 |
 | [定价分组动态调度](pricing-group-dynamic-routing-strategy-design.md) | 首版设计及后续增强；实现核对入口见文首，具体字段以当前源码为准 |
 | [历史设计目录](../archive/README.md) | 已有实现、已被后续修改或以旧基线为前提的计费、返现、引导、性能和协议方案 |
 

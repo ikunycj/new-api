@@ -356,46 +356,6 @@ func GetMaxUserId() int {
 	return user.Id
 }
 
-const userLastUsedAtBackfillKey = "UserLastUsedAtBackfilled"
-
-// BackfillUserLastUsedAt runs once after both databases are ready. Filling only
-// the returned page would sort historical users by a different time than shown.
-func BackfillUserLastUsedAt() error {
-	var marker Option
-	result := DB.Where(&Option{Key: userLastUsedAtBackfillKey}).Limit(1).Find(&marker)
-	if result.Error != nil || result.RowsAffected > 0 {
-		return result.Error
-	}
-
-	var users []*User
-	err := DB.Unscoped().Select("id").Where("last_used_at = 0 OR last_used_at IS NULL").
-		FindInBatches(&users, 1000, func(batch *gorm.DB, _ int) error {
-			if err := FillUsersLastUsedAt(users); err != nil {
-				return err
-			}
-			times := make(map[int]int64)
-			for _, user := range users {
-				if user.LastUsedAt > 0 {
-					times[user.Id] = user.LastUsedAt
-				}
-			}
-			if len(times) == 0 {
-				return nil
-			}
-			payload, err := common.Marshal(times)
-			if err != nil {
-				return err
-			}
-			return batch.Exec(`UPDATE users AS u SET last_used_at = t.value::bigint
-				FROM jsonb_each_text(?::jsonb) AS t
-				WHERE u.id = t.key::bigint AND COALESCE(u.last_used_at, 0) = 0`, string(payload)).Error
-		}).Error
-	if err != nil {
-		return err
-	}
-	return DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&Option{Key: userLastUsedAtBackfillKey, Value: "1"}).Error
-}
-
 type UserSortOptions struct {
 	SortBy    string
 	SortOrder string
@@ -451,43 +411,9 @@ func GetAllUsers(pageInfo *common.PageInfo, sort UserSortOptions) (users []*User
 	return users, total, nil
 }
 
-// A historical match is only a candidate: FillUsersRecentIPs displays the
-// latest record of each type, including when that record has an empty IP.
-func userIDsWithLatestLogIP(ip string, logType int) ([]int, error) {
-	var candidates []int
-	if err := LOG_DB.Model(&Log{}).Where("ip = ? AND type = ?", ip, logType).
-		Distinct().Pluck("user_id", &candidates).Error; err != nil {
-		return nil, err
-	}
-	latest, err := latestUserLogIPs(candidates, logType)
-	if err != nil {
-		return nil, err
-	}
-	var ids []int
-	for id, latestIP := range latest {
-		if latestIP == ip {
-			ids = append(ids, id)
-		}
-	}
-	return ids, nil
-}
-
 func SearchUsers(keyword, group, ip string, role *int, status *int, startIdx int, num int, sort UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
-	var err error
-	var loginIDs, usedIDs []int
-	if ip != "" {
-		loginIDs, err = userIDsWithLatestLogIP(ip, LogTypeLogin)
-		if err != nil {
-			return nil, 0, err
-		}
-		usedIDs, err = userIDsWithLatestLogIP(ip, LogTypeConsume)
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-
 	// 开始事务
 	tx := DB.Begin()
 	if tx.Error != nil {
@@ -516,9 +442,7 @@ func SearchUsers(keyword, group, ip string, role *int, status *int, startIdx int
 
 	query = query.Where("("+likeCondition+")", likeArgs...)
 	if ip != "" {
-		query = query.Where(`(created_ip = ? OR last_login_ip = ? OR last_used_ip = ?
-			OR (COALESCE(TRIM(last_login_ip), '') = '' AND id IN ?)
-			OR (COALESCE(TRIM(last_used_ip), '') = '' AND id IN ?))`, ip, ip, ip, loginIDs, usedIDs)
+		query = query.Where("(created_ip = ? OR last_login_ip = ? OR last_used_ip = ?)", ip, ip, ip)
 	}
 	if group != "" {
 		query = query.Where(commonGroupCol+" = ?", group)

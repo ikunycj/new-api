@@ -136,12 +136,27 @@ export function LogStatCards(props: LogStatCardsProps) {
         filters?.start_timestamp,
         filters?.end_timestamp
       ),
-    [filters?.start_timestamp, filters?.end_timestamp, filters?.time_granularity]
+    [
+      filters?.start_timestamp,
+      filters?.end_timestamp,
+      filters?.time_granularity,
+    ]
   )
   const params = buildQueryParams(timeRange, filters)
-  const timeRangeMinutes = (timeRange.end_timestamp - timeRange.start_timestamp) / 60
-  const { data, isLoading: loading, isError: error } = useQuery({
-    queryKey: ['dashboard', 'quota-dates', props.includeAdminData, userId, params],
+  const timeRangeMinutes =
+    (timeRange.end_timestamp - timeRange.start_timestamp) / 60
+  const {
+    data,
+    isLoading: loading,
+    isError: error,
+  } = useQuery({
+    queryKey: [
+      'dashboard',
+      'quota-dates',
+      props.includeAdminData,
+      userId,
+      params,
+    ],
     queryFn: async () => (await getUserQuotaDates(params)).data,
     enabled: !props.includeAdminData,
     staleTime: 60_000,
@@ -190,6 +205,10 @@ export function LogStatCards(props: LogStatCardsProps) {
   if (props.includeAdminData) {
     const adminData = props.adminData
     const adminStats = adminData.stats
+    const unavailable =
+      adminStats?.performance.load_seconds === 0
+        ? '历史分位数 --'
+        : adminData.statsUnavailable
     const realtimeStats = adminData.realtimeStats
     const systemLoad = adminData.systemLoad
     const rpm = formatStatNumber(realtimeStats?.rpm ?? 0, locale)
@@ -212,7 +231,9 @@ export function LogStatCards(props: LogStatCardsProps) {
       {
         title: '实时并发',
         value: realtimeError ? '--' : concurrency.displayValue,
-        detail: adminData.statsUnavailable ?? `P50 ${formatCompactNumber(adminStats?.performance.concurrency_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.concurrency_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.concurrency_p99 ?? 0, locale)}`,
+        detail:
+          unavailable ??
+          `P50 ${formatCompactNumber(adminStats?.performance.concurrency_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.concurrency_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.concurrency_p99 ?? 0, locale)}`,
         icon: Activity01Icon,
         tone: 'chart-2',
         loading: realtimeLoading,
@@ -243,7 +264,9 @@ export function LogStatCards(props: LogStatCardsProps) {
       {
         title: '实时 RPM',
         value: realtimeError ? '--' : rpm.displayValue,
-        detail: adminData.statsUnavailable ?? `P50 ${formatCompactNumber(adminStats?.performance.today_rpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.today_rpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.today_rpm_p99 ?? 0, locale)}`,
+        detail:
+          unavailable ??
+          `P50 ${formatCompactNumber(adminStats?.performance.rpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.rpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.rpm_p99 ?? 0, locale)}`,
         icon: ChartUpIcon,
         tone: 'chart-2',
         loading: realtimeLoading,
@@ -251,7 +274,9 @@ export function LogStatCards(props: LogStatCardsProps) {
       {
         title: '实时 TPM',
         value: realtimeError ? '--' : tpm.displayValue,
-        detail: adminData.statsUnavailable ?? `P50 ${formatCompactNumber(adminStats?.performance.today_tpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.today_tpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.today_tpm_p99 ?? 0, locale)}`,
+        detail:
+          unavailable ??
+          `P50 ${formatCompactNumber(adminStats?.performance.tpm_p50 ?? 0, locale)} / P90 ${formatCompactNumber(adminStats?.performance.tpm_p90 ?? 0, locale)} / P99 ${formatCompactNumber(adminStats?.performance.tpm_p99 ?? 0, locale)}`,
         icon: Layers01Icon,
         tone: 'chart-5',
         loading: realtimeLoading,

@@ -171,6 +171,7 @@ var CohereSafetySetting string
 const (
 	RequestIdKey         = "X-Oneapi-Request-Id"
 	UpstreamRequestIdKey = "X-Upstream-Request-Id"
+	UpstreamPathKey      = "upstream_path"
 )
 
 const (

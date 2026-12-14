@@ -33,11 +33,7 @@ func TestAffiliateSubAgentSettlementPostgres(t *testing.T) {
 			if test.campaign {
 				campaign := enableAffiliateCampaignForTest(t, now-60, now+3600, holdSeconds)
 				require.NoError(t, DB.Model(campaign).Update("inviter_cashback_rate_bps", rateBps).Error)
-				// Existing installations can have either a standalone index or a unique constraint.
-				require.NoError(t, DB.Exec("CREATE UNIQUE INDEX idx_affiliate_cash_rewards_top_up_id ON affiliate_cash_rewards (top_up_id)").Error)
-				require.NoError(t, migrateAffiliateCashRewardTopUpIndex())
-				require.NoError(t, DB.Exec("ALTER TABLE affiliate_cash_rewards ADD CONSTRAINT idx_affiliate_cash_rewards_top_up_id UNIQUE (top_up_id)").Error)
-				require.NoError(t, migrateAffiliateCashRewardTopUpIndex())
+
 			}
 			parent := &User{Username: "upper-affiliate-agent", AffCode: "UPPERAGENT", Status: common.UserStatusEnabled}
 			require.NoError(t, DB.Create(parent).Error)

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -28,48 +29,48 @@ func parseFlowQuotaTimeRange(c *gin.Context) (int64, int64, bool) {
 	return startTimestamp, endTimestamp, true
 }
 
-func GetAllQuotaDates(c *gin.Context) {
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	username := c.Query("username")
-	var dates []*model.QuotaData
-	var err error
-	if c.Query("scope") == "console" && username == "" {
-		dates, err = model.GetConsoleQuotaDates(c.Request.Context(), startTimestamp, endTimestamp, false)
-	} else {
-		dates, err = model.GetAllQuotaDates(startTimestamp, endTimestamp, username)
+func usageRevision(c *gin.Context) (int64, bool) {
+	value, provided := c.GetQuery("revision")
+	if !provided {
+		return 0, true
 	}
-	if err != nil {
-		common.ApiError(c, err)
-		return
+	revision, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || revision <= 0 {
+		common.ApiErrorMsg(c, "无效的统计版本")
+		return 0, false
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    dates,
-	})
-	return
+	return revision, true
 }
 
-func GetQuotaDatesByUser(c *gin.Context) {
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	var dates []*model.QuotaData
-	var err error
-	if c.Query("scope") == "console" {
-		dates, err = model.GetConsoleQuotaDates(c.Request.Context(), startTimestamp, endTimestamp, true)
-	} else {
-		dates, err = model.GetQuotaDataGroupByUser(startTimestamp, endTimestamp)
+func writeUsageChart(c *gin.Context, data any, err error) {
+	if errors.Is(err, model.ErrUsageRevisionChanged) {
+		c.JSON(http.StatusOK, gin.H{"success": false, "code": "usage_revision_changed", "message": err.Error()})
+		return
 	}
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    dates,
-	})
+	common.ApiSuccess(c, data)
+}
+
+func GetAllQuotaDates(c *gin.Context)    { readQuotaChart(c, false) }
+func GetQuotaDatesByUser(c *gin.Context) { readQuotaChart(c, true) }
+func readQuotaChart(c *gin.Context, byUser bool) {
+	start, end, ok := parseFlowQuotaTimeRange(c)
+	if !ok {
+		return
+	}
+	rev, ok := usageRevision(c)
+	if !ok {
+		return
+	}
+	var username string
+	if !byUser {
+		username = c.Query("username")
+	}
+	dates, err := model.GetConsoleQuotaDates(c.Request.Context(), start, end, byUser, username, rev)
+	writeUsageChart(c, dates, err)
 }
 
 func GetUserQuotaDates(c *gin.Context) {

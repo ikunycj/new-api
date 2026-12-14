@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"math"
 	"sort"
@@ -8,13 +9,13 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"gorm.io/gorm"
 )
 
 const (
-	MaxChannelReconciliationRange  = 90 * 24 * time.Hour
-	MaxChannelCostEntryRange       = 366 * 24 * time.Hour
-	channelReconciliationBatchSize = 2000
+	MaxChannelReconciliationRange = 90 * 24 * time.Hour
+	MaxChannelCostEntryRange      = 366 * 24 * time.Hour
 )
 
 var (
@@ -46,32 +47,35 @@ func (entry *ChannelCostEntry) BeforeCreate(_ *gorm.DB) error {
 }
 
 type ChannelReconciliationSummary struct {
-	Requests            int64   `json:"requests"`
-	PromptTokens        int64   `json:"prompt_tokens"`
-	CompletionTokens    int64   `json:"completion_tokens"`
-	CacheReadTokens     int64   `json:"cache_read_tokens"`
-	CacheWriteTokens    int64   `json:"cache_write_tokens"`
-	UserChargeUSD       float64 `json:"user_charge_usd"`
-	EstimatedCostUSD    float64 `json:"estimated_cost_usd"`
-	ActualCostUSD       float64 `json:"actual_cost_usd"`
-	GrossMarginUSD      float64 `json:"gross_margin_usd"`
-	EstimateVarianceUSD float64 `json:"estimate_variance_usd"`
-	AverageLatencyMS    float64 `json:"average_latency_ms"`
-	ActiveDays          int     `json:"active_days"`
-	CostSource          string  `json:"cost_source"`
+	Requests            int64    `json:"requests"`
+	PromptTokens        int64    `json:"prompt_tokens"`
+	CompletionTokens    int64    `json:"completion_tokens"`
+	CacheReadTokens     int64    `json:"cache_read_tokens"`
+	CacheWriteTokens    int64    `json:"cache_write_tokens"`
+	UserChargeUSD       float64  `json:"user_charge_usd"`
+	EstimatedCostUSD    *float64 `json:"estimated_cost_usd"`
+	ActualCostUSD       float64  `json:"actual_cost_usd"`
+	GrossMarginUSD      float64  `json:"gross_margin_usd"`
+	EstimateVarianceUSD *float64 `json:"estimate_variance_usd"`
+	AverageLatencyMS    *float64 `json:"average_latency_ms"`
+	latencySamples      int64
+	latencyTotal        float64
+	Unpriced            int64  `json:"unpriced"`
+	ActiveDays          int    `json:"active_days"`
+	CostSource          string `json:"cost_source"`
 }
 
 type ChannelReconciliationBucket struct {
-	Name             string  `json:"name"`
-	Requests         int64   `json:"requests"`
-	PromptTokens     int64   `json:"prompt_tokens"`
-	CompletionTokens int64   `json:"completion_tokens"`
-	CacheReadTokens  int64   `json:"cache_read_tokens"`
-	CacheWriteTokens int64   `json:"cache_write_tokens"`
-	UserChargeUSD    float64 `json:"user_charge_usd"`
-	EstimatedCostUSD float64 `json:"estimated_cost_usd"`
-	ActualCostUSD    float64 `json:"actual_cost_usd"`
-	LatencyTotalMS   float64 `json:"-"`
+	Name             string   `json:"name"`
+	Requests         int64    `json:"requests"`
+	PromptTokens     int64    `json:"prompt_tokens"`
+	CompletionTokens int64    `json:"completion_tokens"`
+	CacheReadTokens  int64    `json:"cache_read_tokens"`
+	CacheWriteTokens int64    `json:"cache_write_tokens"`
+	UserChargeUSD    float64  `json:"user_charge_usd"`
+	EstimatedCostUSD *float64 `json:"estimated_cost_usd"`
+	ActualCostUSD    float64  `json:"actual_cost_usd"`
+	Unpriced         int64    `json:"unpriced"`
 }
 
 type ChannelReconciliationResult struct {
@@ -89,22 +93,6 @@ type ChannelReconciliationResult struct {
 	InboundEndpoints  []ChannelReconciliationBucket `json:"inbound_endpoints"`
 	UpstreamEndpoints []ChannelReconciliationBucket `json:"upstream_endpoints"`
 	CostEntries       []ChannelCostEntry            `json:"cost_entries"`
-}
-
-type channelReconciliationLogOther struct {
-	CacheTokens            float64  `json:"cache_tokens"`
-	CacheWriteTokens       float64  `json:"cache_write_tokens"`
-	CacheCreationTokens    float64  `json:"cache_creation_tokens"`
-	CacheCreationTokens5m  float64  `json:"cache_creation_tokens_5m"`
-	CacheCreationTokens1h  float64  `json:"cache_creation_tokens_1h"`
-	BillingUSDToCNYRate    float64  `json:"billing_usd_to_cny_rate"`
-	LegacyCNYQuota         *int     `json:"legacy_cny_quota"`
-	LegacyQuotaCutoverRate float64  `json:"legacy_quota_cutover_rate"`
-	GroupRatio             float64  `json:"group_ratio"`
-	UserGroupRatio         float64  `json:"user_group_ratio"`
-	RequestPath            string   `json:"request_path"`
-	RequestConversion      []string `json:"request_conversion"`
-	UpstreamRequestPath    string   `json:"upstream_request_path"`
 }
 
 func ValidateChannelReconciliationRange(startAt, endAt int64) error {
@@ -201,33 +189,54 @@ func GetChannelReconciliation(channelId int, startAt, endAt int64) (*ChannelReco
 	result.Range.StartTimestamp = startAt
 	result.Range.EndTimestamp = endAt
 
+	daily := map[string]*ChannelReconciliationBucket{}
+	models := map[string]*ChannelReconciliationBucket{}
+	inbound := map[string]*ChannelReconciliationBucket{}
+	upstream := map[string]*ChannelReconciliationBucket{}
+
+	err = consoleReadSnapshot(context.Background(), LOG_DB, func(tx *gorm.DB) error {
+		var state usageProgress
+		if err := tx.First(&state, 1).Error; err != nil {
+			return err
+		}
+		startAt, endAt = max(startAt, state.FromAt), min(endAt, state.UntilAt)
+		if endAt <= startAt {
+			return errors.New("所选区间没有已发布的用量")
+		}
+		result.Range.StartTimestamp, result.Range.EndTimestamp = startAt, endAt
+		var gaps int64
+		if err := mainForUsageRead(tx).Model(&UsageIncident{}).Where("resolved_at=0 AND start_at<? AND end_at>? AND channel_id IN ?", endAt, startAt, []int{0, channelId}).Count(&gaps).Error; err != nil {
+			return err
+		}
+		if gaps > 0 {
+			return errors.New("所选渠道存在采集异常，无法完整对账")
+		}
+		rows, err := tx.Model(&UsageEvent{}).Where("channel_id=? AND kind IN ? AND occurred_at>=? AND occurred_at<?", channelId, []int{LogTypeConsume, LogTypeRefund}, startAt, endAt).
+			Where("txid_visible_in_snapshot(ingest_xid, ?::txid_snapshot)", state.Snapshot).Rows()
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e UsageEvent
+			if err := tx.ScanRows(rows, &e); err != nil {
+				return err
+			}
+			aggregateChannelEvent(e, channel, &result.Summary, daily, models, inbound, upstream)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
 	if err := DB.Where("channel_id = ? AND start_at < ? AND end_at > ?", channelId, endAt, startAt).
 		Order("start_at asc, id asc").Find(&result.CostEntries).Error; err != nil {
 		return nil, err
 	}
 
-	daily := map[string]*ChannelReconciliationBucket{}
-	models := map[string]*ChannelReconciliationBucket{}
-	inbound := map[string]*ChannelReconciliationBucket{}
-	upstream := map[string]*ChannelReconciliationBucket{}
-	for offset := 0; ; offset += channelReconciliationBatchSize {
-		logs := make([]Log, 0, channelReconciliationBatchSize)
-		query := LOG_DB.Select("created_at", "request_id", "prompt_tokens", "completion_tokens", "quota", "use_time", "model_name", "other").
-			Where("channel_id = ? AND type = ? AND created_at >= ? AND created_at < ?", channelId, LogTypeConsume, startAt, endAt).
-			Order("created_at asc, request_id asc").Limit(channelReconciliationBatchSize).Offset(offset)
-		if err := query.Find(&logs).Error; err != nil {
-			return nil, err
-		}
-		for i := range logs {
-			aggregateChannelReconciliationLog(&logs[i], &result.Summary, daily, models, inbound, upstream)
-		}
-		if len(logs) < channelReconciliationBatchSize {
-			break
-		}
-	}
-
-	if result.Summary.Requests > 0 {
-		result.Summary.AverageLatencyMS /= float64(result.Summary.Requests)
+	if result.Summary.latencySamples > 0 {
+		avg := result.Summary.latencyTotal / float64(result.Summary.latencySamples)
+		result.Summary.AverageLatencyMS = &avg
 	}
 	result.Summary.ActiveDays = len(daily)
 	result.Summary.CostSource = "none"
@@ -240,7 +249,10 @@ func GetChannelReconciliation(channelId int, startAt, endAt int64) (*ChannelReco
 		result.Summary.CostSource = "manual"
 	}
 	result.Summary.GrossMarginUSD = result.Summary.UserChargeUSD - result.Summary.ActualCostUSD
-	result.Summary.EstimateVarianceUSD = result.Summary.ActualCostUSD - result.Summary.EstimatedCostUSD
+	if result.Summary.EstimatedCostUSD != nil && len(result.CostEntries) > 0 {
+		variance := result.Summary.ActualCostUSD - *result.Summary.EstimatedCostUSD
+		result.Summary.EstimateVarianceUSD = &variance
+	}
 	allocateActualCost(result.Summary.ActualCostUSD, models)
 	allocateActualCost(result.Summary.ActualCostUSD, inbound)
 	allocateActualCost(result.Summary.ActualCostUSD, upstream)
@@ -252,83 +264,69 @@ func GetChannelReconciliation(channelId int, startAt, endAt int64) (*ChannelReco
 	return result, nil
 }
 
-func aggregateChannelReconciliationLog(log *Log, summary *ChannelReconciliationSummary, bucketMaps ...map[string]*ChannelReconciliationBucket) {
-	var other channelReconciliationLogOther
-	_ = common.UnmarshalJsonStr(log.Other, &other)
-	cacheWrite := other.CacheWriteTokens
-	if cacheWrite <= 0 {
-		if other.CacheCreationTokens5m > 0 || other.CacheCreationTokens1h > 0 {
-			cacheWrite = other.CacheCreationTokens5m + other.CacheCreationTokens1h
+func aggregateChannelEvent(e UsageEvent, ch *Channel, summary *ChannelReconciliationSummary, bucketMaps ...map[string]*ChannelReconciliationBucket) {
+	charge := 0.0
+	if e.Origin == UsageCustomer {
+		charge = float64(e.Quota) / common.QuotaPerUnit
+		if e.Kind == LogTypeRefund {
+			charge = -charge
+		}
+	}
+	var estimatedCost float64
+	var unpriced int64
+	var requests int64
+	if e.Kind == LogTypeConsume {
+		requests = 1
+		cost := ch.EstimateCostCNY(e.BaseUSD.InexactFloat64(), e.BaseCNY.InexactFloat64())
+		if e.PriceError != "" || cost == nil || !(operation_setting.USDExchangeRate > 0) {
+			unpriced = 1
 		} else {
-			cacheWrite = other.CacheCreationTokens
+			estimatedCost = *cost / operation_setting.USDExchangeRate
+		}
+		if e.StartedAt != nil {
+			summary.latencySamples++
+			summary.latencyTotal += float64(e.OccurredAt-*e.StartedAt) * 1000
 		}
 	}
-	rate := other.BillingUSDToCNYRate
-	if (rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0)) && other.LegacyCNYQuota != nil {
-		rate = other.LegacyQuotaCutoverRate
-	}
-	if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
-		rate = 1
-	}
-	userCharge := 0.0
-	if common.QuotaPerUnit > 0 {
-		quota := log.Quota
-		if other.LegacyCNYQuota != nil {
-			quota = *other.LegacyCNYQuota
-		}
-		userCharge = float64(quota) / common.QuotaPerUnit / rate
-	}
-	groupRatio := other.UserGroupRatio
-	if groupRatio <= 0 || groupRatio == -1 || math.IsNaN(groupRatio) || math.IsInf(groupRatio, 0) {
-		groupRatio = other.GroupRatio
-	}
-	if groupRatio <= 0 || math.IsNaN(groupRatio) || math.IsInf(groupRatio, 0) {
-		groupRatio = 1
-	}
-	estimatedCost := userCharge / groupRatio
-	latencyMS := float64(log.UseTime) * 1000
-
-	summary.Requests++
-	summary.PromptTokens += int64(log.PromptTokens)
-	summary.CompletionTokens += int64(log.CompletionTokens)
-	summary.CacheReadTokens += int64(other.CacheTokens)
-	summary.CacheWriteTokens += int64(cacheWrite)
-	summary.UserChargeUSD += userCharge
-	summary.EstimatedCostUSD += estimatedCost
-	summary.AverageLatencyMS += latencyMS
-
-	day := time.Unix(log.CreatedAt, 0).UTC().Format("2006-01-02")
-	modelName := strings.TrimSpace(log.ModelName)
-	if modelName == "" {
-		modelName = "Unknown"
-	}
-	inboundPath := strings.TrimSpace(other.RequestPath)
-	if inboundPath == "" {
-		inboundPath = "Unknown"
-	}
-	upstreamPath := strings.TrimSpace(other.UpstreamRequestPath)
-	if upstreamPath == "" && len(other.RequestConversion) > 0 {
-		upstreamPath = other.RequestConversion[len(other.RequestConversion)-1]
-	}
-	if upstreamPath == "" {
-		upstreamPath = inboundPath
-	}
-	keys := []string{day, modelName, inboundPath, upstreamPath}
+	summary.Requests += requests
+	summary.PromptTokens += e.PromptTokens
+	summary.CompletionTokens += e.CompletionTokens
+	summary.CacheReadTokens += e.CacheRead
+	summary.CacheWriteTokens += e.CacheWrite
+	summary.UserChargeUSD += charge
+	summary.Unpriced += unpriced
+	summary.EstimatedCostUSD = addEstimate(summary.EstimatedCostUSD, estimatedCost, summary.Unpriced)
+	keys := []string{time.Unix(e.OccurredAt, 0).In(time.Local).Format("2006-01-02"), e.Model, e.RequestPath, e.UpstreamPath}
 	for i, buckets := range bucketMaps {
-		bucket := buckets[keys[i]]
-		if bucket == nil {
-			bucket = &ChannelReconciliationBucket{Name: keys[i]}
-			buckets[keys[i]] = bucket
+		name := strings.TrimSpace(keys[i])
+		if name == "" {
+			name = "Unknown"
 		}
-		bucket.Requests++
-		bucket.PromptTokens += int64(log.PromptTokens)
-		bucket.CompletionTokens += int64(log.CompletionTokens)
-		bucket.CacheReadTokens += int64(other.CacheTokens)
-		bucket.CacheWriteTokens += int64(cacheWrite)
-		bucket.UserChargeUSD += userCharge
-		bucket.EstimatedCostUSD += estimatedCost
-		bucket.LatencyTotalMS += latencyMS
+		b := buckets[name]
+		if b == nil {
+			b = &ChannelReconciliationBucket{Name: name}
+			buckets[name] = b
+		}
+		b.Requests += requests
+		b.PromptTokens += e.PromptTokens
+		b.CompletionTokens += e.CompletionTokens
+		b.CacheReadTokens += e.CacheRead
+		b.CacheWriteTokens += e.CacheWrite
+		b.UserChargeUSD += charge
+		b.Unpriced += unpriced
+		b.EstimatedCostUSD = addEstimate(b.EstimatedCostUSD, estimatedCost, b.Unpriced)
 	}
+}
+
+func addEstimate(total *float64, cost float64, missing int64) *float64 {
+	if missing > 0 {
+		return nil
+	}
+	if total == nil {
+		return &cost
+	}
+	*total += cost
+	return total
 }
 
 func proratedCost(entry ChannelCostEntry, startAt, endAt int64) float64 {
@@ -350,8 +348,9 @@ func allocateCostToDaily(amount float64, startAt, endAt int64, daily map[string]
 	}
 	candidates := make([]dailyCandidate, 0)
 	totalEstimate := 0.0
-	for dayStart := time.Unix(startAt, 0).UTC().Truncate(24 * time.Hour); dayStart.Unix() < endAt; dayStart = dayStart.Add(24 * time.Hour) {
-		dayEnd := dayStart.Add(24 * time.Hour)
+	complete := true
+	for dayStart := time.Unix(localDayStart(time.Unix(startAt, 0)), 0).In(time.Local); dayStart.Unix() < endAt; dayStart = dayStart.AddDate(0, 0, 1) {
+		dayEnd := dayStart.AddDate(0, 0, 1)
 		overlapStart := maxInt64(startAt, dayStart.Unix())
 		overlapEnd := minInt64(endAt, dayEnd.Unix())
 		if overlapEnd <= overlapStart {
@@ -364,14 +363,20 @@ func allocateCostToDaily(amount float64, startAt, endAt int64, daily map[string]
 			daily[name] = bucket
 		}
 		candidates = append(candidates, dailyCandidate{bucket: bucket, overlapSeconds: overlapEnd - overlapStart})
-		totalEstimate += bucket.EstimatedCostUSD
+		if bucket.Unpriced > 0 {
+			complete = false
+		} else if bucket.EstimatedCostUSD != nil {
+			totalEstimate += *bucket.EstimatedCostUSD
+		}
 	}
 	if len(candidates) == 0 {
 		return
 	}
-	if totalEstimate > 0 {
+	if complete && totalEstimate > 0 {
 		for _, candidate := range candidates {
-			candidate.bucket.ActualCostUSD += amount * candidate.bucket.EstimatedCostUSD / totalEstimate
+			if candidate.bucket.EstimatedCostUSD != nil {
+				candidate.bucket.ActualCostUSD += amount * *candidate.bucket.EstimatedCostUSD / totalEstimate
+			}
 		}
 		return
 	}
@@ -391,12 +396,19 @@ func allocateActualCost(amount float64, buckets map[string]*ChannelReconciliatio
 		return
 	}
 	totalEstimate := 0.0
+	complete := true
 	for _, bucket := range buckets {
-		totalEstimate += bucket.EstimatedCostUSD
+		if bucket.Unpriced > 0 {
+			complete = false
+		} else if bucket.EstimatedCostUSD != nil {
+			totalEstimate += *bucket.EstimatedCostUSD
+		}
 	}
-	if totalEstimate > 0 {
+	if complete && totalEstimate > 0 {
 		for _, bucket := range buckets {
-			bucket.ActualCostUSD = amount * bucket.EstimatedCostUSD / totalEstimate
+			if bucket.EstimatedCostUSD != nil {
+				bucket.ActualCostUSD = amount * *bucket.EstimatedCostUSD / totalEstimate
+			}
 		}
 		return
 	}

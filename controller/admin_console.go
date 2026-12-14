@@ -37,16 +37,11 @@ func parseAdminConsoleTimeRange(c *gin.Context) (startTimestamp, endTimestamp in
 }
 
 func GetAdminConsole(c *gin.Context) {
-	startTimestamp, endTimestamp, provided, ok := parseAdminConsoleTimeRange(c)
+	startTimestamp, endTimestamp, _, ok := parseAdminConsoleTimeRange(c)
 	if !ok {
 		return
 	}
-	rangeOnly := c.Query("scope") == "range"
-	if rangeOnly && !provided {
-		common.ApiErrorMsg(c, "scope=range requires start_timestamp and end_timestamp")
-		return
-	}
-	stats, err := model.ReadAdminConsoleStats(c.Request.Context(), startTimestamp, endTimestamp, rangeOnly)
+	stats, err := model.ReadAdminConsoleStats(c.Request.Context(), startTimestamp, endTimestamp)
 	if err != nil {
 		common.ApiError(c, err)
 		return

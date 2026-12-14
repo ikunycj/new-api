@@ -716,6 +716,11 @@ const USER_COLORS = [
   '#5D7092',
 ]
 
+function usageUserLabel(item: QuotaDataItem) {
+  const name = item.username || 'unknown'
+  return item.user_id ? `${name} #${item.user_id}` : name
+}
+
 export function processUserChartData(
   data: QuotaDataItem[],
   timeGranularity: TimeGranularity = 'day',
@@ -776,7 +781,7 @@ export function processUserChartData(
 
   const userQuotaTotal = new Map<string, number>()
   data.forEach((item) => {
-    const username = item.username || 'unknown'
+    const username = usageUserLabel(item)
     const prev = userQuotaTotal.get(username) || 0
     const value =
       metric === 'tokens'
@@ -811,7 +816,7 @@ export function processUserChartData(
     const ts = Number(item.created_at)
     const timeKey = formatChartTime(ts, timeGranularity)
     allTimePoints.set(timeKey, ts)
-    const user = item.username || 'unknown'
+    const user = usageUserLabel(item)
     if (!topUserSet.has(user)) return
     const map = timeUserMap.get(timeKey) ?? new Map()
     timeUserMap.set(timeKey, map)
@@ -981,7 +986,9 @@ export function processUserChartData(
           curveType: 'monotone',
         },
       },
-      point: { visible: Boolean(consoleRange) && sortedTimePoints.length === 1 },
+      point: {
+        visible: Boolean(consoleRange) && sortedTimePoints.length === 1,
+      },
       color: { specified: userColorMap },
       background: { fill: 'transparent' },
       animation: true,

@@ -113,11 +113,11 @@ function CoverageStatus(props: { coverage: AdminConsoleCoverage }) {
     dayjs.unix(timestamp).format('YYYY-MM-DD HH:mm')
   const labels = {
     partial: '部分覆盖',
-    pending: '日志待更新',
-    missing: '历史日志缺失',
+    pending: '用量待更新',
+    missing: '用量未覆盖',
+    unavailable: '用量暂不可用',
   }
-  const backfillTarget =
-    coverage.status === 'pending' ? coverage.backfill_target : undefined
+  const incidents = coverage.incidents ?? []
   const hasWalletRange = coverage.wallet_end > coverage.wallet_start
   const sharedRange =
     coverage.start === coverage.wallet_start &&
@@ -127,19 +127,23 @@ function CoverageStatus(props: { coverage: AdminConsoleCoverage }) {
       role='status'
       className='text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums'
     >
-      {backfillTarget && (
-        <span className='text-warning'>
-          历史日志回填中
-          {coverage.backfill_cursor &&
-            `，已处理至 ${formatTime(coverage.backfill_cursor)}`}
-          ，目标 {formatTime(backfillTarget)}
-        </span>
-      )}
       {coverage.end > coverage.start && (
         <span>
           {formatTime(coverage.start)} 起，统计截至 {formatTime(coverage.end)}
         </span>
       )}
+      {incidents.slice(0, 3).map((gap) => (
+        <span
+          className='text-warning'
+          key={`${gap.channel_id}-${gap.start_at}-${gap.end_at}-${gap.reason}`}
+        >
+          {gap.channel_id ? `渠道 #${gap.channel_id}` : '全部渠道'} ·{' '}
+          {dayjs.unix(gap.start_at).format('YYYY-MM-DD HH:mm:ss')} 至{' '}
+          {dayjs.unix(gap.end_at).format('YYYY-MM-DD HH:mm:ss')}{' '}
+          {gap.reason === 'capture_disabled' ? '停采' : '采集异常'}
+        </span>
+      ))}
+      {incidents.length > 3 && <span>共 {incidents.length} 处采集异常</span>}
       {hasWalletRange && !sharedRange && (
         <span>
           钱包与新增用户 {formatTime(coverage.wallet_start)} 至{' '}
@@ -162,19 +166,18 @@ function CoverageStatus(props: { coverage: AdminConsoleCoverage }) {
       {coverage.accounts_at > 0 && (
         <span>账户快照 {formatTime(coverage.accounts_at)}</span>
       )}
-      {coverage.correcting && !backfillTarget && (
-        <span className='text-warning'>修正中</span>
-      )}
-      {coverage.status !== 'ready' && !backfillTarget && (
+      {coverage.status !== 'ready' && (
         <span
           className={
-            coverage.status === 'missing' ? 'text-destructive' : 'text-warning'
+            coverage.status === 'unavailable'
+              ? 'text-destructive'
+              : 'text-warning'
           }
         >
           {labels[coverage.status]}
         </span>
       )}
-      {coverage.reason && coverage.reason !== '统计待更新' && (
+      {coverage.reason && (
         <span className='text-warning'>{coverage.reason}</span>
       )}
     </div>
@@ -215,20 +218,21 @@ function ConsoleCardGrid(props: {
     },
     {
       title: '渠道',
-      unavailable: logStatus,
-      value: formatCompactNumber(stats?.channels.total ?? 0),
+      unavailable: accounts ? undefined : pending,
+      value: formatCompactNumber(accounts?.channels.total ?? 0),
       detail: (
         <>
           <span className='text-success'>
-            启用 {formatCompactNumber(stats?.channels.enabled ?? 0)}
+            启用 {formatCompactNumber(accounts?.channels.enabled ?? 0)}
           </span>
           {' / '}
           <span className='text-warning'>
-            自动禁用 {formatCompactNumber(stats?.channels.auto_disabled ?? 0)}
+            自动禁用{' '}
+            {formatCompactNumber(accounts?.channels.auto_disabled ?? 0)}
           </span>
           {' / '}
           <span className='text-destructive'>
-            禁用 {formatCompactNumber(stats?.channels.disabled ?? 0)}
+            禁用 {formatCompactNumber(accounts?.channels.disabled ?? 0)}
           </span>
         </>
       ),
@@ -237,19 +241,22 @@ function ConsoleCardGrid(props: {
     },
     {
       title: '平均响应',
-      unavailable: logStatus,
+      unavailable:
+        stats?.performance.average_response_seconds != null
+          ? undefined
+          : (logStatus ?? '无耗时样本'),
       value: formatDuration(stats?.performance.average_response_seconds ?? 0),
-      detail: `P50 ${formatDuration(stats?.performance.today_response_p50_seconds ?? 0)} / P90 ${formatDuration(stats?.performance.today_response_p90_seconds ?? 0)} / P99 ${formatDuration(stats?.performance.today_response_p99_seconds ?? 0)}`,
+      detail: `P50 ${formatDuration(stats?.performance.response_p50_seconds ?? 0)} / P90 ${formatDuration(stats?.performance.response_p90_seconds ?? 0)} / P99 ${formatDuration(stats?.performance.response_p99_seconds ?? 0)}`,
       icon: Clock01Icon,
       tone: 'chart-4',
     },
     {
       title: '新增用户',
       unavailable: accounts ? undefined : pending,
-      value: wallet ? `+${formatCompactNumber(wallet.users.today)}` : '--',
+      value: wallet ? `+${formatCompactNumber(wallet.users.new)}` : '--',
       detail: (
         <>
-          活跃 {stats ? formatCompactNumber(stats.users.active_today) : '--'}
+          活跃 {stats ? formatCompactNumber(stats.users.active) : '--'}
           {' / '}总共 {accounts && formatCompactNumber(accounts.users.total)}
         </>
       ),
@@ -259,7 +266,9 @@ function ConsoleCardGrid(props: {
     {
       title: '请求',
       unavailable: logStatus,
-      value: stats ? formatCompactNumber(stats.requests.today) : '--',
+      value: stats
+        ? formatCompactNumber(stats.requests.success + stats.requests.failed)
+        : '--',
       detail: stats ? (
         <>
           <span className='text-success'>
@@ -267,7 +276,7 @@ function ConsoleCardGrid(props: {
           </span>
           {' / '}
           <span className='text-destructive'>
-            失败 {formatCompactNumber(stats.requests.failed)}
+            失败 {stats ? formatCompactNumber(stats.requests.failed) : '--'}
           </span>
         </>
       ) : (
@@ -279,7 +288,7 @@ function ConsoleCardGrid(props: {
     {
       title: '钱包收入',
       unavailable: wallet ? undefined : pending,
-      value: wallet && formatLocalCurrencyAmount(wallet.revenue.today),
+      value: wallet && formatLocalCurrencyAmount(wallet.revenue.amount),
       detail:
         wallet &&
         `订单数 ${wallet.revenue.order_count.toLocaleString('zh-CN')}`,
@@ -287,15 +296,15 @@ function ConsoleCardGrid(props: {
       tone: 'chart-3',
     },
     {
-      title: '用户扣费',
+      title: '用户净扣费',
       unavailable: logStatus,
-      value: stats ? formatQuota(stats.quota.today) : '--',
+      value: stats ? formatQuota(stats.net_quota) : '--',
       detail: (
         <Tooltip>
           <TooltipTrigger className='cursor-help underline decoration-dotted underline-offset-4'>
             预估净利润{' '}
             {profit == null
-              ? '暂无法估算'
+              ? '--'
               : profit.toLocaleString('zh-CN', {
                   style: 'currency',
                   currency: 'CNY',
@@ -305,7 +314,7 @@ function ConsoleCardGrid(props: {
             {stats?.profit_unavailable_reason && (
               <p>{stats.profit_unavailable_reason}</p>
             )}
-            用户扣费含测试和探测。利润按实际用户扣费减退款后折合人民币，再减上游成本（含测试和探测）。
+            用户净扣费不含测试和探测，已扣除退款。利润按净扣费折合人民币减去上游成本（含测试和探测）估算。
           </TooltipContent>
         </Tooltip>
       ),
@@ -315,10 +324,13 @@ function ConsoleCardGrid(props: {
     {
       title: 'Token 数',
       unavailable: logStatus,
-      value: formatTokenAmount(stats?.tokens.today ?? 0),
+      value: formatTokenAmount(stats?.tokens.total ?? 0),
       detail: (
         <strong className='text-foreground/85 font-semibold'>
-          缓存命中 {(stats?.tokens.cache_hit_rate ?? 0).toFixed(1)}%
+          缓存命中{' '}
+          {stats?.tokens.cache_hit_rate != null
+            ? `${stats.tokens.cache_hit_rate.toFixed(1)}%`
+            : '--'}
         </strong>
       ),
       icon: Layers01Icon,
@@ -412,7 +424,8 @@ export function AdminConsole() {
     coverage.end > coverage.start
   let statsUnavailable: string | undefined
   if (!hasStats) {
-    statsUnavailable = coverage?.status === 'missing' ? '历史缺失' : '待更新'
+    statsUnavailable = coverage?.status === 'missing' ? '未覆盖' : '待更新'
+    if (coverage?.status === 'unavailable') statsUnavailable = '暂不可用'
     if (statsQuery.isError) statsUnavailable = '统计数据加载失败'
   }
   const consoleData: AdminConsoleDataState = {

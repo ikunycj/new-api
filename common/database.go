@@ -6,7 +6,6 @@ const (
 	DatabaseTypeMySQL      DatabaseType = "mysql"
 	DatabaseTypeSQLite     DatabaseType = "sqlite"
 	DatabaseTypePostgreSQL DatabaseType = "postgres"
-	DatabaseTypeClickHouse DatabaseType = "clickhouse"
 )
 
 var mainDatabaseType = DatabaseTypeSQLite
@@ -40,5 +39,3 @@ func UsingMainDatabase(databaseType DatabaseType) bool {
 func UsingLogDatabase(databaseType DatabaseType) bool {
 	return logDatabaseType == databaseType
 }
-
-var SQLitePath = "one-api.db?_busy_timeout=30000"

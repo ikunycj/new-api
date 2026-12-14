@@ -55,30 +55,29 @@ var channelRoutingLookup = struct {
 	routeChannels: make(map[int][]BillingGroupChannel),
 }}
 
-func InitChannelRoutingCache() {
+func InitChannelRoutingCache() error {
 	cache := channelRoutingLookupCache{
 		routes:        make(map[string]BillingGroupRoute),
 		routeChannels: make(map[int][]BillingGroupChannel),
 	}
-	if DB != nil && DB.Migrator().HasTable(&BillingGroupRoute{}) {
-		var routes []BillingGroupRoute
-		if err := DB.Where("enabled = ?", true).Order("id ASC").Find(&routes).Error; err == nil {
-			for _, route := range routes {
-				cache.routes[strings.TrimSpace(route.BillingGroup)] = route
-			}
-		}
+	var routes []BillingGroupRoute
+	if err := DB.Where("enabled = ?", true).Order("id ASC").Find(&routes).Error; err != nil {
+		return err
 	}
-	if DB != nil && DB.Migrator().HasTable(&BillingGroupChannel{}) {
-		var channels []BillingGroupChannel
-		if err := DB.Where("enabled = ?", true).Order("priority ASC, id ASC").Find(&channels).Error; err == nil {
-			for _, channel := range channels {
-				cache.routeChannels[channel.BillingGroupRouteId] = append(cache.routeChannels[channel.BillingGroupRouteId], channel)
-			}
-		}
+	for _, route := range routes {
+		cache.routes[strings.TrimSpace(route.BillingGroup)] = route
+	}
+	var channels []BillingGroupChannel
+	if err := DB.Where("enabled = ?", true).Order("priority ASC, id ASC").Find(&channels).Error; err != nil {
+		return err
+	}
+	for _, channel := range channels {
+		cache.routeChannels[channel.BillingGroupRouteId] = append(cache.routeChannels[channel.BillingGroupRouteId], channel)
 	}
 	channelRoutingLookup.Lock()
 	channelRoutingLookup.value = cache
 	channelRoutingLookup.Unlock()
+	return nil
 }
 
 func ResolveBillingGroupRoute(billingGroup string) (RuntimeRoutingPolicy, []BillingGroupChannel, bool) {

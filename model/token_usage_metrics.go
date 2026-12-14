@@ -5,9 +5,7 @@ import (
 	"time"
 )
 
-// TokenUsageMetrics contains usage recorded for one API key. Quota values are
-// kept in the same raw units as Log. The frontend converts them using the
-// configured wallet display rules.
+// TokenUsageMetrics counts published consumption in raw quota units.
 type TokenUsageMetrics struct {
 	DailyTokens int64
 	TotalTokens int64
@@ -15,9 +13,7 @@ type TokenUsageMetrics struct {
 	TotalQuota  int64
 }
 
-// GetTokenUsageMetricsAt returns today's and lifetime usage for the requested
-// API keys. Lifetime means all consume logs still present in the log database.
-// Day boundaries use the local calendar day represented by now.
+// The lifetime here is the entire published interval, independent of log retention.
 func GetTokenUsageMetricsAt(tokenIDs []int, now time.Time) (map[int]TokenUsageMetrics, error) {
 	usageByToken := make(map[int]TokenUsageMetrics, len(tokenIDs))
 	if len(tokenIDs) == 0 {
@@ -46,39 +42,23 @@ func GetTokenUsageMetricsAt(tokenIDs []int, now time.Time) (map[int]TokenUsageMe
 		return usageByToken, nil
 	}
 
-	localNow := now.In(time.Local)
-	todayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.Local)
-	tomorrowStart := todayStart.AddDate(0, 0, 1)
-
-	type usageRow struct {
-		TokenID     int   `gorm:"column:token_id"`
-		DailyTokens int64 `gorm:"column:daily_tokens"`
-		TotalTokens int64 `gorm:"column:total_tokens"`
-		DailyQuota  int64 `gorm:"column:daily_quota"`
-		TotalQuota  int64 `gorm:"column:total_quota"`
+	today := localDayStart(now)
+	tomorrow := nextLocalDay(today)
+	var rows []struct {
+		TokenID           int
+		TokenUsageMetrics `gorm:"embedded"`
 	}
-
-	var rows []usageRow
-	query := LOG_DB.Table("logs").
-		Select(`token_id,
-			COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN CAST(prompt_tokens AS BIGINT) + CAST(completion_tokens AS BIGINT) ELSE 0 END), 0) AS daily_tokens,
-			COALESCE(SUM(CAST(prompt_tokens AS BIGINT) + CAST(completion_tokens AS BIGINT)), 0) AS total_tokens,
-			COALESCE(SUM(CASE WHEN created_at >= ? AND created_at < ? THEN CAST(quota AS BIGINT) ELSE 0 END), 0) AS daily_quota,
-			COALESCE(SUM(CAST(quota AS BIGINT)), 0) AS total_quota`, todayStart.Unix(), tomorrowStart.Unix(), todayStart.Unix(), tomorrowStart.Unix()).
-		Where("token_id IN ?", uniqueTokenIDs).
-		Where("type = ?", LogTypeConsume).
-		Group("token_id")
+	query := LOG_DB.Model(&usageFlow{}).Select(`token_id,
+		COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE bucket>=? AND bucket<?),0) AS daily_tokens,
+		SUM(prompt_tokens + completion_tokens) AS total_tokens,
+		COALESCE(SUM(quota) FILTER (WHERE bucket>=? AND bucket<?),0) AS daily_quota,
+		SUM(quota) AS total_quota`, today, tomorrow, today, tomorrow).
+		Where("token_id IN ?", uniqueTokenIDs).Group("token_id")
 	if err := query.Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-
 	for _, row := range rows {
-		usageByToken[row.TokenID] = TokenUsageMetrics{
-			DailyTokens: row.DailyTokens,
-			TotalTokens: row.TotalTokens,
-			DailyQuota:  row.DailyQuota,
-			TotalQuota:  row.TotalQuota,
-		}
+		usageByToken[row.TokenID] = row.TokenUsageMetrics
 	}
 	return usageByToken, nil
 }

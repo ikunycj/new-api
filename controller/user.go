@@ -372,9 +372,6 @@ func GetAllUsers(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if err := model.FillUsersRecentIPs(users); err != nil {
-		common.SysLog("failed to fill users recent IPs: " + err.Error())
-	}
 
 	responses := buildUserListResponses(users)
 	if err := enrichUserListResponsesWithInviteInfo(responses); err != nil {
@@ -409,9 +406,6 @@ func SearchUsers(c *gin.Context) {
 	if err != nil {
 		common.ApiError(c, err)
 		return
-	}
-	if err := model.FillUsersRecentIPs(users); err != nil {
-		common.SysLog("failed to fill users recent IPs: " + err.Error())
 	}
 
 	responses := buildUserListResponses(users)

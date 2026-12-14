@@ -5,10 +5,8 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 func TestValidateChannelCostEntry(t *testing.T) {
@@ -24,60 +22,6 @@ func TestValidateChannelCostEntry(t *testing.T) {
 	assert.Error(t, ValidateChannelCostEntry(entry))
 }
 
-func TestAggregateChannelReconciliationLogUsesBillingSnapshot(t *testing.T) {
-	summary := ChannelReconciliationSummary{}
-	daily := map[string]*ChannelReconciliationBucket{}
-	models := map[string]*ChannelReconciliationBucket{}
-	inbound := map[string]*ChannelReconciliationBucket{}
-	upstream := map[string]*ChannelReconciliationBucket{}
-	log := &Log{
-		CreatedAt:        1_700_000_000,
-		PromptTokens:     100,
-		CompletionTokens: 50,
-		Quota:            int(2 * common.QuotaPerUnit * 7.3),
-		UseTime:          2,
-		ModelName:        "model-a",
-		Other: common.MapToJsonStr(map[string]any{
-			"billing_usd_to_cny_rate":  7.3,
-			"group_ratio":              2.0,
-			"user_group_ratio":         0.5,
-			"cache_tokens":             20,
-			"cache_creation_tokens_5m": 3,
-			"cache_creation_tokens_1h": 4,
-			"request_path":             "/v1/chat/completions",
-			"upstream_request_path":    "/chat/completions",
-		}),
-	}
-	aggregateChannelReconciliationLog(log, &summary, daily, models, inbound, upstream)
-
-	assert.Equal(t, int64(1), summary.Requests)
-	assert.Equal(t, int64(20), summary.CacheReadTokens)
-	assert.Equal(t, int64(7), summary.CacheWriteTokens)
-	assert.InDelta(t, 2.0, summary.UserChargeUSD, 0.0001)
-	assert.InDelta(t, 4.0, summary.EstimatedCostUSD, 0.0001)
-	assert.Equal(t, int64(1), models["model-a"].Requests)
-	assert.Equal(t, int64(1), inbound["/v1/chat/completions"].Requests)
-	assert.Equal(t, int64(1), upstream["/chat/completions"].Requests)
-}
-
-func TestAggregateChannelReconciliationLogUsesCutoverRateWhenOriginalRateIsMissing(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		other string
-		want  float64
-	}{
-		{"cutover rate", `{"legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7,"quota_currency":"USD"}`, 68.0 / 7},
-		{"original rate", `{"legacy_cny_quota":34000000,"legacy_quota_cutover_rate":7,"billing_usd_to_cny_rate":8,"quota_currency":"USD"}`, 68.0 / 8},
-		{"native USD", `{"quota_currency":"USD","usd_exchange_rate":7}`, 4_857_143 / common.QuotaPerUnit},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var summary ChannelReconciliationSummary
-			aggregateChannelReconciliationLog(&Log{Quota: 4_857_143, Other: tc.other}, &summary)
-			assert.InDelta(t, tc.want, summary.UserChargeUSD, 1e-9)
-		})
-	}
-}
-
 func TestProratedCostUsesRangeIntersection(t *testing.T) {
 	entry := ChannelCostEntry{StartAt: 100, EndAt: 200, AmountUSD: 10}
 	assert.InDelta(t, 5, proratedCost(entry, 150, 250), 0.0001)
@@ -85,7 +29,7 @@ func TestProratedCostUsesRangeIntersection(t *testing.T) {
 }
 
 func TestAllocateCostToDailyIncludesDaysWithoutRequests(t *testing.T) {
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local).Unix()
 	daily := map[string]*ChannelReconciliationBucket{}
 	allocateCostToDaily(2, start, start+48*60*60, daily)
 	assert.Contains(t, daily, "2026-01-02")
@@ -94,29 +38,18 @@ func TestAllocateCostToDailyIncludesDaysWithoutRequests(t *testing.T) {
 }
 
 func TestGetChannelReconciliationIsolatesChannelAndRejectsOverlappingCost(t *testing.T) {
-	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, testDB.AutoMigrate(&Channel{}, &ChannelCostEntry{}, &Log{}))
-
-	previousDB, previousLogDB := DB, LOG_DB
-	DB, LOG_DB = testDB, testDB
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	t.Cleanup(func() {
-		DB, LOG_DB = previousDB, previousLogDB
-		common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	})
-
+	setupConsoleSources(t, true)
 	channels := []Channel{
-		{Name: "reconciliation-a", Key: "key-a", CreatedTime: 1},
-		{Name: "reconciliation-b", Key: "key-b", CreatedTime: 1},
+		{PriceMultiplier: 0.5, PriceMultiplierMode: ChannelPriceMultiplierModeCNY, Name: "reconciliation-a", Key: "key-a", CreatedTime: 1},
+		{PriceMultiplier: 0.5, PriceMultiplierMode: ChannelPriceMultiplierModeCNY, Name: "reconciliation-b", Key: "key-b", CreatedTime: 1},
 	}
 	require.NoError(t, DB.Create(&channels).Error)
-	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{ChannelId: channels[0].Id, Type: LogTypeConsume, CreatedAt: start + 60, RequestId: "request-a", Quota: int(common.QuotaPerUnit), ModelName: "model-a", Other: common.MapToJsonStr(map[string]any{"group_ratio": 1})},
-		{ChannelId: channels[1].Id, Type: LogTypeConsume, CreatedAt: start + 60, RequestId: "request-b", Quota: int(9 * common.QuotaPerUnit), ModelName: "model-b", Other: common.MapToJsonStr(map[string]any{"group_ratio": 1})},
-	}).Error)
-
+	start := usageTestDay()
+	for i, ch := range channels {
+		seedUsage(t, Log{ChannelId: ch.Id, Type: LogTypeConsume, CreatedAt: start + 60, Quota: int(common.QuotaPerUnit), ModelName: []string{"model-a", "model-b"}[i]}, UsageCustomer, "", 1)
+	}
+	_, err := RunConsoleRollup(t.Context(), start+86400)
+	require.NoError(t, err)
 	entry := &ChannelCostEntry{ChannelId: channels[0].Id, StartAt: start, EndAt: start + 86400, AmountUSD: 3, CreatedBy: 1}
 	require.NoError(t, CreateChannelCostEntry(entry))
 	overlap := &ChannelCostEntry{ChannelId: channels[0].Id, StartAt: start + 3600, EndAt: start + 7200, AmountUSD: 1, CreatedBy: 1}
@@ -129,4 +62,62 @@ func TestGetChannelReconciliationIsolatesChannelAndRejectsOverlappingCost(t *tes
 	assert.InDelta(t, 3, result.Summary.ActualCostUSD, 0.0001)
 	require.Len(t, result.Models, 1)
 	assert.Equal(t, "model-a", result.Models[0].Name)
+}
+
+func TestUsageReconciliationPublishedEventsAndMissingPrice(t *testing.T) {
+	setupConsoleSources(t, true)
+	ch := Channel{Name: "single", Key: "key", PriceMultiplier: 1, PriceMultiplierMode: ChannelPriceMultiplierModeCNY}
+	require.NoError(t, DB.Create(&ch).Error)
+	start := usageTestDay()
+	entry := ChannelCostEntry{ChannelId: ch.Id, StartAt: start, EndAt: start + 900, AmountUSD: 3, CreatedBy: 1}
+	require.NoError(t, CreateChannelCostEntry(&entry))
+	_, err := RunConsoleRollup(t.Context(), start+900)
+	require.NoError(t, err)
+	require.NoError(t, recordUsage(&Log{ChannelId: ch.Id, Type: LogTypeConsume, CreatedAt: start + 60, Quota: int(common.QuotaPerUnit)}, UsageCustomer, "", nil))
+	before, err := GetChannelReconciliation(ch.Id, start+1, start+1800)
+	require.NoError(t, err)
+	assert.Zero(t, before.Summary.Requests)
+	assert.Equal(t, start+1, before.Range.StartTimestamp)
+	assert.Equal(t, start+900, before.Range.EndTimestamp)
+	_, err = RunConsoleRollup(t.Context(), start+900)
+	require.NoError(t, err)
+	after, err := GetChannelReconciliation(ch.Id, start, start+1800)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), after.Summary.Requests)
+	assert.Equal(t, 1.0, after.Summary.UserChargeUSD)
+	assert.Equal(t, 3.0, after.Summary.ActualCostUSD)
+	assert.Nil(t, after.Summary.EstimatedCostUSD)
+	assert.Nil(t, after.Summary.EstimateVarianceUSD)
+	assert.Nil(t, after.Summary.AverageLatencyMS)
+	require.Len(t, after.Daily, 1)
+	assert.Nil(t, after.Daily[0].EstimatedCostUSD)
+	assert.Equal(t, 3.0, after.Daily[0].ActualCostUSD)
+}
+
+func TestSharedUsageReadsWithSingleConnection(t *testing.T) {
+	setupConsoleSources(t, false)
+	pool, err := DB.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	previous := common.DataExportEnabled
+	common.DataExportEnabled = true
+	t.Cleanup(func() { common.DataExportEnabled = previous })
+	require.NoError(t, DB.Create(&User{Id: 12, Username: "alice"}).Error)
+	require.NoError(t, DB.Create(&Channel{Id: 42, Name: "first", Key: "fixture"}).Error)
+	day := usageTestDay()
+	seedUsage(t, Log{Type: LogTypeConsume, ChannelId: 42, CreatedAt: day + 60, UserId: 12, PromptTokens: 16}, UsageCustomer, "", 1)
+	_, err = RunConsoleRollup(t.Context(), day+3600)
+	require.NoError(t, err)
+	rows, err := GetConsoleQuotaDates(t.Context(), day, day+3599, false, "alice", 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "alice", rows[0].Username)
+	assert.Equal(t, 16, rows[0].TokenUsed)
+	require.NoError(t, DB.Create(&UsageIncident{EventID: "other", ChannelID: 43, StartAt: day, EndAt: day + 1}).Error)
+	result, err := GetChannelReconciliation(42, day, day+3600)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, result.Summary.Requests)
+	require.NoError(t, DB.Create(&UsageIncident{EventID: "affected", ChannelID: 42, StartAt: day, EndAt: day + 1}).Error)
+	_, err = GetChannelReconciliation(42, day, day+3600)
+	require.ErrorContains(t, err, "无法完整对账")
 }

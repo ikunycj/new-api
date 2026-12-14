@@ -10,6 +10,7 @@ import (
 )
 
 func TestEligibleChannelsLoadProbeRatesWithoutMemoryCache(t *testing.T) {
+	setupConsoleSources(t, false)
 	require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}, &ChannelProbeHistory{}, &Log{}))
 	for _, table := range []string{"channel_probe_histories", "logs", "abilities", "channels"} {
 		require.NoError(t, DB.Exec("DELETE FROM "+table).Error)
@@ -33,16 +34,8 @@ func TestEligibleChannelsLoadProbeRatesWithoutMemoryCache(t *testing.T) {
 		{ChannelID: channels[0].Id, Success: false, CheckedAt: start + 1},
 		{ChannelID: channels[1].Id, Success: true, CheckedAt: start + 1},
 	}).Error)
-	ttftOther, err := common.Marshal(map[string]any{"frt": 120.5})
-	require.NoError(t, err)
-	require.NoError(t, LOG_DB.Create(&Log{
-		ChannelId: channels[1].Id,
-		Type:      LogTypeConsume,
-		IsStream:  true,
-		CreatedAt: start + 2,
-		Other:     string(ttftOther),
-	}).Error)
-
+	require.NoError(t, LOG_DB.Create(&usageChannelDay{BucketStart: start, ChannelID: channels[1].Id, TTFTCount: 1, TTFTSum: 120.5}).Error)
+	require.NoError(t, LOG_DB.Model(&usageProgress{}).Where("id=1").Update("until_at", nextLocalDay(start)).Error)
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
 	common.MemoryCacheEnabled = false
 	t.Cleanup(func() { common.MemoryCacheEnabled = originalMemoryCacheEnabled })
@@ -57,6 +50,7 @@ func TestEligibleChannelsLoadProbeRatesWithoutMemoryCache(t *testing.T) {
 }
 
 func TestMemoryChannelCacheLoadsPreviousDayAverageTTFT(t *testing.T) {
+	setupConsoleSources(t, false)
 	const channelID = 94005
 	group := "ttft-cache"
 	modelName := "ttft-model"
@@ -81,18 +75,9 @@ func TestMemoryChannelCacheLoadsPreviousDayAverageTTFT(t *testing.T) {
 		Enabled:   true,
 	}).Error)
 	start, _ := PreviousNaturalDayBounds(time.Now())
-	firstOther, err := common.Marshal(map[string]any{"frt": 80})
-	require.NoError(t, err)
-	secondOther, err := common.Marshal(map[string]any{"frt": 120})
-	require.NoError(t, err)
-	latestOther, err := common.Marshal(map[string]any{"frt": 70})
-	require.NoError(t, err)
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{ChannelId: channelID, Type: LogTypeConsume, IsStream: true, CreatedAt: start + 1, Other: string(firstOther)},
-		{ChannelId: channelID, Type: LogTypeConsume, IsStream: true, CreatedAt: start + 2, Other: string(secondOther)},
-		{ChannelId: channelID, Type: LogTypeConsume, TokenName: ChannelTestTokenName, CreatedAt: time.Now().Unix(), Other: string(latestOther)},
-	}).Error)
-
+	require.NoError(t, LOG_DB.Create(&usageChannelDay{BucketStart: start, ChannelID: channelID, TTFTCount: 2, TTFTSum: 200}).Error)
+	require.NoError(t, LOG_DB.Model(&usageProgress{}).Where("id=1").Update("until_at", nextLocalDay(start)).Error)
+	require.NoError(t, RecordChannelTestSample(channelID, UsageManual, time.Now().UnixMilli(), 70))
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
 	common.MemoryCacheEnabled = true
 	t.Cleanup(func() {

@@ -57,24 +57,26 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 	require.NoError(t, err)
 	tx := db.Begin()
 	require.NoError(t, tx.Error)
-	previousDB, previousCache := model.DB, common.MemoryCacheEnabled
+	previousDB, previousLogs, previousCache, previousExport := model.DB, model.LOG_DB, common.MemoryCacheEnabled, common.DataExportEnabled
 	t.Cleanup(func() {
-		model.DB, common.MemoryCacheEnabled = previousDB, previousCache
+		model.DB, model.LOG_DB, common.MemoryCacheEnabled, common.DataExportEnabled = previousDB, previousLogs, previousCache, previousExport
 		assert.NoError(t, tx.Rollback().Error)
 		assert.NoError(t, sqlDB.Close())
 	})
 	schema := fmt.Sprintf("public_quota_test_%d", time.Now().UnixNano())
 	require.NoError(t, tx.Exec(`CREATE SCHEMA "`+schema+`"`).Error)
 	require.NoError(t, tx.Exec(`SET LOCAL search_path TO "`+schema+`"`).Error)
-	model.DB, common.MemoryCacheEnabled = tx, false
-	require.NoError(t, tx.AutoMigrate(&model.QuotaData{}, &model.Channel{}))
+	model.DB, model.LOG_DB, common.MemoryCacheEnabled, common.DataExportEnabled = tx, tx, false, true
+	require.NoError(t, tx.AutoMigrate(&model.User{}, &model.Channel{}))
 	require.NoError(t, tx.Create(&model.Channel{Id: 923, Name: "private-supplier", Key: "test-key"}).Error)
-	require.NoError(t, tx.Create(&model.QuotaData{UserID: 7, ChannelID: 923, ModelName: "public-model", CreatedAt: 1100, Quota: 50, TokenUsed: 10, Count: 1}).Error)
-	require.NoError(t, tx.Create(&model.QuotaData{UserID: 8, ChannelID: 923, ModelName: "other-model", CreatedAt: 1100, Quota: 90, TokenUsed: 20, Count: 2}).Error)
+	require.NoError(t, tx.Exec(`CREATE TABLE usage_progress (id integer,from_at bigint,until_at bigint,revision bigint);`).Error)
+	require.NoError(t, tx.Exec("INSERT INTO usage_progress VALUES (1,3600,7200,1)").Error)
+	require.NoError(t, tx.Exec(`CREATE TABLE usage_flow_15m (bucket bigint, user_id integer, channel_id integer,model_name text,use_group text, quota bigint,prompt_tokens bigint,completion_tokens bigint, count bigint)`).Error)
+	require.NoError(t, tx.Exec(`INSERT INTO usage_flow_15m VALUES (3600,7,923,'public-model','paid',50,10,0,1),(3600,8,923,'other-model','paid',90,20,0,2)`).Error)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Set("id", 7)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/data/self?start_timestamp=1000&end_timestamp=2000", nil)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/data/self?start_timestamp=3600&end_timestamp=7199", nil)
 	GetUserQuotaDates(c)
 	var response struct {
 		Success bool              `json:"success"`
@@ -88,7 +90,7 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 	assert.Equal(t, "auto", response.Data[0].ChannelName)
 	assert.Equal(t, 50, response.Data[0].Quota)
 	assert.Equal(t, 10, response.Data[0].TokenUsed)
-	adminData, err := model.GetAllQuotaDates(1000, 2000, "")
+	adminData, err := model.GetAllQuotaDates(3600, 7199, "")
 	require.NoError(t, err)
 	require.Len(t, adminData, 2)
 	for _, row := range adminData {
@@ -96,6 +98,6 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 		assert.Equal(t, "private-supplier #923", row.ChannelName)
 	}
 	var stored model.QuotaData
-	require.NoError(t, tx.Where("user_id = ?", 7).First(&stored).Error)
+	require.NoError(t, tx.Table("usage_flow_15m").Where("user_id = ?", 7).Take(&stored).Error)
 	assert.Equal(t, 923, stored.ChannelID)
 }

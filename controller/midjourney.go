@@ -218,6 +218,7 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 					logger.LogError(ctx, "fail to increase user quota: "+err.Error())
 				}
 				model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
+					EventID:   "mj:refund:" + task.MjId,
 					UserId:    task.UserId,
 					LogType:   model.LogTypeRefund,
 					Content:   "",

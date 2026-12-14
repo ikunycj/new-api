@@ -16,19 +16,14 @@ func TestSearchUsersByIP(t *testing.T) {
 		{Id: 1, Username: "created", CreatedIP: ip, LastLoginIP: ip},
 		{Id: 2, Username: "login", LastLoginIP: ip, Group: "team"},
 		{Id: 3, Username: "usage", LastUsedIP: ip, Group: "team"},
-		{Id: 4, Username: "legacy-login"},
-		{Id: 5, Username: "legacy-usage"},
+		{Id: 4, Username: "login2", LastLoginIP: ip},
+		{Id: 5, Username: "usage2", LastUsedIP: ip},
 		{Id: 6, Username: "old-login", LastLoginIP: other},
 		{Id: 7, Username: "old-usage"},
 		{Id: 8, Username: "ipv6", CreatedIP: "2001:db8::1"},
 	}).Error)
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{UserId: 4, Type: LogTypeLogin, CreatedAt: 100, Ip: ip},
-		{UserId: 5, Type: LogTypeConsume, CreatedAt: 200, Ip: ip},
-		{UserId: 6, Type: LogTypeLogin, CreatedAt: 300, Ip: ip},
-		{UserId: 7, Type: LogTypeConsume, CreatedAt: 400, Ip: ip},
-		{UserId: 7, Type: LogTypeConsume, CreatedAt: 400, Ip: ""},
-	}).Error)
+	// Account search must also work when the separate log database is unavailable.
+	LOG_DB = nil
 
 	users, total, err := SearchUsers("", "", ip, nil, nil, 0, 3, UserSortOptions{})
 	require.NoError(t, err)
@@ -89,23 +84,14 @@ func TestUserSortingBeforePagination(t *testing.T) {
 	assert.Equal(t, []int{2, 3}, []int{users[0].Id, users[1].Id})
 }
 
-func TestUserLastUsedSortBackfillsHistoricalTimesOnce(t *testing.T) {
+func TestUserLastUsedSortDoesNotQueryLogs(t *testing.T) {
 	setupConsoleSources(t, true)
-	require.NoError(t, DB.AutoMigrate(&Option{}))
 	require.NoError(t, DB.Omit("AffCode").Create(&[]User{
-		{Id: 1, Username: "historical"},
+		{Id: 1, Username: "historical", LastUsedAt: 300},
 		{Id: 2, Username: "known", LastUsedAt: 200},
 		{Id: 3, Username: "unused"},
 	}).Error)
-	require.NoError(t, LOG_DB.Create(&[]Log{
-		{UserId: 1, Type: LogTypeConsume, CreatedAt: 100},
-		{UserId: 1, Type: LogTypeConsume, CreatedAt: 300},
-		{UserId: 2, Type: LogTypeConsume, CreatedAt: 400},
-		{UserId: 3, Type: LogTypeLogin, CreatedAt: 500},
-	}).Error)
-	require.NoError(t, BackfillUserLastUsedAt())
 	require.NoError(t, LOG_DB.Migrator().DropTable(&Log{}))
-	require.NoError(t, BackfillUserLastUsedAt())
 	users, total, err := GetAllUsers(&common.PageInfo{Page: 1, PageSize: 2}, UserSortOptions{SortBy: "last_used_at", SortOrder: "desc"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), total)

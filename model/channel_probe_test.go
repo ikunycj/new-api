@@ -11,22 +11,6 @@ import (
 	"gorm.io/gorm"
 )
 
-type legacyChannelProbeMigrationChannel struct {
-	ID                               int `gorm:"column:id;primaryKey"`
-	ProbeIntervalSeconds             int `gorm:"column:probe_interval_seconds"`
-	AutoDisabledProbeIntervalSeconds int `gorm:"column:auto_disabled_probe_interval_seconds"`
-}
-
-func (legacyChannelProbeMigrationChannel) TableName() string { return "channels" }
-
-type legacyChannelProbeMigrationState struct {
-	ChannelID   int   `gorm:"column:channel_id;primaryKey"`
-	NextProbeAt int64 `gorm:"column:next_probe_at"`
-	LeaseUntil  int64 `gorm:"column:lease_until"`
-}
-
-func (legacyChannelProbeMigrationState) TableName() string { return "channel_probe_states" }
-
 func setupChannelProbeTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -38,78 +22,11 @@ func setupChannelProbeTestDB(t *testing.T) *gorm.DB {
 	previousLogDatabaseType := common.LogDatabaseType()
 	DB = testDB
 	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	initCol()
 	t.Cleanup(func() {
 		DB = previousDB
 		common.SetDatabaseTypes(previousMainDatabaseType, previousLogDatabaseType)
-		initCol()
 	})
 	return testDB
-}
-
-func TestMigrateChannelProbePeriodConvertsSecondsAndDropsObsoleteColumns(t *testing.T) {
-	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	require.NoError(t, err)
-	require.NoError(t, testDB.AutoMigrate(&legacyChannelProbeMigrationChannel{}, &legacyChannelProbeMigrationState{}))
-	require.NoError(t, testDB.Create(&[]legacyChannelProbeMigrationChannel{
-		{ID: 1, ProbeIntervalSeconds: 0, AutoDisabledProbeIntervalSeconds: 10},
-		{ID: 2, ProbeIntervalSeconds: 60, AutoDisabledProbeIntervalSeconds: 10},
-		{ID: 3, ProbeIntervalSeconds: 61, AutoDisabledProbeIntervalSeconds: 30},
-	}).Error)
-	require.NoError(t, testDB.Create(&legacyChannelProbeMigrationState{ChannelID: 1, NextProbeAt: 123, LeaseUntil: 456}).Error)
-
-	previousDB := DB
-	previousMainDatabaseType := common.MainDatabaseType()
-	previousLogDatabaseType := common.LogDatabaseType()
-	DB = testDB
-	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
-	initCol()
-	t.Cleanup(func() {
-		DB = previousDB
-		common.SetDatabaseTypes(previousMainDatabaseType, previousLogDatabaseType)
-		initCol()
-	})
-
-	require.NoError(t, migrateChannelProbePeriod())
-	require.NoError(t, migrateChannelProbePeriod())
-	assert.False(t, DB.Migrator().HasColumn(&Channel{}, "probe_interval_seconds"))
-	assert.False(t, DB.Migrator().HasColumn(&Channel{}, "auto_disabled_probe_interval_seconds"))
-	assert.True(t, DB.Migrator().HasColumn(&Channel{}, "probe_period_minutes"))
-	assert.False(t, DB.Migrator().HasColumn(&ChannelProbeState{}, "next_probe_at"))
-
-	var periods []struct {
-		ID                 int
-		ProbePeriodMinutes int
-	}
-	require.NoError(t, DB.Table("channels").Order("id").Find(&periods).Error)
-	assert.Equal(t, []int{5, 1, 2}, []int{periods[0].ProbePeriodMinutes, periods[1].ProbePeriodMinutes, periods[2].ProbePeriodMinutes})
-}
-
-func TestNormalizeChannelIQProbeDefaultsBackfillsExistingRows(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Channel{}, &ChannelProbeState{})
-
-	require.NoError(t, DB.Create(&Channel{Id: 1, Key: "legacy"}).Error)
-	require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: 1}).Error)
-	require.NoError(t, DB.Exec(`UPDATE channels SET iq_probe_enabled = NULL, iq_probe_period_minutes = NULL, iq_probe_sample_count = NULL, iq_probe_engine = NULL, iq_auto_disable_degraded = NULL WHERE id = ?`, 1).Error)
-	require.NoError(t, DB.Exec(`UPDATE channel_probe_states SET last_iq_probe_at = NULL, iq_lease_until = NULL WHERE channel_id = ?`, 1).Error)
-
-	require.NoError(t, normalizeChannelIQProbeDefaults())
-
-	var channel Channel
-	require.NoError(t, DB.First(&channel, 1).Error)
-	assert.False(t, channel.IQProbeEnabled)
-	assert.Equal(t, DefaultChannelIQProbePeriodMinutes, channel.IQProbePeriodMinutes)
-	assert.Equal(t, DefaultChannelIQProbeSampleCount, channel.IQProbeSampleCount)
-	assert.Equal(t, DefaultChannelIQProbeEngine, channel.IQProbeEngine)
-	assert.False(t, channel.IQAutoDisableDegraded)
-
-	// A worker from before the upgrade still inserts rows without IQ columns.
-	require.NoError(t, DB.Exec(`INSERT INTO channel_probe_states (channel_id, lease_until) VALUES (?, ?)`, 2, 500).Error)
-	for _, id := range []int{1, 2} {
-		claimed, err := ClaimChannelIQProbe(id, 100, 300)
-		require.NoError(t, err)
-		assert.True(t, claimed, "channel %d should accept its first IQ probe", id)
-	}
 }
 
 func TestClaimChannelProbeAllowsOnlyOneActiveLease(t *testing.T) {
@@ -206,16 +123,16 @@ func TestSaveChannelProbeResultUsesAuthoritativeChannelIDAndCleansGlobalHistory(
 	assert.Equal(t, 1006, stored[0].ChannelID)
 }
 
-func TestGetLastChannelProbeTimesReturnsLatestStateByChannel(t *testing.T) {
+func TestChannelProbeStateDistinguishesMissingSamples(t *testing.T) {
 	db := setupChannelProbeTestDB(t)
-	require.NoError(t, db.Create(&[]ChannelProbeState{
-		{ChannelID: 1010, LastProbeAt: 200},
-		{ChannelID: 1011, LastProbeAt: 0},
-	}).Error)
-
-	times, err := GetLastChannelProbeTimes([]int{1010, 1011, 1012})
+	require.NoError(t, db.Create(&ChannelProbeState{ChannelID: 1010, LastProbeAt: 200}).Error)
+	state, err := GetChannelProbeState(1010)
 	require.NoError(t, err)
-	assert.Equal(t, map[int]int64{1010: 200}, times)
+	assert.EqualValues(t, 200, state.LastProbeAt)
+	state, err = GetChannelProbeState(1012)
+	require.NoError(t, err)
+	assert.Equal(t, 1012, state.ChannelID)
+	assert.Zero(t, state.LastProbeAt)
 }
 
 func TestChannelProbeSettingsKeepPeriodAndRetryDefaultsSeparate(t *testing.T) {
@@ -262,7 +179,7 @@ func TestHasEnabledKeyTreatsMissingMultiKeyStatusAsEnabled(t *testing.T) {
 	assert.False(t, channel.HasEnabledKey())
 }
 
-func TestPreviousNaturalDaySuccessRateUsesPreviousLocalDayAndDefaultsTo100(t *testing.T) {
+func TestPreviousNaturalDaySuccessRateDistinguishesNoSample(t *testing.T) {
 	db := setupChannelProbeTestDB(t)
 	now := time.Date(2026, time.August, 23, 12, 0, 0, 0, time.Local)
 	start, end := PreviousNaturalDayBounds(now)
@@ -277,9 +194,10 @@ func TestPreviousNaturalDaySuccessRateUsesPreviousLocalDayAndDefaultsTo100(t *te
 	require.NoError(t, err)
 	assert.Equal(t, float64(50), rate)
 
-	rate, err = GetPreviousDayChannelProbeSuccessRate(1005, now)
+	rates, samples, err := GetPreviousDayChannelProbeStats([]int{1005}, now)
 	require.NoError(t, err)
-	assert.Equal(t, float64(100), rate)
+	assert.Zero(t, samples[1005])
+	assert.NotContains(t, rates, 1005)
 }
 
 func readProbeLease(t *testing.T, db *gorm.DB, channelID int) int64 {

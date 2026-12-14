@@ -30,53 +30,42 @@ export interface AdminConsoleChannelStats {
   disabled: number
 }
 
-export interface AdminConsolePeriodStats {
-  today: number
-  month: number
+export interface AdminConsoleTokenStats {
   total: number
+  cache_hit_rate: number | null
 }
 
-export interface AdminConsoleTokenStats extends AdminConsolePeriodStats {
-  cache_hit_rate: number
-}
-
-export interface AdminConsoleRequestStats extends AdminConsolePeriodStats {
+export interface AdminConsoleRequestStats {
   success: number
   failed: number
 }
 
 export interface AdminConsoleUserStats {
-  today: number
+  new: number
   total: number
-  active_today: number
-  active_week: number
-  active_month: number
+  active: number
 }
 
 export interface AdminConsoleRevenueStats {
-  today: number
-  month: number
-  total: number
+  amount: number
   order_count: number
 }
 
 export interface AdminConsolePerformanceStats {
-  average_response_seconds: number
-  today_response_p50_seconds: number
-  today_response_p90_seconds: number
-  today_response_p99_seconds: number
-  today_rpm_p50: number
-  today_rpm_p90: number
-  today_rpm_p99: number
-  today_tpm_p50: number
-  today_tpm_p90: number
-  today_tpm_p99: number
+  load_seconds: number
+  average_response_seconds: number | null
+  response_p50_seconds: number
+  response_p90_seconds: number
+  response_p99_seconds: number
+  rpm_p50: number
+  rpm_p90: number
+  rpm_p99: number
+  tpm_p50: number
+  tpm_p90: number
+  tpm_p99: number
   concurrency_p50: number
   concurrency_p90: number
   concurrency_p99: number
-  month_concurrency_p50: number
-  month_concurrency_p90: number
-  month_concurrency_p95: number
 }
 
 export interface AdminConsoleRealtimeStats {
@@ -93,18 +82,22 @@ export interface AdminConsoleSystemLoad {
 }
 
 export interface AdminConsoleCoverage {
-  status: 'ready' | 'partial' | 'pending' | 'missing'
+  status: 'ready' | 'partial' | 'pending' | 'missing' | 'unavailable'
   start: number
   end: number
+  revision: number
+  incidents?: {
+    channel_id: number
+    start_at: number
+    end_at: number
+    reason: string
+  }[]
   logs_complete_before: number
-  backfill_cursor?: number
-  backfill_target?: number
   wallet_complete_before: number
   wallet_start: number
   wallet_end: number
   accounts_at: number
   published_at: number
-  correcting: boolean
   reason: string
 }
 
@@ -115,12 +108,11 @@ export interface AdminConsoleStats {
   requests: AdminConsoleRequestStats
   users: AdminConsoleUserStats
   tokens: AdminConsoleTokenStats
-  quota: AdminConsolePeriodStats
+  net_quota: number
   estimated_net_profit_cny: number | null
   profit_unavailable_reason?: string
   revenue: AdminConsoleRevenueStats
   performance: AdminConsolePerformanceStats
-  system_load: AdminConsoleSystemLoad
 }
 
 export interface AdminConsoleDataState {
@@ -168,6 +160,7 @@ export interface AdminConsoleCacheTrendPoint {
 }
 
 export interface AdminConsoleCacheTrendResponse {
+  code?: string
   success: boolean
   message?: string
   data?: AdminConsoleCacheTrendPoint[]

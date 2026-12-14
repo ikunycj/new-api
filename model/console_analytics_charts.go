@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func GetConsoleQuotaDates(ctx context.Context, start, endInclusive int64, byUser bool) ([]*QuotaData, error) {
+func GetConsoleQuotaDates(ctx context.Context, start, endInclusive int64, byUser bool, username string, revision int64) ([]*QuotaData, error) {
 	if !common.DataExportEnabled {
 		return nil, errors.New("用量数据导出已关闭")
 	}
@@ -17,9 +17,21 @@ func GetConsoleQuotaDates(ctx context.Context, start, endInclusive int64, byUser
 		return nil, errors.New("请选择不超过 90 天的有效时间范围")
 	}
 	var rows []*QuotaData
-	err := WithConsoleLogRange(ctx, start, endInclusive+1, 3600, func(tx *gorm.DB, start, end int64) error {
+	err := WithConsoleLogRange(ctx, start, endInclusive+1, 3600, revision, func(tx *gorm.DB, start, end int64) error {
 		var err error
-		rows, err = readConsoleQuotaDates(tx, start, end, byUser)
+		if username != "" {
+			ids, e := usageUserIDs(mainForUsageRead(tx), username)
+			if e != nil {
+				return e
+			}
+			if len(ids) == 0 {
+				rows = []*QuotaData{}
+				return nil
+			}
+			rows, err = hourlyUsage(tx, start, end, "user_id,model_name,use_group,channel_id", ids)
+		} else {
+			rows, err = readConsoleQuotaDates(tx, start, end, byUser)
+		}
 		return err
 	})
 	if err != nil {
@@ -32,15 +44,10 @@ func GetConsoleQuotaDates(ctx context.Context, start, endInclusive int64, byUser
 }
 
 func readConsoleQuotaDates(tx *gorm.DB, start, end int64, byUser bool) ([]*QuotaData, error) {
-	rows := make([]*QuotaData, 0)
-	query := tx.Where("bucket >= ? AND bucket < ?", start, end).Order("bucket")
 	if byUser {
-		query = query.Model(&consoleUserHour{}).Select("bucket AS created_at, username, count, quota, token_used")
-	} else {
-		query = query.Model(&consoleModelHour{}).Select("bucket AS created_at, model_name, use_group, channel_id, count, quota, token_used")
+		return hourlyUsage(tx, start, end, "user_id", nil)
 	}
-	err := query.Scan(&rows).Error
-	return rows, err
+	return hourlyUsage(tx, start, end, "model_name,use_group,channel_id", nil)
 }
 
 func GetConsoleCacheTrend(ctx context.Context, filters LogCacheTrendFilters) ([]LogCacheTrendPoint, error) {
@@ -51,7 +58,7 @@ func GetConsoleCacheTrend(ctx context.Context, filters LogCacheTrendFilters) ([]
 		return nil, errors.New("请选择不超过 90 天的有效时间范围")
 	}
 	var points []LogCacheTrendPoint
-	err := WithConsoleLogRange(ctx, filters.StartTimestamp, filters.EndTimestamp+1, consoleSliceSeconds, func(tx *gorm.DB, start, end int64) error {
+	err := WithConsoleLogRange(ctx, filters.StartTimestamp, filters.EndTimestamp+1, consoleSliceSeconds, filters.Revision, func(tx *gorm.DB, start, end int64) error {
 		var err error
 		points, err = readConsoleCacheTrend(tx, start, end, filters)
 		return err
@@ -79,10 +86,11 @@ func GetConsoleCacheTrend(ctx context.Context, filters LogCacheTrendFilters) ([]
 
 func readConsoleCacheTrend(tx *gorm.DB, start, end int64, filters LogCacheTrendFilters) ([]LogCacheTrendPoint, error) {
 	points := make([]LogCacheTrendPoint, 0)
-	// The existing bucket expression expects an epoch-second column called
-	// logs.created_at. Give it the persisted minute so weekly anchors match.
-	minutes := tx.Model(&consoleCacheMinute{}).Select("bucket AS created_at, name, channel_id, cache_input_tokens, cache_read_tokens, cache_write_tokens, cache_hit_requests, cache_eligible_requests").
-		Where("dimension = ? AND bucket >= ? AND bucket < ?", filters.Dimension, start, end)
+	dimensions := "'' AS name, channel_id"
+	if filters.Dimension == LogCacheTrendDimensionGroup {
+		dimensions = "pricing_group AS name,0 AS channel_id"
+	}
+	minutes := tx.Model(&usageCacheMinute{}).Select("minute AS created_at,"+dimensions+",input_tokens AS cache_input_tokens,read_tokens AS cache_read_tokens,write_tokens AS cache_write_tokens,hits AS cache_hit_requests,requests AS cache_eligible_requests").Where("minute>=? AND minute<?", start, end)
 	bucket := logAnalyticsBucketExpression(filters.Granularity, filters.TimezoneOffset)
 	if err := tx.Table("(?) AS logs", minutes).Select(bucket + ` AS timestamp, name, channel_id,
 		SUM(cache_input_tokens) AS cache_input_tokens, SUM(cache_read_tokens) AS cache_read_tokens,

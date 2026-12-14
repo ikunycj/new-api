@@ -172,13 +172,13 @@ func TestListPublicSiteFilesPage(t *testing.T) {
 	}, documentPaths)
 }
 
-func TestMigratePublicSiteDocumentsPreservesExistingFiles(t *testing.T) {
+func TestSeedPublicSiteDocumentsPreservesExistingFiles(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &Option{}, &PublicSiteFile{}, &PublicSiteDocumentImage{})
 	existing := PublicSiteFile{
 		Name: "local.md", Path: "/docs/quick-start", Content: "# Customized guide", Hidden: true,
 	}
 	require.NoError(t, CreatePublicSiteFile(&existing))
-	require.NoError(t, migratePublicSiteDocuments())
+	require.NoError(t, seedPublicSiteDocuments(DB))
 
 	unchanged, err := GetPublicSiteFileByPath(existing.Path)
 	require.NoError(t, err)
