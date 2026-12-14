@@ -56,6 +56,7 @@ import { dateToUnixTimestamp } from '@/lib/time'
 
 import type { AdminAnalyticsSection } from './admin-analytics'
 import {
+  AdminConsoleContractError,
   getAdminConsoleRealtimeStats,
   getAdminConsoleStats,
   getAdminConsoleSystemLoad,
@@ -497,6 +498,17 @@ export function AdminConsole() {
 
           {activeView === 'overview' ? (
             <div className='flex flex-col gap-4'>
+              {statsQuery.isError && (
+                <Alert variant='destructive'>
+                  <HugeiconsIcon icon={Alert02Icon} aria-hidden='true' />
+                  <AlertTitle>统计数据加载失败</AlertTitle>
+                  <AlertDescription>
+                    {statsQuery.error instanceof AdminConsoleContractError
+                      ? statsQuery.error.message
+                      : '请稍后重试。'}
+                  </AlertDescription>
+                </Alert>
+              )}
               {coverage && <CoverageStatus coverage={coverage} />}
               <ConsoleCardGrid data={consoleData} snapshot={statsQuery.data} />
               <Suspense fallback={<Skeleton className='h-96 w-full' />}>
@@ -517,14 +529,6 @@ export function AdminConsole() {
                 adminData={consoleData}
               />
             </Suspense>
-          )}
-
-          {activeView === 'overview' && statsQuery.isError && (
-            <Alert variant='destructive'>
-              <HugeiconsIcon icon={Alert02Icon} aria-hidden='true' />
-              <AlertTitle>统计数据加载失败</AlertTitle>
-              <AlertDescription>请稍后重试。</AlertDescription>
-            </Alert>
           )}
         </div>
       </SectionPageLayout.Content>

@@ -14,10 +14,10 @@ import (
 const (
 	modelLeaderboardSettingsKey = "ModelLeaderboardSettings"
 	modelLeaderboardSnapshotKey = "ModelLeaderboardSnapshot"
-	ModelLeaderboardAgent       = "agent"
-	ModelLeaderboardCoding      = "coding"
-	ModelLeaderboardChat        = "chat"
+	ModelLeaderboardOverall     = "overall"
 )
+
+var ModelLeaderboardKinds = [...]string{ModelLeaderboardOverall, "coding", "reasoning", "professional", "knowledge"}
 
 type ModelLeaderboardSettings struct {
 	Enabled           bool     `json:"enabled"`
@@ -25,10 +25,11 @@ type ModelLeaderboardSettings struct {
 }
 
 type ModelLeaderboardEntry struct {
-	ModelName string   `json:"model_name"`
-	Rank      int      `json:"rank"`
-	Score     float64  `json:"score"`
-	ModelIDs  []string `json:"model_ids,omitempty"`
+	ModelName   string   `json:"model_name"`
+	Rank        int      `json:"rank"`
+	Score       float64  `json:"score"`
+	ReleaseDate string   `json:"release_date,omitempty"`
+	ModelIDs    []string `json:"model_ids,omitempty"`
 }
 
 type ModelLeaderboardSnapshot struct {
@@ -44,9 +45,7 @@ func GetModelLeaderboardSettings(ctx context.Context) (ModelLeaderboardSettings,
 
 func GetModelLeaderboards(ctx context.Context) (ModelLeaderboardSettings, ModelLeaderboardSnapshot, error) {
 	settings := ModelLeaderboardSettings{RecommendedModels: []string{}}
-	snapshot := ModelLeaderboardSnapshot{Boards: map[string][]ModelLeaderboardEntry{
-		ModelLeaderboardAgent: {}, ModelLeaderboardCoding: {}, ModelLeaderboardChat: {},
-	}}
+	var snapshot ModelLeaderboardSnapshot
 	var options []Option
 	if err := DB.WithContext(ctx).Where(map[string]any{
 		"key": []string{modelLeaderboardSettingsKey, modelLeaderboardSnapshotKey},
@@ -60,6 +59,14 @@ func GetModelLeaderboards(ctx context.Context) (ModelLeaderboardSettings, ModelL
 		}
 		if err := common.UnmarshalJsonStr(option.Value, target); err != nil {
 			return settings, snapshot, fmt.Errorf("decode %s: %w", option.Key, err)
+		}
+	}
+	// The retired three-board snapshot also used "coding". Never expose
+	// those rankings (or their timestamp) as the new source.
+	if snapshot.Boards[ModelLeaderboardOverall] == nil {
+		snapshot = ModelLeaderboardSnapshot{Boards: make(map[string][]ModelLeaderboardEntry, len(ModelLeaderboardKinds))}
+		for _, kind := range ModelLeaderboardKinds {
+			snapshot.Boards[kind] = []ModelLeaderboardEntry{}
 		}
 	}
 	return settings, snapshot, nil

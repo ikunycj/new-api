@@ -4591,6 +4591,8 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  ', original price:',
+  'Model ranking source',
   'Ask an administrator to configure the server address before setting a subdomain.',
   'Configure the server address before setting a subdomain.',
   'Pinned announcements',
@@ -4882,6 +4884,129 @@ for (const [locale, [title, optionalLength]] of Object.entries({
   newKeys[locale] ??= {}
   newKeys[locale].Title = title
   newKeys[locale]['Optional, up to 100 characters.'] = optionalLength
+}
+
+const modelRankingLabels = {
+  en: ['Model rankings', 'Release date', 'Score'],
+  zh: ['模型排行榜', '上线日期', '评分'],
+  'zh-TW': ['模型排行榜', '上線日期', '評分'],
+  fr: ['Classement des modèles', 'Date de sortie', 'Score'],
+  ja: ['モデルランキング', '公開日', 'スコア'],
+  ru: ['Рейтинг моделей', 'Дата выхода', 'Балл'],
+  vi: ['Bảng xếp hạng mô hình', 'Ngày ra mắt', 'Điểm'],
+}
+for (const [locale, [rankings, releaseDate, score]] of Object.entries(
+  modelRankingLabels
+)) {
+  Object.assign(newKeys[locale], {
+    'Model rankings': rankings,
+    'Release date': releaseDate,
+    Score: score,
+  })
+}
+
+const priceComparisonLabels = {
+  en: ['Input:', 'Output:', 'Our price'],
+  zh: ['输入：', '输出：', '本站价'],
+  'zh-TW': ['輸入：', '輸出：', '本站價'],
+  fr: ['Entrée :', 'Sortie :', 'Notre prix'],
+  ja: ['入力：', '出力：', '当サイト価格'],
+  ru: ['Ввод:', 'Вывод:', 'Наша цена'],
+  vi: ['Đầu vào:', 'Đầu ra:', 'Giá tại đây'],
+}
+for (const [locale, [input, output, ourPrice]] of Object.entries(
+  priceComparisonLabels
+)) {
+  Object.assign(newKeys[locale], {
+    'Input:': input,
+    'Output:': output,
+    'Our price': ourPrice,
+  })
+}
+
+const frontierLabels = {
+  en: [
+    'Price vs. score',
+    'Chart',
+    'Score ranking',
+    'Price-performance frontier',
+    'Frontier models',
+    'Weighted price',
+    'vs. previous frontier',
+    'The line shows the highest score available at each budget within your filters.',
+    '{{count}} models omitted: missing score or token price.',
+  ],
+  zh: [
+    '性价比图',
+    '图表',
+    '评分榜单',
+    '性价比前沿',
+    '前沿模型',
+    '折算价',
+    '较上一档',
+    '在当前筛选范围内，这条线表示每个预算能选到的最高评分。',
+    '有 {{count}} 个模型缺少评分或 Token 价格，未上图。',
+  ],
+  'zh-TW': [
+    '性價比圖',
+    '圖表',
+    '評分榜單',
+    '性價比前沿',
+    '前沿模型',
+    '折算價',
+    '較上一檔',
+    '在目前的篩選範圍內，此線表示每個預算可選到的最高評分。',
+    '有 {{count}} 個模型缺少評分或 Token 價格，未列入圖表。',
+  ],
+  fr: [
+    'Prix et score',
+    'Graphique',
+    'Classement',
+    'Frontière prix-performance',
+    'Modèles optimaux',
+    'Prix pondéré',
+    'Écart au palier précédent',
+    'La courbe montre le meilleur score pour chaque budget avec les filtres actifs.',
+    '{{count}} modèles exclus : score ou prix par token manquant.',
+  ],
+  ja: [
+    'コスパ比較',
+    'グラフ',
+    '評価ランキング',
+    '価格と性能の最適ライン',
+    '最適モデル',
+    '換算価格',
+    '前の段階との差',
+    '現在の絞り込み条件で、各予算で選べる最高スコアを示します。',
+    'スコアまたはトークン価格がないため、{{count}} 件のモデルを除外しました。',
+  ],
+  ru: [
+    'Цена и балл',
+    'График',
+    'Рейтинг',
+    'Граница цены и качества',
+    'Лучшие модели',
+    'Расчётная цена',
+    'К предыдущей ступени',
+    'Линия показывает наивысший балл для каждого бюджета с учётом фильтров.',
+    'Исключено моделей: {{count}}. Нет балла или цены токенов.',
+  ],
+  vi: [
+    'Giá và điểm',
+    'Biểu đồ',
+    'Xếp hạng',
+    'Đường biên giá và hiệu năng',
+    'Mô hình tối ưu',
+    'Giá quy đổi',
+    'So với mức trước',
+    'Đường biểu thị điểm cao nhất cho từng mức ngân sách theo bộ lọc hiện tại.',
+    'Không hiển thị {{count}} mô hình vì thiếu điểm hoặc giá token.',
+  ],
+}
+for (const [locale, labels] of Object.entries(frontierLabels)) {
+  for (const [index, key] of frontierLabels.en.entries()) {
+    newKeys[locale][key] = labels[index]
+  }
 }
 
 const onlyKeysArgIndex = process.argv.indexOf('--only')

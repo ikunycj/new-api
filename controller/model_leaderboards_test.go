@@ -70,6 +70,7 @@ func TestRecommendedModelLeaderboardPostgres(t *testing.T) {
 	router.GET(statusPath, GetStatus)
 	type responseData struct {
 		model.ModelLeaderboardSettings
+		model.ModelLeaderboardSnapshot
 		DefaultModelOrder []string `json:"default_model_order"`
 	}
 	request := func(method, path, body string) responseData {
@@ -90,7 +91,14 @@ func TestRecommendedModelLeaderboardPostgres(t *testing.T) {
 		return result.Data
 	}
 
-	assert.Equal(t, []string{}, request(http.MethodGet, publicPath, "").RecommendedModels)
+	require.NoError(t, tx.Create(&model.Option{
+		Key:   "ModelLeaderboardSnapshot",
+		Value: `{"updated_at":"2026-11-23T00:00:00Z","boards":{"agent":[],"coding":[{"rank":1,"model_name":"Alpha Model"}],"chat":[]}}`,
+	}).Error)
+	initial := request(http.MethodGet, publicPath, "")
+	assert.Nil(t, initial.UpdatedAt)
+	assert.Equal(t, map[string][]model.ModelLeaderboardEntry{"overall": {}, "coding": {}, "reasoning": {}, "professional": {}, "knowledge": {}}, initial.Boards)
+	assert.Equal(t, []string{}, initial.RecommendedModels)
 	assert.Equal(t, []string{}, request(http.MethodGet, adminPath, "").RecommendedModels)
 
 	saved := request(http.MethodPut, adminPath, `{"enabled":true,"recommended_models":[" zeta-model ","future-model","", "Alpha-model", "alpha-model","zeta-model"]}`).ModelLeaderboardSettings

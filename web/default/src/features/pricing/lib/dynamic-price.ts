@@ -110,6 +110,19 @@ export function getDynamicPricingTiers(model: PricingModel): ParsedTier[] {
   return parseTiersFromExpr(billingExpr)
 }
 
+// A long-context surcharge can be the first branch (len > limit).
+// Only use the short-input branch, never a time-specific or opaque condition.
+export function getBasePricingTier(
+  model: PricingModel
+): ParsedTier | undefined {
+  return getDynamicPricingTiers(model).find(
+    (tier) =>
+      !tier.conditionExpression &&
+      !tier.timeSchedule &&
+      tier.conditions.every(({ op }) => op === '<' || op === '<=')
+  )
+}
+
 export function hasDynamicRequestRules(model: PricingModel): boolean {
   if (!isDynamicPricingModel(model)) return false
   const { requestRuleExpr } = splitBillingExprAndRequestRules(

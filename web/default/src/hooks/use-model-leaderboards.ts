@@ -18,14 +18,17 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 
+import type { LEADERBOARD_SORTS } from '@/features/pricing/constants'
 import { api } from '@/lib/api'
 
-export type ModelLeaderboardKind = 'agent' | 'coding' | 'chat'
+export type ModelLeaderboardKind =
+  (typeof LEADERBOARD_SORTS)[keyof typeof LEADERBOARD_SORTS]
 
 interface ModelLeaderboardEntry {
   model_name: string
   rank: number
   score: number
+  release_date?: string
   model_ids?: string[]
 }
 

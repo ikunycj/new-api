@@ -71,12 +71,19 @@ export function useModelLeaderboardSettings() {
     },
   })
 
-  function refreshModelOrder(data: ModelLeaderboards & LeaderboardSettings) {
-    queryClient.setQueryData(settingsQueryKey, data)
-    return Promise.all([
-      queryClient.invalidateQueries({ queryKey: MODEL_LEADERBOARDS_QUERY_KEY }),
-      queryClient.invalidateQueries({ queryKey: ['status'] }),
-    ])
+  function refreshModelOrder(
+    changes:
+      | LeaderboardSettings
+      | Pick<ModelLeaderboards, 'boards' | 'updated_at'>
+  ) {
+    // Both endpoints return the full record, but their responses can arrive out of order.
+    queryClient.setQueryData<ModelLeaderboards & LeaderboardSettings>(
+      settingsQueryKey,
+      (current) => current && { ...current, ...changes }
+    )
+    return queryClient.invalidateQueries({
+      queryKey: MODEL_LEADERBOARDS_QUERY_KEY,
+    })
   }
 
   const save = useMutation({
@@ -88,10 +95,13 @@ export function useModelLeaderboardSettings() {
       )
       return readLeaderboardResponse(data)
     },
-    onSuccess: (data) => {
+    onSuccess: ({ enabled, recommended_models }) => {
       setDraft({})
       toast.success('已保存榜单设置')
-      return refreshModelOrder(data)
+      return Promise.all([
+        refreshModelOrder({ enabled, recommended_models }),
+        queryClient.invalidateQueries({ queryKey: ['status'] }),
+      ])
     },
     onError: (error) =>
       toast.error(leaderboardErrorMessage(error, '保存榜单设置失败')),
@@ -106,9 +116,9 @@ export function useModelLeaderboardSettings() {
       )
       return readLeaderboardResponse(data)
     },
-    onSuccess: (data) => {
-      toast.success('已同步三个能力榜单')
-      return refreshModelOrder(data)
+    onSuccess: ({ boards, updated_at }) => {
+      toast.success(`已同步 AIHOT ${Object.keys(boards).length} 个榜单`)
+      return refreshModelOrder({ boards, updated_at })
     },
     // Keep the upstream failure visible in the section until the next attempt.
     onError: () => {},

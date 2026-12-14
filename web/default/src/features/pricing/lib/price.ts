@@ -100,7 +100,7 @@ function hasRatio(value: number | null | undefined): boolean {
   return value !== undefined && value !== null && Number.isFinite(Number(value))
 }
 
-function convertUSDForDisplay(
+export function convertUSDForDisplay(
   amountInUSD: number,
   showInCny: boolean,
   billingUSDToCNYRate: number

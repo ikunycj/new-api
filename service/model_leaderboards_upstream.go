@@ -1,188 +1,138 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"net"
+	"math"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
-	"golang.org/x/sync/errgroup"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
+	table "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/text"
 )
 
-const (
-	arenaLeaderboardEndpoint = "https://datasets-server.huggingface.co/filter"
-	arenaLeaderboardPageSize = 100
-)
+const leaderboardEndpoint = "https://aihot.news/leaderboard"
 
-var arenaLeaderboardClient = &http.Client{Timeout: 10 * time.Second}
+var leaderboardMarkdown = goldmark.New(goldmark.WithExtensions(extension.Table))
 
-type arenaLeaderboard struct {
-	config   string
-	category string
-}
-
-type arenaLeaderboardPage struct {
-	Total   int  `json:"num_rows_total"`
-	Partial bool `json:"partial"`
-	Rows    []struct {
-		Row struct {
-			ModelName   string   `json:"model_name"`
-			Rank        int      `json:"rank"`
-			IndexScore  *float64 `json:"index_score"`
-			Rating      *float64 `json:"rating"`
-			Category    string   `json:"category"`
-			PublishDate string   `json:"leaderboard_publish_date"`
-		} `json:"row"`
-	} `json:"rows"`
-}
-
-func fetchModelLeaderboards(ctx context.Context) (map[string][]model.ModelLeaderboardEntry, error) {
+func fetchModelLeaderboards(ctx context.Context, client *http.Client, endpoint string) (map[string][]model.ModelLeaderboardEntry, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-
-	sources := map[string]arenaLeaderboard{
-		model.ModelLeaderboardAgent:  {config: "agent_capability", category: "overall"},
-		model.ModelLeaderboardCoding: {config: "agent_capability", category: "code"},
-		model.ModelLeaderboardChat:   {config: "text_style_control", category: "overall"},
-	}
-
-	var mu sync.Mutex
-	boards := make(map[string][]model.ModelLeaderboardEntry, len(sources))
-	group, ctx := errgroup.WithContext(ctx)
-	for key, source := range sources {
-		group.Go(func() error {
-			entries, err := fetchArenaLeaderboard(ctx, arenaLeaderboardClient, arenaLeaderboardEndpoint, source)
-			if err != nil {
-				return fmt.Errorf("Arena.ai %s leaderboard: %w", key, err)
-			}
-			mu.Lock()
-			boards[key] = entries
-			mu.Unlock()
-			return nil
-		})
-	}
-	if err := group.Wait(); err != nil {
-		return nil, err
+	boards := make(map[string][]model.ModelLeaderboardEntry, len(model.ModelLeaderboardKinds))
+	// Avoid sending a burst of requests to the same public site.
+	for _, kind := range model.ModelLeaderboardKinds {
+		path := ""
+		if kind != model.ModelLeaderboardOverall {
+			path = "/category/" + kind
+		}
+		entries, err := fetchLeaderboard(ctx, client, endpoint+path+".md", path)
+		if err != nil {
+			return nil, fmt.Errorf("AIHOT %s leaderboard: %w", kind, err)
+		}
+		boards[kind] = entries
 	}
 	return boards, nil
 }
 
-func fetchArenaLeaderboard(ctx context.Context, client *http.Client, endpoint string, source arenaLeaderboard) ([]model.ModelLeaderboardEntry, error) {
-	query := url.Values{
-		"dataset": {"lmarena-ai/leaderboard-dataset"},
-		"config":  {source.config},
-		"split":   {"latest"},
-		"where":   {fmt.Sprintf(`"category"='%s'`, source.category)},
-		"orderby": {`"rank"`},
-		"length":  {strconv.Itoa(arenaLeaderboardPageSize)},
-	}
-	fetchPage := func(ctx context.Context, offset int) (arenaLeaderboardPage, error) {
-		params := maps.Clone(query)
-		params.Set("offset", strconv.Itoa(offset))
-		page, err := fetchArenaLeaderboardPage(ctx, client, endpoint+"?"+params.Encode())
-		if err != nil {
-			return page, fmt.Errorf("offset %d: %w", offset, err)
-		}
-		return page, nil
-	}
-	first, err := fetchPage(ctx, 0)
+func fetchLeaderboard(ctx context.Context, client *http.Client, url, path string) ([]model.ModelLeaderboardEntry, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	total := first.Total
-	if first.Partial || total <= 0 || len(first.Rows) != min(arenaLeaderboardPageSize, total) {
-		return nil, errors.New("incomplete or inconsistent leaderboard at offset 0")
-	}
-
-	pages := make([]arenaLeaderboardPage, (total-1)/arenaLeaderboardPageSize+1)
-	pages[0] = first
-	group, pageCtx := errgroup.WithContext(ctx)
-	group.SetLimit(4)
-	for index := 1; index < len(pages); index++ {
-		group.Go(func() error {
-			page, err := fetchPage(pageCtx, index*arenaLeaderboardPageSize)
-			pages[index] = page
-			return err
-		})
-	}
-	if err := group.Wait(); err != nil {
+	req.Header.Set("Accept", "text/markdown")
+	resp, err := client.Do(req)
+	if err != nil {
 		return nil, err
 	}
-
-	entries := make([]model.ModelLeaderboardEntry, 0, total)
-	models := make(map[string]struct{}, total)
-	publishDate := first.Rows[0].Row.PublishDate
-	for index, page := range pages {
-		offset := index * arenaLeaderboardPageSize
-		if page.Partial || page.Total != total ||
-			len(page.Rows) != min(arenaLeaderboardPageSize, total-offset) {
-			return nil, fmt.Errorf("incomplete or inconsistent leaderboard at offset %d", offset)
+	// A public Markdown page can transiently return 403. Never retry past an
+	// explicit backoff instruction or restart the other boards.
+	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("Retry-After") == "" {
+		resp.Body.Close()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
 		}
-
-		for _, result := range page.Rows {
-			row := result.Row
-			score := row.IndexScore
-			if source.config == "text_style_control" {
-				score = row.Rating
-			}
-			name := strings.TrimSpace(row.ModelName)
-			if row.Category != source.category || row.PublishDate == "" || row.PublishDate != publishDate ||
-				name == "" || row.Rank < 1 || score == nil ||
-				(len(entries) > 0 && row.Rank < entries[len(entries)-1].Rank) {
-				return nil, fmt.Errorf("invalid leaderboard entry at offset %d", len(entries))
-			}
-			if _, duplicate := models[name]; duplicate {
-				return nil, fmt.Errorf("duplicate leaderboard model %q at offset %d", name, len(entries))
-			}
-			models[name] = struct{}{}
-			entries = append(entries, model.ModelLeaderboardEntry{ModelName: name, Rank: row.Rank, Score: *score})
+		resp, err = client.Do(req.Clone(ctx))
+		if err != nil {
+			return nil, err
 		}
 	}
-	return entries, nil
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, errors.New("上游拒绝访问（HTTP 403），榜单未更新，请稍后再试")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 2<<20))
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Contains(data, []byte("网页版："+leaderboardEndpoint+path+"\n")) {
+		return nil, errors.New("unexpected leaderboard page")
+	}
+	return parseLeaderboard(data)
 }
 
-func fetchArenaLeaderboardPage(ctx context.Context, client *http.Client, endpoint string) (arenaLeaderboardPage, error) {
-	var page arenaLeaderboardPage
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return page, err
-	}
-	for attempt := 0; attempt < 2; attempt++ {
-		resp, requestErr := client.Do(req)
-		if requestErr == nil {
-			if resp.StatusCode == http.StatusOK {
-				requestErr = common.DecodeJson(io.LimitReader(resp.Body, 2<<20), &page)
-				resp.Body.Close()
-				if requestErr == nil {
-					return page, nil
-				}
-				var networkErr net.Error
-				if !errors.As(requestErr, &networkErr) || !networkErr.Timeout() {
-					return page, requestErr
-				}
-			} else {
-				resp.Body.Close()
-				requestErr = fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
-				if resp.StatusCode < http.StatusInternalServerError {
-					return page, requestErr
-				}
-			}
+// Only the declared ranking table counts. The page also lists models with
+// provisional scores that have not earned a rank.
+func parseLeaderboard(data []byte) ([]model.ModelLeaderboardEntry, error) {
+	doc := leaderboardMarkdown.Parser().Parse(text.NewReader(data))
+	var total int
+	var ranking ast.Node
+	for node := doc.FirstChild(); node != nil; node = node.NextSibling() {
+		if node.Kind() != ast.KindHeading {
+			continue
 		}
-		err = requestErr
-		if ctx.Err() != nil {
+		if _, err := fmt.Sscanf(string(node.Text(data)), "排名（共 %d 个模型）", &total); err == nil {
+			ranking = node.NextSibling()
 			break
 		}
-		page = arenaLeaderboardPage{}
 	}
-	return page, err
+	if total <= 0 || ranking == nil || ranking.Kind() != table.KindTable || ranking.ChildCount() != total+1 {
+		return nil, errors.New("missing or incomplete ranking table")
+	}
+	header := ranking.FirstChild()
+	cell := header.FirstChild()
+	for _, label := range []string{"名次", "模型", "厂商", "AIHOT 评分", "上线日期"} {
+		if cell == nil || string(cell.Text(data)) != label {
+			return nil, errors.New("unexpected ranking columns")
+		}
+		cell = cell.NextSibling()
+	}
+	entries := make([]model.ModelLeaderboardEntry, 0, total)
+	seen := make(map[string]bool, total)
+	for row := header.NextSibling(); row != nil; row = row.NextSibling() {
+		if row.ChildCount() < 5 {
+			return nil, errors.New("incomplete ranking row")
+		}
+		rankCell := row.FirstChild()
+		modelCell := rankCell.NextSibling()
+		scoreCell := modelCell.NextSibling().NextSibling()
+		rank, rankErr := strconv.Atoi(string(rankCell.Text(data)))
+		name := strings.TrimSpace(string(modelCell.Text(data)))
+		score, scoreErr := strconv.ParseFloat(string(scoreCell.Text(data)), 64)
+		if rankErr != nil || rank < 1 || (len(entries) > 0 && rank < entries[len(entries)-1].Rank) ||
+			name == "" || seen[name] || scoreErr != nil || math.IsNaN(score) || math.IsInf(score, 0) {
+			return nil, fmt.Errorf("invalid ranking row %d", len(entries)+1)
+		}
+		seen[name] = true
+		entry := model.ModelLeaderboardEntry{ModelName: name, Rank: rank, Score: score}
+		releaseDate := strings.TrimSpace(string(scoreCell.NextSibling().Text(data)))
+		if _, err := time.Parse(time.DateOnly, releaseDate); err == nil {
+			entry.ReleaseDate = releaseDate
+		}
+		entries = append(entries, entry)
+	}
+	return entries, nil
 }

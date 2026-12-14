@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -11,7 +12,7 @@ import (
 )
 
 func SyncModelLeaderboards(ctx context.Context) error {
-	boards, err := fetchModelLeaderboards(ctx)
+	boards, err := fetchModelLeaderboards(ctx, &http.Client{Timeout: 15 * time.Second}, leaderboardEndpoint)
 	if err != nil {
 		return err
 	}
@@ -39,7 +40,7 @@ func MatchRecommendedModels(recommendedModels []string, pricing []model.Pricing)
 	return matched
 }
 
-// MatchModelLeaderboardEntries connects Arena display names to the current
+// MatchModelLeaderboardEntries connects leaderboard display names to the current
 // catalog. Exact effort variants keep their rank. An unqualified catalog model
 // takes the best rank published for its base model.
 func MatchModelLeaderboardEntries(entries []model.ModelLeaderboardEntry, pricing []model.Pricing) []model.ModelLeaderboardEntry {

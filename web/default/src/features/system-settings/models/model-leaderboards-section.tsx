@@ -47,7 +47,6 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
   const id = useId()
   const { query, sync, enabled, recommendedModels, setDraft } = props.settings
   const saved = query.data
-  const isBusy = props.isSaving || sync.isPending
 
   return (
     <section aria-labelledby={`${id}-title`} className='space-y-4'>
@@ -57,11 +56,11 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
         </h3>
         <a
           className='text-muted-foreground hover:text-foreground text-xs underline underline-offset-4'
-          href='https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset'
+          href='https://aihot.news/leaderboard'
           target='_blank'
           rel='noreferrer'
         >
-          Arena.ai 榜单数据（CC BY 4.0）
+          AIHOT 大模型排行榜
         </a>
       </div>
 
@@ -94,14 +93,15 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
                 id={`${id}-schedule-hint`}
                 className='text-muted-foreground text-xs'
               >
-                开启后每天北京时间 04:00 同步三个能力榜单。
+                开启后每天北京时间 04:00 同步 AIHOT
+                综合、编程、科研、专业办公和知识问答五个榜单。
               </p>
             </SettingsSwitchContent>
             <Switch
               id={`${id}-schedule`}
               aria-describedby={`${id}-schedule-hint`}
               checked={enabled}
-              disabled={isBusy}
+              disabled={props.isSaving}
               onCheckedChange={(checked) =>
                 setDraft((current) => ({ ...current, enabled: checked }))
               }
@@ -111,7 +111,7 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
           <div className='flex flex-wrap items-center gap-2'>
             <Button
               variant='outline'
-              disabled={isBusy}
+              disabled={sync.isPending}
               onClick={() => sync.mutate()}
             >
               {sync.isPending ? '同步中…' : '立即同步'}
@@ -160,7 +160,7 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
               reorderLabel={(label, position) =>
                 `移动 ${label}，第 ${position} 位`
               }
-              disabled={isBusy}
+              disabled={props.isSaving}
             />
           </div>
         </>

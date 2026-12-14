@@ -46,6 +46,8 @@ export interface AdminConsoleCacheTrendParams extends AdminConsoleTimeRange {
   timezone_offset: number
 }
 
+export class AdminConsoleContractError extends Error {}
+
 export async function getAdminConsoleStats(
   params: Required<AdminConsoleTimeRange>
 ): Promise<AdminConsoleStats> {
@@ -54,6 +56,11 @@ export async function getAdminConsoleStats(
   })
   if (!response.data.success || !response.data.data) {
     throw new Error(response.data.message || '管理控制台数据加载失败')
+  }
+  if (!response.data.data.coverage?.status) {
+    throw new AdminConsoleContractError(
+      '统计接口未返回覆盖状态，请检查前后端版本是否一致。'
+    )
   }
   return response.data.data
 }
