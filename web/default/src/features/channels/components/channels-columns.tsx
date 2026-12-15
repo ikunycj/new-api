@@ -28,14 +28,12 @@ import {
   Shuffle,
   SlidersHorizontal,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { BadgeListCell } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
-import { TableId } from '@/components/table-id'
 import { TruncatedText } from '@/components/truncated-text'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -53,6 +51,7 @@ import {
 } from '@/lib/admin-permissions'
 import { formatTimestampToDate } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { updateChannel } from '../api'
@@ -157,7 +156,7 @@ function ChannelNameDetails({ channel }: { channel: Channel }) {
             <TooltipTrigger
               render={
                 <span
-                  className='flex cursor-pointer items-center gap-1.5 text-xs font-medium'
+                  className='flex items-center gap-1.5 text-xs font-medium'
                   onClick={(e) => {
                     e.stopPropagation()
                     if (!deploymentId) {
@@ -174,7 +173,6 @@ function ChannelNameDetails({ channel }: { channel: Channel }) {
                 variant='purple'
                 size='sm'
                 copyable={false}
-                className='cursor-pointer'
               />
             </TooltipTrigger>
             <TooltipContent side='top'>
@@ -241,7 +239,6 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
           variant='success'
           size='sm'
           copyable={false}
-          className='cursor-pointer'
           onClick={(e: React.MouseEvent) => {
             e.stopPropagation()
             setCurrentRow(channel)
@@ -260,7 +257,6 @@ function UpstreamUpdateTags({ channel }: { channel: Channel }) {
           variant='danger'
           size='sm'
           copyable={false}
-          className='cursor-pointer'
           onClick={(e: React.MouseEvent) => {
             e.stopPropagation()
             setCurrentRow(channel)
@@ -339,7 +335,7 @@ function PriceMultiplierCell({
               render={
                 <span
                   tabIndex={0}
-                  className='text-muted-foreground min-w-0 cursor-help truncate text-xs [contain:inline-size]'
+                  className='text-muted-foreground min-w-0 truncate text-xs [contain:inline-size]'
                 />
               }
             >
@@ -462,7 +458,6 @@ function PeriodMetricCell(props: {
                   size='sm'
                   copyable={false}
                   showDot={false}
-                  className='cursor-help'
                 />
               }
             />
@@ -535,6 +530,37 @@ function ChannelTokenUsageCell({ channel }: { channel: Channel }) {
   )
 }
 
+function ChannelListTooltip(props: {
+  items: string[]
+  className: string
+  children: ReactNode
+}) {
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <div
+              tabIndex={0}
+              className={cn(
+                'flex w-fit max-w-full items-center gap-1',
+                props.className
+              )}
+            />
+          }
+        >
+          {props.children}
+        </TooltipTrigger>
+        <TooltipContent side='top'>
+          <div className='max-h-64 overflow-y-auto font-mono text-sm [overflow-wrap:anywhere] whitespace-pre-line'>
+            {props.items.join('\n')}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
 /**
  * Generate channels columns configuration
  */
@@ -597,22 +623,11 @@ export function useChannelsColumns(
           ]
         : []),
 
-      // ID column
-      {
-        accessorKey: 'id',
-        header: t('ID'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const id = row.getValue('id') as number
-          return <TableId value={sensitiveVisible ? id : SENSITIVE_MASK} />
-        },
-        size: 56,
-      },
       // Name column
       {
         accessorKey: 'name',
         header: t('Name'),
-        meta: { mobileTitle: true },
+        meta: { mobileTitle: true, pinned: 'left' as const },
         cell: ({ row }) => {
           const isTagRow = isTagAggregateRow(row.original)
           const name = row.getValue('name') as string
@@ -660,7 +675,11 @@ export function useChannelsColumns(
               <div className='flex max-w-full min-w-0 flex-col gap-1'>
                 <div className='flex max-w-full min-w-0 items-center gap-1.5'>
                   <TruncatedText
-                    text={sensitiveVisible ? name : SENSITIVE_MASK}
+                    text={
+                      sensitiveVisible
+                        ? `${channel.id} ${name}`
+                        : SENSITIVE_MASK
+                    }
                     className='font-medium'
                     maxWidth='max-w-full'
                   />
@@ -791,9 +810,9 @@ export function useChannelsColumns(
                       />
                     </TooltipTrigger>
                     <TooltipContent side='top' className='max-w-xs'>
-                      <div className='space-y-1 text-xs'>
+                      <div className='min-w-0 space-y-1 text-xs'>
                         {statusReason && (
-                          <div>
+                          <div className='max-h-64 overflow-y-auto [overflow-wrap:anywhere] whitespace-pre-wrap'>
                             {t('Reason:')} {statusReason}
                           </div>
                         )}
@@ -847,6 +866,123 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
+      // Group column
+      {
+        accessorKey: 'group',
+        header: t('Groups'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => {
+          const groups = parseGroupsList(row.original.group)
+          if (!groups.length) {
+            return <span className='text-muted-foreground text-xs'>-</span>
+          }
+          const labels = groups.map((group) => {
+            if (!sensitiveVisible) return SENSITIVE_MASK
+            return (
+              groupLabels?.[group] || (group === 'auto' ? t('Auto') : group)
+            )
+          })
+          return (
+            <ChannelListTooltip items={labels} className='-ml-1.5'>
+              <GroupBadge
+                group={groups[0]}
+                label={labels[0]}
+                size='sm'
+                title={undefined}
+              />
+              {groups.length > 1 && (
+                <span className='text-muted-foreground shrink-0'>...</span>
+              )}
+            </ChannelListTooltip>
+          )
+        },
+        filterFn: (row, id, value) => {
+          if (!value || value.length === 0 || value.includes('all')) {
+            return true
+          }
+          const group = row.getValue(id) as string
+          const groupArray = parseGroupsList(group)
+          return groupArray.some((g) => value.includes(g))
+        },
+        size: 150,
+        enableSorting: false,
+      },
+
+      // Test model column
+      {
+        accessorKey: 'test_model',
+        header: t('Test Model'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => {
+          if (isTagAggregateRow(row.original)) {
+            return <span className='text-muted-foreground text-xs'>-</span>
+          }
+          return (
+            <TestModelEditor
+              key={row.original.id}
+              channel={row.original}
+              canWrite={canWrite}
+            />
+          )
+        },
+        size: 236,
+        minSize: 220,
+        enableSorting: false,
+      },
+
+      // Test Time column
+      {
+        accessorKey: 'test_time',
+        header: t('Last Tested'),
+        meta: { mobileHidden: true },
+        cell: ({ row }) => {
+          const testTime = getDisplayTestTime(row.original)
+          if (row.original.runtimeMetricsState) {
+            return pendingMetric(row.original)
+          }
+          const isAutomaticProbe = row.original.last_test_is_auto === true
+
+          // For invalid timestamps, show "Never" badge
+          if (!testTime || testTime === 0) {
+            return <span className='text-muted-foreground text-xs'>-</span>
+          }
+
+          const timeText = formatRelativeTime(testTime, locale)
+          const fullDate = formatTimestampToDate(testTime)
+
+          // For valid timestamps, show tooltip with full date
+          return (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <div className='flex flex-col items-start gap-0.5'>
+                      <StatusBadge
+                        label={timeText}
+                        variant='neutral'
+                        size='sm'
+                        copyable={false}
+                        className='-ml-1.5 shrink-0'
+                      />
+                      {isAutomaticProbe && (
+                        <span className='text-muted-foreground text-[11px] leading-none'>
+                          {t('Automatic probe')}
+                        </span>
+                      )}
+                    </div>
+                  }
+                />
+                <TooltipContent side='top'>
+                  <p className='font-mono text-sm'>{fullDate}</p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )
+        },
+        size: 128,
+        enableSorting: false,
+      },
+
       // Runtime priority score (calculated only for a selected group)
       {
         accessorKey: 'priority_score',
@@ -867,33 +1003,6 @@ export function useChannelsColumns(
           )
         },
         size: 110,
-        enableSorting: false,
-      },
-
-      // Previous-day probe success rate
-      {
-        accessorKey: 'previous_day_probe_success_rate',
-        header: t('Previous-day probe success rate'),
-        cell: ({ row }) => {
-          if (row.original.runtimeMetricsState) {
-            return pendingMetric(row.original)
-          }
-          if (!row.original.previous_day_probe_sample_count) return '--'
-          const rawRate = row.getValue(
-            'previous_day_probe_success_rate'
-          ) as number
-          const rate = Math.min(100, Math.max(0, rawRate))
-          return (
-            <StatusBadge
-              label={`${rate.toFixed(1)}%`}
-              variant={getProbeSuccessRateVariant(rate)}
-              size='sm'
-              copyable={false}
-              className='-ml-1.5 shrink-0'
-            />
-          )
-        },
-        size: 145,
         enableSorting: false,
       },
 
@@ -952,25 +1061,30 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
-      // Test model column
+      // Previous-day probe success rate
       {
-        accessorKey: 'test_model',
-        header: t('Test Model'),
-        meta: { mobileHidden: true },
+        accessorKey: 'previous_day_probe_success_rate',
+        header: t('Previous-day probe success rate'),
         cell: ({ row }) => {
-          if (isTagAggregateRow(row.original)) {
-            return <span className='text-muted-foreground text-xs'>-</span>
+          if (row.original.runtimeMetricsState) {
+            return pendingMetric(row.original)
           }
+          if (!row.original.previous_day_probe_sample_count) return '--'
+          const rawRate = row.getValue(
+            'previous_day_probe_success_rate'
+          ) as number
+          const rate = Math.min(100, Math.max(0, rawRate))
           return (
-            <TestModelEditor
-              key={row.original.id}
-              channel={row.original}
-              canWrite={canWrite}
+            <StatusBadge
+              label={`${rate.toFixed(1)}%`}
+              variant={getProbeSuccessRateVariant(rate)}
+              size='sm'
+              copyable={false}
+              className='-ml-1.5 shrink-0'
             />
           )
         },
-        size: 236,
-        minSize: 220,
+        size: 145,
         enableSorting: false,
       },
 
@@ -990,59 +1104,6 @@ export function useChannelsColumns(
         meta: { mobileHidden: true },
         cell: ({ row }) => <ConcurrencyCell channel={row.original} />,
         size: 120,
-        enableSorting: false,
-      },
-
-      // Test Time column
-      {
-        accessorKey: 'test_time',
-        header: t('Last Tested'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const testTime = getDisplayTestTime(row.original)
-          if (row.original.runtimeMetricsState) {
-            return pendingMetric(row.original)
-          }
-          const isAutomaticProbe = row.original.last_test_is_auto === true
-
-          // For invalid timestamps, show "Never" badge
-          if (!testTime || testTime === 0) {
-            return <span className='text-muted-foreground text-xs'>-</span>
-          }
-
-          const timeText = formatRelativeTime(testTime, locale)
-          const fullDate = formatTimestampToDate(testTime)
-
-          // For valid timestamps, show tooltip with full date
-          return (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <div className='flex flex-col items-start gap-0.5'>
-                      <StatusBadge
-                        label={timeText}
-                        variant='neutral'
-                        size='sm'
-                        copyable={false}
-                        className='-ml-1.5 shrink-0 cursor-pointer'
-                      />
-                      {isAutomaticProbe && (
-                        <span className='text-muted-foreground text-[11px] leading-none'>
-                          {t('Automatic probe')}
-                        </span>
-                      )}
-                    </div>
-                  }
-                />
-                <TooltipContent side='top'>
-                  <p className='font-mono text-sm'>{fullDate}</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          )
-        },
-        size: 128,
         enableSorting: false,
       },
 
@@ -1074,41 +1135,6 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
-      // Group column
-      {
-        accessorKey: 'group',
-        header: t('Groups'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const group = row.getValue('group') as string
-          const groupArray = parseGroupsList(group)
-          return (
-            <BadgeListCell
-              items={groupArray.map((g) => (
-                <GroupBadge
-                  key={g}
-                  group={g}
-                  // Keep the internal key in the data model while showing the
-                  // administrator-configured label in the channel table.
-                  label={sensitiveVisible ? groupLabels?.[g] : SENSITIVE_MASK}
-                  size='sm'
-                />
-              ))}
-            />
-          )
-        },
-        filterFn: (row, id, value) => {
-          if (!value || value.length === 0 || value.includes('all')) {
-            return true
-          }
-          const group = row.getValue(id) as string
-          const groupArray = parseGroupsList(group)
-          return groupArray.some((g) => value.includes(g))
-        },
-        size: 150,
-        enableSorting: false,
-      },
-
       {
         accessorKey: 'tag',
         header: t('Tag'),
@@ -1116,7 +1142,12 @@ export function useChannelsColumns(
         cell: ({ row }) => {
           const tag = row.original.tag
           return tag ? (
-            <StatusBadge label={tag} autoColor={tag} size='sm' />
+            <StatusBadge
+              label={tag}
+              autoColor={tag}
+              size='sm'
+              className='cursor-default'
+            />
           ) : (
             <span className='text-muted-foreground'>-</span>
           )
@@ -1136,37 +1167,22 @@ export function useChannelsColumns(
           const first = modelArray[0]
           if (!first) return <span className='text-muted-foreground'>-</span>
           return (
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <div
-                      tabIndex={0}
-                      className='flex w-fit max-w-full cursor-help items-center gap-1 font-mono text-xs'
-                    />
-                  }
-                >
-                  <StatusBadge
-                    label={first}
-                    autoColor={first}
-                    title={undefined}
-                    className='max-w-[calc(17ch+0.75rem)]'
-                  />
-                  {modelArray.length > 1 && (
-                    <span className='text-muted-foreground shrink-0'>
-                      ... {modelArray.length - 1}
-                    </span>
-                  )}
-                </TooltipTrigger>
-                <TooltipContent side='top'>
-                  <div className='max-h-64 overflow-y-auto font-mono text-sm [overflow-wrap:anywhere] whitespace-normal'>
-                    {modelArray.map((model) => (
-                      <div key={model}>{model}</div>
-                    ))}
-                  </div>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <ChannelListTooltip
+              items={modelArray}
+              className='font-mono text-xs'
+            >
+              <StatusBadge
+                label={first}
+                autoColor={first}
+                title={undefined}
+                className='max-w-[calc(17ch+0.75rem)] cursor-default hover:brightness-100 dark:hover:brightness-100'
+              />
+              {modelArray.length > 1 && (
+                <span className='text-muted-foreground shrink-0'>
+                  ... {modelArray.length - 1}
+                </span>
+              )}
+            </ChannelListTooltip>
           )
         },
         size: 232,

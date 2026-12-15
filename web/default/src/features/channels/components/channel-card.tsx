@@ -26,9 +26,6 @@ import { CHANNEL_STATUS } from '../constants'
 import { isTagAggregateRow } from '../lib'
 import type { Channel } from '../types'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
-import { useChannels } from './channels-provider'
-
-const SENSITIVE_MASK = '••••'
 
 function ChannelMetric({
   label,
@@ -76,7 +73,6 @@ function ChannelCardComponent({
   isSelected: boolean
 }) {
   const { t } = useTranslation()
-  const { sensitiveVisible } = useChannels()
   const isTagRow = isTagAggregateRow(row.original)
   const cells = row.getAllCells()
 
@@ -140,14 +136,7 @@ function ChannelCardComponent({
             {!isTagRow && selectCell && (
               <span className='shrink-0'>{selectCell}</span>
             )}
-            <div className='min-w-0 text-sm leading-tight'>
-              {!isTagRow && (
-                <div className='text-muted-foreground text-[11px] font-medium select-none'>
-                  #{sensitiveVisible ? row.original.id : SENSITIVE_MASK}
-                </div>
-              )}
-              {nameCell}
-            </div>
+            <div className='min-w-0 text-sm leading-tight'>{nameCell}</div>
           </div>
           <div className='flex shrink-0 items-center gap-1.5'>
             {showStatusBadge && statusCell}
@@ -161,8 +150,8 @@ function ChannelCardComponent({
           </ChannelMetric>
 
           <div className='grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2'>
-            <ChannelMetric label={fieldLabels.previous_day_probe_success_rate}>
-              {previousDayProbeSuccessRateCell}
+            <ChannelMetric label={fieldLabels.priority_score}>
+              {priorityScoreCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.last_test_ttft_ms}>
               {lastTestTTFTCell}
@@ -182,8 +171,8 @@ function ChannelCardComponent({
             <ChannelMetric label={fieldLabels.price_multiplier}>
               {priceMultiplierCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.priority_score}>
-              {priorityScoreCell}
+            <ChannelMetric label={fieldLabels.previous_day_probe_success_rate}>
+              {previousDayProbeSuccessRateCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.upstream_max_retries}>
               {upstreamMaxRetriesCell}
