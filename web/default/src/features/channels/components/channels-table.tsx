@@ -502,6 +502,7 @@ export function ChannelsTable() {
         <ChannelCard row={row} isSelected={isSelected} />
       )}
       cardGridClassName='grid grid-cols-1 gap-2 sm:gap-3 lg:grid-cols-3'
+      tableClassName='cursor-default'
       applyHeaderSize
       getColumnClassName={(columnId, part) => {
         if (columnId === 'price_multiplier') {
