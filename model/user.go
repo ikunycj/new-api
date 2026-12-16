@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -428,19 +427,13 @@ func SearchUsers(keyword, group, ip string, role *int, status *int, startIdx int
 	// 构建基础查询
 	query := tx.Unscoped().Model(&User{})
 
-	// 构建搜索条件
-	likeCondition := "username LIKE ? OR email LIKE ? OR display_name LIKE ? OR remark LIKE ?"
-	likeArgs := []interface{}{"%" + keyword + "%", "%" + keyword + "%", "%" + keyword + "%", "%" + keyword + "%"}
-
-	// 尝试将关键字转换为整数ID
-	keywordInt, err := strconv.Atoi(keyword)
-	if err == nil {
-		// 如果是数字，同时搜索ID和其他字段
-		likeCondition = "id = ? OR " + likeCondition
-		likeArgs = append([]interface{}{keywordInt}, likeArgs...)
+	// 每个词都要命中，词之间可以匹配不同字段。
+	for _, term := range strings.Fields(keyword) {
+		query = query.Where(
+			`concat_ws(' ', id, username, display_name, email, remark, created_ip, last_login_ip, last_used_ip) ILIKE ? ESCAPE '!'`,
+			"%"+escapeLikeLiteral(term)+"%",
+		)
 	}
-
-	query = query.Where("("+likeCondition+")", likeArgs...)
 	if ip != "" {
 		query = query.Where("(created_ip = ? OR last_login_ip = ? OR last_used_ip = ?)", ip, ip, ip)
 	}
@@ -459,7 +452,7 @@ func SearchUsers(keyword, group, ip string, role *int, status *int, startIdx int
 	}
 
 	// 获取总数
-	err = query.Count(&total).Error
+	err := query.Count(&total).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err

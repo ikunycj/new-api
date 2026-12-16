@@ -1595,7 +1595,16 @@
           {
             "name": "keyword",
             "in": "query",
-            "description": "",
+            "description": "按用户 ID、用户名、显示名、邮箱、备注、注册 IP、最近登录 IP 或最近使用 IP 做不区分大小写的子串匹配。空格分隔的各词均须命中，可匹配不同字段。",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ip",
+            "in": "query",
+            "description": "精确筛选注册、最近登录或最近使用 IP，可与 keyword 同时使用。",
             "required": false,
             "schema": {
               "type": "string"

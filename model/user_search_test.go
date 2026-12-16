@@ -8,6 +8,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestSearchUsersByKeyword(t *testing.T) {
+	setupConsoleSources(t, false)
+	require.NoError(t, DB.Omit("AffCode").Create(&[]User{
+		{Id: 1234, Username: "Alice_01", DisplayName: "王小明", CreatedIP: "192.0.2.10"},
+		{Id: 2, Username: "Bob", Email: "bob@example.org", LastLoginIP: "192.0.2.1"},
+		{Id: 3, Username: "Carol", Remark: "折扣50%", LastUsedIP: "2001:db8::1"},
+	}).Error)
+
+	for _, tc := range []struct {
+		keyword string
+		want    []int
+	}{
+		{"23", []int{1234}},
+		{"192.0", []int{1234, 2}},
+		{"192.0.2.1", []int{1234, 2}},
+		{"  0.2.  ALi  小明 ", []int{1234}},
+		{"@EXAMPLE 192.0", []int{2}},
+		{"DB8: 折扣", []int{3}},
+		{"alice db8", []int{}},
+		{"_", []int{1234}},
+		{"%", []int{3}},
+	} {
+		t.Run(tc.keyword, func(t *testing.T) {
+			users, total, err := SearchUsers(tc.keyword, "", "", nil, nil, 0, 10, UserSortOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, int64(len(tc.want)), total)
+			ids := make([]int, len(users))
+			for i, user := range users {
+				ids[i] = user.Id
+			}
+			assert.Equal(t, tc.want, ids)
+		})
+	}
+}
+
 func TestSearchUsersByIP(t *testing.T) {
 	setupConsoleSources(t, true)
 	const ip = "198.51.100.1"
