@@ -53,9 +53,11 @@ func GetChannelPageMetrics(c *gin.Context) {
 	for _, ch := range page {
 		m := metrics[ch.Id]
 		result[ch.Id] = gin.H{
-			"usage_coverage": ch.UsageCoverage,
-			"daily_tokens":   ch.DailyTokens, "total_tokens": ch.TotalTokens,
-			"daily_cost_cny": ch.DailyCostCNY, "total_cost_cny": ch.TotalCostCNY,
+			"usage_coverage":              ch.UsageCoverage,
+			"daily_tokens":                ch.DailyTokens,
+			"daily_cache_input_tokens":    ch.DailyCacheInputTokens,
+			"daily_cache_read_tokens":     ch.DailyCacheReadTokens,
+			"daily_cost_cny":              ch.DailyCostCNY,
 			"last_test_time":              ch.LastTestTime,
 			"last_test_is_auto":           ch.LastTestIsAuto,
 			"last_test_ttft_ms":           ch.LastTestTTFTMs,

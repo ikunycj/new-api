@@ -8,27 +8,22 @@ import (
 )
 
 type ChannelUsageCoverage struct {
-	From         int64 `json:"from"`
 	DailyFrom    int64 `json:"daily_from"`
 	Until        int64 `json:"until"`
 	DailyPartial bool  `json:"daily_partial"`
-	TotalPartial bool  `json:"total_partial"`
 }
 
 // ChannelUsage separates model base charges from customer pricing. The caller
 // applies the channel's current upstream multiplier to these historical bases.
 type ChannelUsage struct {
-	Coverage            ChannelUsageCoverage
-	DailyUnavailable    bool
-	TotalUnavailable    bool
-	DailyTokens         int64
-	TotalTokens         int64
-	DailyBaseCostUSD    float64
-	TotalBaseCostUSD    float64
-	DailyBaseCostCNY    float64
-	TotalBaseCostCNY    float64
-	DailyCostIncomplete bool
-	TotalCostIncomplete bool
+	Coverage              ChannelUsageCoverage
+	DailyUnavailable      bool
+	DailyTokens           int64
+	DailyCacheInputTokens int64
+	DailyCacheReadTokens  int64
+	DailyBaseCostUSD      float64
+	DailyBaseCostCNY      float64
+	DailyCostIncomplete   bool
 }
 
 func GetChannelUsageAt(channelIDs []int, now time.Time) (map[int]ChannelUsage, error) {
@@ -42,31 +37,23 @@ func GetChannelUsageAt(channelIDs []int, now time.Time) (map[int]ChannelUsage, e
 		if err := tx.First(&state, 1).Error; err != nil {
 			return err
 		}
+		dailyFrom := max(today, state.FromAt)
 		for _, id := range channelIDs {
 			result[id] = ChannelUsage{
-				Coverage:         ChannelUsageCoverage{From: state.FromAt, DailyFrom: max(today, state.FromAt), Until: state.UntilAt},
-				DailyUnavailable: state.UntilAt <= max(today, state.FromAt), TotalUnavailable: state.FromAt >= state.UntilAt,
+				Coverage:         ChannelUsageCoverage{DailyFrom: dailyFrom, Until: state.UntilAt},
+				DailyUnavailable: state.UntilAt <= dailyFrom,
 			}
 		}
-		var totals []usageChannelTotal
-		if err := tx.Where("channel_id IN ?", channelIDs).Find(&totals).Error; err != nil {
-			return err
-		}
-		for _, t := range totals {
-			u := result[t.ChannelID]
-			u.TotalTokens = t.Tokens
-			u.TotalBaseCostUSD = t.BaseUSD.InexactFloat64()
-			u.TotalBaseCostCNY = t.BaseCNY.InexactFloat64()
-			u.TotalCostIncomplete = t.Unpriced > 0
-			result[t.ChannelID] = u
-		}
 		var days []usageChannelDay
-		if err := tx.Where("bucket_start=? AND channel_id IN ?", today, channelIDs).Find(&days).Error; err != nil {
+		if err := tx.Select("channel_id,prompt_tokens,completion_tokens,cache_input,cache_read,base_usd,base_cny,unpriced").
+			Where("bucket_start=? AND channel_id IN ?", today, channelIDs).Find(&days).Error; err != nil {
 			return err
 		}
 		for _, d := range days {
 			u := result[d.ChannelID]
 			u.DailyTokens = d.PromptTokens + d.CompletionTokens
+			u.DailyCacheInputTokens = d.CacheInput
+			u.DailyCacheReadTokens = d.CacheRead
 			u.DailyBaseCostUSD = d.BaseUSD.InexactFloat64()
 			u.DailyBaseCostCNY = d.BaseCNY.InexactFloat64()
 			u.DailyCostIncomplete = d.Unpriced > 0
@@ -77,22 +64,24 @@ func GetChannelUsageAt(channelIDs []int, now time.Time) (map[int]ChannelUsage, e
 	if err != nil {
 		return nil, err
 	}
-	var gaps []struct {
-		ChannelID int
-		LastEnd   int64
+	dailyFrom := max(today, state.FromAt)
+	if state.UntilAt <= dailyFrom {
+		return result, nil
 	}
-	if err := DB.Model(&UsageIncident{}).Select("channel_id,MAX(end_at) AS last_end").Where("resolved_at=0 AND start_at<? AND end_at>? AND (channel_id=0 OR channel_id IN ?)", state.UntilAt, state.FromAt, channelIDs).Group("channel_id").Scan(&gaps).Error; err != nil {
+	var gaps []int
+	if err := DB.Model(&UsageIncident{}).Distinct("channel_id").
+		Where("resolved_at=0 AND start_at<? AND end_at>? AND (channel_id=0 OR channel_id IN ?)", state.UntilAt, dailyFrom, channelIDs).
+		Pluck("channel_id", &gaps).Error; err != nil {
 		return nil, err
 	}
 	for _, gap := range gaps {
-		ids := []int{gap.ChannelID}
-		if gap.ChannelID == 0 {
+		ids := []int{gap}
+		if gap == 0 {
 			ids = channelIDs
 		}
 		for _, id := range ids {
 			u := result[id]
-			u.Coverage.TotalPartial = true
-			u.Coverage.DailyPartial = u.Coverage.DailyPartial || gap.LastEnd > today
+			u.Coverage.DailyPartial = true
 			result[id] = u
 		}
 	}

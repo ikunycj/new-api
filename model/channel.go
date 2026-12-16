@@ -73,9 +73,9 @@ type Channel struct {
 	PriceMultiplierMode      string                `json:"price_multiplier_mode" gorm:"type:varchar(16)"`
 	UsageCoverage            *ChannelUsageCoverage `json:"usage_coverage,omitempty" gorm:"-"`
 	DailyTokens              *int64                `json:"daily_tokens" gorm:"-"`
-	TotalTokens              *int64                `json:"total_tokens" gorm:"-"`
+	DailyCacheInputTokens    *int64                `json:"daily_cache_input_tokens" gorm:"-"`
+	DailyCacheReadTokens     *int64                `json:"daily_cache_read_tokens" gorm:"-"`
 	DailyCostCNY             *float64              `json:"daily_cost_cny" gorm:"-"`
-	TotalCostCNY             *float64              `json:"total_cost_cny" gorm:"-"`
 	ForcePriority            *bool                 `json:"force_priority"`
 	ForcePriorityScope       string                `json:"force_priority_scope" gorm:"type:varchar(16)"`
 	Last24hProbeSuccessRate  float64               `json:"-" gorm:"-"`

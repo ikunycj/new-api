@@ -23,7 +23,10 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { channelSchema, type Channel } from '../types'
 import { formatChannelCostCNY } from './channel-cost'
-import { aggregateChannelsByTag } from './channel-utils'
+import {
+  aggregateChannelsByTag,
+  formatDailyCacheHitRate,
+} from './channel-utils'
 
 const originalConfig = useSystemConfigStore.getState().config
 
@@ -74,56 +77,68 @@ test('tags sum procurement cost across both credit modes without converting agai
   const rows = aggregateChannelsByTag([
     channel({
       daily_cost_cny: 5,
-      total_cost_cny: 10,
       daily_tokens: 100,
-      total_tokens: 200,
       price_multiplier_mode: 'usd',
     }),
     channel({
       id: 2,
       daily_cost_cny: 35,
-      total_cost_cny: 70,
       daily_tokens: 300,
-      total_tokens: 600,
       price_multiplier_mode: 'cny',
     }),
     channel({ id: 3, tag: 'another provider', daily_cost_cny: 99 }),
   ])
   assert.equal(rows.length, 2)
   assert.equal(rows[0].daily_cost_cny, 40)
-  assert.equal(rows[0].total_cost_cny, 80)
   assert.equal(rows[0].daily_tokens, 400)
-  assert.equal(rows[0].total_tokens, 800)
 })
 
-test('incomplete history makes only the affected period of a tag unknown', () => {
-  const complete = channel({ daily_cost_cny: 5, total_cost_cny: 10 })
-  const incomplete = channel({ id: 2, daily_cost_cny: 0 })
+test('unknown cost does not hide daily usage for a tag', () => {
+  const complete = channel({ daily_cost_cny: 5, daily_tokens: 23 })
+  const incomplete = channel({ id: 2, daily_cost_cny: null, daily_tokens: 17 })
   for (const children of [
     [complete, incomplete],
     [incomplete, complete],
   ]) {
-    const rows = aggregateChannelsByTag(children)
-    assert.equal(rows[0].daily_cost_cny, 5)
-    assert.equal(rows[0].total_cost_cny, null)
+    const [tag] = aggregateChannelsByTag(children)
+    assert.equal(tag.daily_cost_cny, null)
+    assert.equal(tag.daily_tokens, 40)
   }
-  const rows = aggregateChannelsByTag([complete, channel({ id: 3 })])
-  assert.equal(rows[0].daily_cost_cny, null)
-  assert.equal(rows[0].total_cost_cny, null)
+})
+
+test('daily cache hit rate uses the sum of eligible input tokens for a tag', () => {
+  const hit = channel({
+    daily_cache_input_tokens: 5,
+    daily_cache_read_tokens: 5,
+  })
+  const miss = channel({
+    id: 2,
+    daily_cache_input_tokens: 15,
+    daily_cache_read_tokens: 0,
+  })
+  const unmeasured = channel({
+    id: 3,
+    daily_tokens: 90,
+    daily_cache_input_tokens: 0,
+    daily_cache_read_tokens: 0,
+  })
+  assert.equal(formatDailyCacheHitRate(miss), '0%')
+  assert.equal(formatDailyCacheHitRate(unmeasured), '--')
+  assert.equal(formatDailyCacheHitRate(channel({})), '--')
+  const [tag] = aggregateChannelsByTag([hit, miss, unmeasured])
+  assert.equal(formatDailyCacheHitRate(tag), '25%')
 })
 
 test('tag totals keep the reported values and flag gaps without changing children', () => {
-  const range = { from: 900, daily_from: 86400, until: 87300 }
+  const range = { daily_from: 86400, until: 87300 }
   const first = channel({
     daily_tokens: 12,
-    total_tokens: 24,
-    usage_coverage: { ...range, daily_partial: false, total_partial: true },
+    usage_coverage: { ...range, daily_partial: false },
   })
   const second = channel({
     id: 2,
     daily_tokens: 17,
-    total_tokens: 34,
-    usage_coverage: { ...range, daily_partial: true, total_partial: true },
+    usage_coverage: { ...range, daily_partial: true },
   })
   for (const children of [
     [first, second],
@@ -133,10 +148,8 @@ test('tag totals keep the reported values and flag gaps without changing childre
     assert.deepEqual(tag.usage_coverage, {
       ...range,
       daily_partial: true,
-      total_partial: true,
     })
     assert.equal(tag.daily_tokens, 29)
-    assert.equal(tag.total_tokens, 58)
     assert.equal(first.usage_coverage?.daily_partial, false)
   }
 })

@@ -114,20 +114,16 @@ func applyChannelRuntimeMetrics(channels []*model.Channel, runtimeMetrics map[in
 		channel.LastTestIsAuto = metrics.LastTestOrigin == model.UsageProbe
 		channel.LastTestTTFTMs = metrics.LastTestTTFTMs
 		channel.UsageCoverage = &metrics.Usage.Coverage
-		channel.DailyTokens, channel.TotalTokens = nil, nil
-		if !metrics.Usage.DailyUnavailable {
-			channel.DailyTokens = &metrics.Usage.DailyTokens
+		channel.DailyTokens, channel.DailyCostCNY = nil, nil
+		channel.DailyCacheInputTokens, channel.DailyCacheReadTokens = nil, nil
+		if metrics.Usage.DailyUnavailable {
+			continue
 		}
-		if !metrics.Usage.TotalUnavailable {
-			channel.TotalTokens = &metrics.Usage.TotalTokens
-		}
-		channel.DailyCostCNY = nil
-		channel.TotalCostCNY = nil
-		if channel.DailyTokens != nil && !metrics.Usage.DailyCostIncomplete {
+		channel.DailyTokens = &metrics.Usage.DailyTokens
+		channel.DailyCacheInputTokens = &metrics.Usage.DailyCacheInputTokens
+		channel.DailyCacheReadTokens = &metrics.Usage.DailyCacheReadTokens
+		if !metrics.Usage.DailyCostIncomplete {
 			channel.DailyCostCNY = channel.EstimateCostCNY(metrics.Usage.DailyBaseCostUSD, metrics.Usage.DailyBaseCostCNY)
-		}
-		if channel.TotalTokens != nil && !metrics.Usage.TotalCostIncomplete {
-			channel.TotalCostCNY = channel.EstimateCostCNY(metrics.Usage.TotalBaseCostUSD, metrics.Usage.TotalBaseCostCNY)
 		}
 	}
 }

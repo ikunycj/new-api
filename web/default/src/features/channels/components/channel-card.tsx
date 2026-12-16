@@ -31,16 +31,18 @@ function ChannelMetric({
   label,
   children,
   valueClassName,
+  showTitle = true,
 }: {
   label: string
   children: ReactNode
   valueClassName?: string
+  showTitle?: boolean
 }) {
   return (
     <div className='flex min-w-0 items-center justify-between gap-2'>
       <span
         className='text-muted-foreground min-w-0 truncate text-[11px] font-medium select-none'
-        title={label}
+        title={showTitle ? label : undefined}
       >
         {label}
       </span>
@@ -85,10 +87,11 @@ function ChannelCardComponent({
   }
 
   const fieldLabels: Record<string, string> = {
-    daily_cost_cny: '日成本 / 总成本（¥）',
-    daily_tokens: `${t('Daily Usage')} / ${t('Total Usage')}`,
+    daily_cost_cny: '日成本（¥）',
+    daily_tokens: t('Daily Usage'),
+    daily_cache_hit_rate: '日缓存命中',
     response_time: t('Response'),
-    test_time: t('Last Tested'),
+    test_time: '上次测试时间',
     price_multiplier: t('Channel price multiplier'),
     priority_score: '优先级得分',
     test_model: t('Test Model'),
@@ -104,6 +107,7 @@ function ChannelCardComponent({
   const actionsCell = renderCell('actions')
   const costCell = renderCell('daily_cost_cny')
   const tokenUsageCell = renderCell('daily_tokens')
+  const cacheHitCell = renderCell('daily_cache_hit_rate')
   const responseCell = renderCell('response_time')
   const priceMultiplierCell = renderCell('price_multiplier')
   const priorityScoreCell = renderCell('priority_score')
@@ -157,11 +161,17 @@ function ChannelCardComponent({
             <ChannelMetric label={fieldLabels.test_time}>
               {testCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.daily_cost_cny}>
+            <ChannelMetric label={fieldLabels.daily_cost_cny} showTitle={false}>
               {costCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.daily_tokens}>
+            <ChannelMetric label={fieldLabels.daily_tokens} showTitle={false}>
               {tokenUsageCell}
+            </ChannelMetric>
+            <ChannelMetric
+              label={fieldLabels.daily_cache_hit_rate}
+              showTitle={false}
+            >
+              {cacheHitCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.response_time}>
               {responseCell}

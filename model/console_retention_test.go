@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUsageCleanupProtectsLateRowsAndPreservesPublishedTotals(t *testing.T) {
+func TestUsageCleanupProtectsLateRowsAndPreservesDailyUsage(t *testing.T) {
 	setupConsoleSources(t, true)
 	b := usageTestDay()
 	ctx := t.Context()
@@ -25,9 +25,9 @@ func TestUsageCleanupProtectsLateRowsAndPreservesPublishedTotals(t *testing.T) {
 	seedUsage(t, Log{CreatedAt: b + 5, Type: LogTypeConsume, ChannelId: 2, PromptTokens: 7}, UsageCustomer, "", 1)
 	_, err = RunConsoleRollup(ctx, b+86400)
 	require.NoError(t, err)
-	var total usageChannelTotal
-	require.NoError(t, LOG_DB.First(&total).Error)
-	assert.Equal(t, int64(10), total.Tokens)
+	var day usageChannelDay
+	require.NoError(t, LOG_DB.Where("bucket_start=? AND channel_id=?", b, 2).First(&day).Error)
+	assert.Equal(t, int64(10), day.PromptTokens)
 	ok, err := CanDeleteLogsBefore(ctx, b+86401)
 	require.NoError(t, err)
 	assert.False(t, ok)

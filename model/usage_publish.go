@@ -117,14 +117,9 @@ func publishUsage(ctx context.Context, boundary int64) (ConsoleRollupResult, err
 	return result, nil
 }
 
-// Replacement, including the cumulative delta, is atomic with the watermark.
+// Bucket replacement is atomic with the daily rollups and watermark.
 func rebuildUsageBucket(tx *gorm.DB, b int64) error {
 	end := b + consoleSliceSeconds
-	if err := tx.Exec(`UPDATE usage_channel_total t SET tokens=t.tokens-s.prompt_tokens-s.completion_tokens,
- base_usd=t.base_usd-s.base_usd,base_cny=t.base_cny-s.base_cny,unpriced=t.unpriced-s.unpriced
- FROM usage_channel_15m s WHERE s.bucket_start=? AND s.channel_id=t.channel_id`, b).Error; err != nil {
-		return err
-	}
 	for _, model := range []any{&usageChannel{}, &usageFlow{}, &usageCacheMinute{}, &usageFrequency{}} {
 		col := "bucket"
 		switch model.(type) {
@@ -149,12 +144,6 @@ func rebuildUsageBucket(tx *gorm.DB, b int64) error {
  SUM(base_usd),SUM(base_cny),COUNT(*) FILTER (WHERE consumed AND price_error<>''),
  COALESCE(SUM(ttft_ms) FILTER (WHERE consumed AND is_stream),0),COUNT(ttft_ms) FILTER (WHERE consumed AND is_stream)
  FROM e GROUP BY channel_id`, LogTypeConsume, b, end, b, LogTypeError, LogTypeRefund).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec(`INSERT INTO usage_channel_total AS t (channel_id,tokens,base_usd,base_cny,unpriced)
- SELECT channel_id,prompt_tokens+completion_tokens,base_usd,base_cny,unpriced FROM usage_channel_15m WHERE bucket_start=?
- ON CONFLICT(channel_id) DO UPDATE SET tokens=t.tokens+excluded.tokens,base_usd=t.base_usd+excluded.base_usd,
- base_cny=t.base_cny+excluded.base_cny,unpriced=t.unpriced+excluded.unpriced`, b).Error; err != nil {
 		return err
 	}
 	if err := tx.Exec(`INSERT INTO usage_flow_15m (bucket,user_id,token_id,model_name,use_group,channel_id,node_name,count,prompt_tokens,completion_tokens,quota)

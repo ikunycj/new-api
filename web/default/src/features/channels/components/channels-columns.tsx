@@ -57,6 +57,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { updateChannel } from '../api'
 import { CHANNEL_STATUS_CONFIG, MODEL_FETCHABLE_TYPES } from '../constants'
 import {
+  formatDailyCacheHitRate,
   formatRelativeTime,
   updateCachedChannelFields,
   formatResponseTime,
@@ -423,79 +424,20 @@ function ConcurrencyCell({ channel }: { channel: Channel }) {
 
 const SENSITIVE_MASK = '••••'
 
-function PeriodMetricCell(props: {
-  coverage: Channel['usage_coverage']
-  dailyLabel: string
-  dailyValue: string
-  totalLabel: string
-  totalValue: string
-}) {
+function DailyMetricCell(props: { channel: Channel; value: string }) {
   const { sensitiveVisible } = useChannels()
+  if (props.channel.runtimeMetricsState) return pendingMetric(props.channel)
 
   return (
-    <TooltipProvider>
-      <div className='-ml-1.5 flex items-center gap-1'>
-        {[
-          {
-            label: props.dailyLabel,
-            value: props.dailyValue,
-            from: props.coverage?.daily_from,
-            partial: props.coverage?.daily_partial,
-          },
-          {
-            label: props.totalLabel,
-            value: props.totalValue,
-            from: props.coverage?.from,
-            partial: props.coverage?.total_partial,
-          },
-        ].map((metric) => (
-          <Tooltip key={metric.label}>
-            <TooltipTrigger
-              render={
-                <StatusBadge
-                  label={sensitiveVisible ? metric.value : SENSITIVE_MASK}
-                  variant={metric.partial ? 'warning' : 'neutral'}
-                  size='sm'
-                  copyable={false}
-                  showDot={false}
-                />
-              }
-            />
-            <TooltipContent>
-              <p>
-                {metric.label}:{' '}
-                {sensitiveVisible ? metric.value : SENSITIVE_MASK}
-              </p>
-              {metric.from != null &&
-                props.coverage &&
-                (metric.from < props.coverage.until ? (
-                  <p>
-                    {formatTimestampToDate(metric.from)} 至{' '}
-                    {formatTimestampToDate(props.coverage.until)}
-                  </p>
-                ) : (
-                  <p>尚无已发布的统计区间</p>
-                ))}
-              {metric.partial && <p>有采集缺口，仅显示已记录的小计</p>}
-            </TooltipContent>
-          </Tooltip>
-        ))}
-      </div>
-    </TooltipProvider>
-  )
-}
-
-function ChannelCostCell({ channel }: { channel: Channel }) {
-  const { i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-
-  return (
-    <PeriodMetricCell
-      coverage={channel.usage_coverage}
-      dailyLabel='日成本（人民币估算，含探测）'
-      dailyValue={formatChannelCostCNY(channel.daily_cost_cny, locale)}
-      totalLabel='总成本（人民币估算，含探测）'
-      totalValue={formatChannelCostCNY(channel.total_cost_cny, locale)}
+    <StatusBadge
+      label={sensitiveVisible ? props.value : SENSITIVE_MASK}
+      variant={
+        props.channel.usage_coverage?.daily_partial ? 'warning' : 'neutral'
+      }
+      size='sm'
+      copyable={false}
+      title={undefined}
+      className='-ml-1.5 shrink-0'
     />
   )
 }
@@ -513,21 +455,6 @@ function formatTokenMillions(tokens: number | null, locale?: string): string {
     maximumFractionDigits = 2
   }
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits }).format(value)} M`
-}
-
-function ChannelTokenUsageCell({ channel }: { channel: Channel }) {
-  const { t, i18n } = useTranslation()
-  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-
-  return (
-    <PeriodMetricCell
-      coverage={channel.usage_coverage}
-      dailyLabel={t('Daily Usage')}
-      dailyValue={formatTokenMillions(channel.daily_tokens, locale)}
-      totalLabel={t('Total Usage')}
-      totalValue={formatTokenMillions(channel.total_tokens, locale)}
-    />
-  )
 }
 
 function ChannelListTooltip(props: {
@@ -933,7 +860,7 @@ export function useChannelsColumns(
       // Test Time column
       {
         accessorKey: 'test_time',
-        header: t('Last Tested'),
+        header: '上次测试时间',
         meta: { mobileHidden: true },
         cell: ({ row }) => {
           const testTime = getDisplayTestTime(row.original)
@@ -962,7 +889,7 @@ export function useChannelsColumns(
                         variant='neutral'
                         size='sm'
                         copyable={false}
-                        className='-ml-1.5 shrink-0'
+                        className='-ml-1.5 max-w-none shrink-0'
                       />
                       {isAutomaticProbe && (
                         <span className='text-muted-foreground text-[11px] leading-none'>
@@ -1108,28 +1035,38 @@ export function useChannelsColumns(
       // Estimated upstream acquisition cost in CNY, independent of wallet currency.
       {
         accessorKey: 'daily_cost_cny',
-        header: '日成本 / 总成本（¥）',
-        cell: ({ row }) =>
-          row.original.runtimeMetricsState ? (
-            pendingMetric(row.original)
-          ) : (
-            <ChannelCostCell channel={row.original} />
-          ),
-        size: 180,
+        header: '日成本（¥）',
+        cell: ({ row }) => (
+          <DailyMetricCell
+            channel={row.original}
+            value={formatChannelCostCNY(row.original.daily_cost_cny, locale)}
+          />
+        ),
+        size: 114,
         enableSorting: false,
       },
 
-      // Today's and lifetime token volume from consume logs
       {
         accessorKey: 'daily_tokens',
-        header: `${t('Daily Usage')} / ${t('Total Usage')}`,
-        cell: ({ row }) =>
-          row.original.runtimeMetricsState ? (
-            pendingMetric(row.original)
-          ) : (
-            <ChannelTokenUsageCell channel={row.original} />
-          ),
-        size: 175,
+        header: t('Daily Usage'),
+        cell: ({ row }) => (
+          <DailyMetricCell
+            channel={row.original}
+            value={formatTokenMillions(row.original.daily_tokens, locale)}
+          />
+        ),
+        size: 110,
+        enableSorting: false,
+      },
+
+      {
+        id: 'daily_cache_hit_rate',
+        accessorFn: formatDailyCacheHitRate,
+        header: '日缓存命中',
+        cell: ({ row, getValue }) => (
+          <DailyMetricCell channel={row.original} value={getValue<string>()} />
+        ),
+        size: 110,
         enableSorting: false,
       },
 

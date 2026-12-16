@@ -22,12 +22,17 @@ func TestUsageLateSpanAndAtomicPublication(t *testing.T) {
 	var state usageProgress
 	require.NoError(t, LOG_DB.First(&state).Error)
 	assert.Equal(t, b+900, state.UntilAt)
-	var total usageChannelTotal
-	require.NoError(t, LOG_DB.First(&total).Error)
-	assert.Equal(t, int64(1), total.Tokens)
+	var buckets int64
+	require.NoError(t, LOG_DB.Model(&usageChannel{}).Where("bucket_start=? AND channel_id=?", b+900, 3).Count(&buckets).Error)
+	assert.Zero(t, buckets)
+	var day usageChannelDay
+	require.NoError(t, LOG_DB.Where("bucket_start=? AND channel_id=?", b, 3).First(&day).Error)
+	assert.Equal(t, int64(1), day.PromptTokens)
 	require.NoError(t, LOG_DB.Exec("ALTER TABLE usage_channel_day DROP CONSTRAINT bad_day").Error)
 	_, err = publishUsage(ctx, b+1800)
 	require.NoError(t, err)
+	require.NoError(t, LOG_DB.Where("bucket_start=? AND channel_id=?", b, 3).First(&day).Error)
+	assert.Equal(t, int64(3), day.PromptTokens)
 	var rows []usageFrequency
 	require.NoError(t, LOG_DB.Where("metric='concurrency'").Order("bucket").Find(&rows).Error)
 	require.Len(t, rows, 2)

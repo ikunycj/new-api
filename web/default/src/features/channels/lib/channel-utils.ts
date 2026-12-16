@@ -353,6 +353,13 @@ export function getBalanceVariant(
   return 'success'
 }
 
+export function formatDailyCacheHitRate(channel: Channel): string {
+  const input = channel.daily_cache_input_tokens
+  const read = channel.daily_cache_read_tokens
+  if (!input || read == null) return '--'
+  return `${Number(((read / input) * 100).toFixed(1))}%`
+}
+
 // ============================================================================
 // Response Time Utilities
 // ============================================================================
@@ -638,9 +645,9 @@ export function aggregateChannelsByTag(
         group: '',
         used_quota: 0,
         daily_tokens: 0,
-        total_tokens: 0,
+        daily_cache_input_tokens: 0,
+        daily_cache_read_tokens: 0,
         daily_cost_cny: 0,
-        total_cost_cny: 0,
         response_time: 0,
         balance: 0,
         test_time: 0,
@@ -671,35 +678,25 @@ export function aggregateChannelsByTag(
     tagRow.children.push(channel)
     const childCount = tagRow.children.length
 
-    // Aggregate used_quota (sum)
-    tagRow.used_quota += channel.used_quota
     if (channel.usage_coverage && tagRow.usage_coverage) {
       tagRow.usage_coverage = {
         ...tagRow.usage_coverage,
         daily_partial:
           tagRow.usage_coverage.daily_partial ||
           channel.usage_coverage.daily_partial,
-        total_partial:
-          tagRow.usage_coverage.total_partial ||
-          channel.usage_coverage.total_partial,
       }
     }
-    tagRow.daily_tokens =
-      tagRow.daily_tokens == null || channel.daily_tokens == null
-        ? null
-        : tagRow.daily_tokens + channel.daily_tokens
-    tagRow.total_tokens =
-      tagRow.total_tokens == null || channel.total_tokens == null
-        ? null
-        : tagRow.total_tokens + channel.total_tokens
-    tagRow.daily_cost_cny =
-      tagRow.daily_cost_cny == null || channel.daily_cost_cny == null
-        ? null
-        : tagRow.daily_cost_cny + channel.daily_cost_cny
-    tagRow.total_cost_cny =
-      tagRow.total_cost_cny == null || channel.total_cost_cny == null
-        ? null
-        : tagRow.total_cost_cny + channel.total_cost_cny
+    for (const field of [
+      'daily_tokens',
+      'daily_cost_cny',
+      'daily_cache_input_tokens',
+      'daily_cache_read_tokens',
+    ] as const) {
+      tagRow[field] =
+        tagRow[field] == null || channel[field] == null
+          ? null
+          : tagRow[field] + channel[field]
+    }
 
     // Aggregate response_time (average)
     tagRow.response_time =

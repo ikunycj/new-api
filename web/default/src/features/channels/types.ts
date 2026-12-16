@@ -87,17 +87,15 @@ export const channelSchema = z.object({
     .default('usd'),
   usage_coverage: z
     .object({
-      from: z.number(),
       daily_from: z.number(),
       until: z.number(),
       daily_partial: z.boolean(),
-      total_partial: z.boolean(),
     })
     .optional(),
   daily_tokens: z.number().nullable().default(null),
-  total_tokens: z.number().nullable().default(null),
+  daily_cache_input_tokens: z.number().nullable().default(null),
+  daily_cache_read_tokens: z.number().nullable().default(null),
   daily_cost_cny: z.number().nullable().default(null),
-  total_cost_cny: z.number().nullable().default(null),
   priority_score: z.number().nullish(),
   force_priority: z.boolean().nullish(),
   force_priority_scope: z
@@ -142,9 +140,9 @@ export type ChannelPageMetrics = Pick<
   | 'last_24h_ttft_sample_count'
   | 'usage_coverage'
   | 'daily_tokens'
-  | 'total_tokens'
+  | 'daily_cache_input_tokens'
+  | 'daily_cache_read_tokens'
   | 'daily_cost_cny'
-  | 'total_cost_cny'
   | 'priority_score'
 >
 
