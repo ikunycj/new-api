@@ -104,10 +104,10 @@ export const channelSchema = z.object({
     .enum(['group', 'cross_group'])
     .or(z.literal(''))
     .default('group'),
-  previous_day_probe_success_rate: z.number().default(0),
-  previous_day_probe_sample_count: z.number().optional(),
-  previous_day_average_ttft_ms: z.number().default(0),
-  previous_day_ttft_sample_count: z.number().default(0),
+  last_24h_probe_success_rate: z.number().default(0),
+  last_24h_probe_sample_count: z.number().default(0),
+  last_24h_average_ttft_ms: z.number().default(0),
+  last_24h_ttft_sample_count: z.number().default(0),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
   tag_inherited: z.boolean().optional(),
@@ -136,10 +136,10 @@ export type ChannelPageMetrics = Pick<
   | 'last_test_is_auto'
   | 'last_test_ttft_ms'
   | 'last_test_ttft_at_ms'
-  | 'previous_day_probe_success_rate'
-  | 'previous_day_probe_sample_count'
-  | 'previous_day_average_ttft_ms'
-  | 'previous_day_ttft_sample_count'
+  | 'last_24h_probe_success_rate'
+  | 'last_24h_probe_sample_count'
+  | 'last_24h_average_ttft_ms'
+  | 'last_24h_ttft_sample_count'
   | 'usage_coverage'
   | 'daily_tokens'
   | 'total_tokens'

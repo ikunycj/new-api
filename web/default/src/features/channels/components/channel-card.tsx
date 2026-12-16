@@ -62,7 +62,7 @@ function ChannelMetric({
  * preserved: row selection, provider/multi-key/IO.NET type badge, id,
  * name/remark + warning icons, status (with tooltips), groups
  * and price multiplier spinners, channel cost/usage, response/test
- * times, previous-day probe rate, tag
+ * times, 24-hour probe rate, tag
  * expand-collapse, and the per-row (or per-tag) actions menu.
  */
 function ChannelCardComponent({
@@ -94,7 +94,7 @@ function ChannelCardComponent({
     test_model: t('Test Model'),
     upstream_max_retries: t('Retry Times'),
     max_concurrency: '并发',
-    previous_day_probe_success_rate: t('Previous-day probe success rate'),
+    last_24h_probe_success_rate: '24小时成功率',
     last_test_ttft_ms: t('TTFT'),
   }
 
@@ -111,9 +111,7 @@ function ChannelCardComponent({
   const upstreamMaxRetriesCell = renderCell('upstream_max_retries')
   const concurrencyCell = renderCell('max_concurrency')
   const testCell = renderCell('test_time')
-  const previousDayProbeSuccessRateCell = renderCell(
-    'previous_day_probe_success_rate'
-  )
+  const probeSuccessRateCell = renderCell('last_24h_probe_success_rate')
   const lastTestTTFTCell = renderCell('last_test_ttft_ms')
   const groupCell = renderCell('group')
 
@@ -171,8 +169,8 @@ function ChannelCardComponent({
             <ChannelMetric label={fieldLabels.price_multiplier}>
               {priceMultiplierCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.previous_day_probe_success_rate}>
-              {previousDayProbeSuccessRateCell}
+            <ChannelMetric label={fieldLabels.last_24h_probe_success_rate}>
+              {probeSuccessRateCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.upstream_max_retries}>
               {upstreamMaxRetriesCell}

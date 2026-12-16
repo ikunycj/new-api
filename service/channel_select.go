@@ -75,7 +75,7 @@ const (
 	dynamicScoreTolerance      = 5.0
 	dynamicAvailabilityPrior   = 0.95
 	dynamicAvailabilitySamples = 100.0
-	// A channel without a valid previous-day TTFT sample receives a neutral
+	// A channel without a valid TTFT sample in the last 24 hours receives a neutral
 	// score. It must not be treated as either the fastest or slowest channel.
 	dynamicTTFTPrior           = 0.5
 	dynamicScoreTemperature    = 5.0
@@ -1285,14 +1285,14 @@ func dynamicAvailabilityScore(channel *model.Channel) float64 {
 	if channel == nil {
 		return 0
 	}
-	availability := channel.PreviousDayProbeSuccessRate / 100
+	availability := channel.Last24hProbeSuccessRate / 100
 	if math.IsNaN(availability) || math.IsInf(availability, 0) || availability < 0 {
 		availability = 0
 	}
 	if availability > 1 {
 		availability = 1
 	}
-	samples := float64(channel.PreviousDayProbeSampleCount)
+	samples := float64(channel.Last24hProbeSampleCount)
 	if samples < 0 || math.IsNaN(samples) || math.IsInf(samples, 0) {
 		samples = 0
 	}
@@ -1304,7 +1304,7 @@ func dynamicChannelTTFT(channel *model.Channel) float64 {
 	if channel == nil {
 		return 0
 	}
-	ttft := channel.PreviousDayAverageTTFTMs
+	ttft := channel.Last24hAverageTTFTMs
 	if ttft <= 0 || math.IsNaN(ttft) || math.IsInf(ttft, 0) {
 		return 0
 	}
@@ -1332,7 +1332,7 @@ func dynamicTTFTBaseline(candidates []dynamicChannelCandidate) float64 {
 	return baseline
 }
 
-// dynamicTTFTScore maps lower previous-day average TTFT to a higher score.
+// dynamicTTFTScore maps lower 24-hour average TTFT to a higher score.
 // A missing sample uses a neutral prior and never establishes the baseline.
 func dynamicTTFTScore(channel *model.Channel, baseline float64) float64 {
 	ttft := dynamicChannelTTFT(channel)

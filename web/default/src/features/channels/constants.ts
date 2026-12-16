@@ -368,8 +368,8 @@ export const FIELD_DESCRIPTIONS = {
     'Place this channel before ordinary channels in its selected scope',
   FORCE_PRIORITY_SCOPE:
     'Choose whether force priority applies within one group or across groups',
-  PREVIOUS_DAY_PROBE_SUCCESS_RATE:
-    'Read-only success rate from the previous natural day',
+  LAST_24H_PROBE_SUCCESS_RATE:
+    '最近 24 小时内成功的探测次数占全部探测次数的比例。',
   STATUS_CODE_MAPPING: 'Map response status codes (JSON format)',
   TAG: 'Group channels by tag for batch operations',
   REMARK: 'Internal notes (not shown to users)',

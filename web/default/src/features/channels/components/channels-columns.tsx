@@ -1006,7 +1006,7 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
-      // Recent test and previous-day average time to first token
+      // Recent test and rolling 24-hour average time to first token
       {
         accessorKey: 'last_test_ttft_ms',
         header: t('TTFT'),
@@ -1017,19 +1017,19 @@ export function useChannelsColumns(
           const formatTTFT = (value: number) =>
             Number.isFinite(value) && value > 0 ? `${Math.round(value)}ms` : '-'
           const recentTest = formatTTFT(row.original.last_test_ttft_ms)
-          const yesterdayAverage = formatTTFT(
-            row.original.previous_day_average_ttft_ms
+          const rollingAverage = formatTTFT(
+            row.original.last_24h_average_ttft_ms
           )
-          if (recentTest === '-' && yesterdayAverage === '-') {
+          if (recentTest === '-' && rollingAverage === '-') {
             return <span className='text-muted-foreground text-xs'>-</span>
           }
           return (
             <div className='flex flex-col items-start gap-0.5 text-xs leading-tight tabular-nums'>
               <span className='whitespace-nowrap'>
-                {t('Last valid test')}: {recentTest}
+                {t('Last valid test')} {recentTest}
               </span>
               <span className='text-muted-foreground whitespace-nowrap'>
-                {t('Yesterday average')}: {yesterdayAverage}
+                24小时平均 {rollingAverage}
               </span>
             </div>
           )
@@ -1061,18 +1061,16 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
-      // Previous-day probe success rate
+      // Rolling 24-hour probe success rate
       {
-        accessorKey: 'previous_day_probe_success_rate',
-        header: t('Previous-day probe success rate'),
+        accessorKey: 'last_24h_probe_success_rate',
+        header: '24小时成功率',
         cell: ({ row }) => {
           if (row.original.runtimeMetricsState) {
             return pendingMetric(row.original)
           }
-          if (!row.original.previous_day_probe_sample_count) return '--'
-          const rawRate = row.getValue(
-            'previous_day_probe_success_rate'
-          ) as number
+          if (!row.original.last_24h_probe_sample_count) return '--'
+          const rawRate = row.original.last_24h_probe_success_rate
           const rate = Math.min(100, Math.max(0, rawRate))
           return (
             <StatusBadge

@@ -519,7 +519,7 @@ func TestUnconfiguredRouteHonorsChannelRetryBudget(t *testing.T) {
 func TestDynamicCandidateRanking(t *testing.T) {
 	force := true
 	notForced := false
-	base := &model.Channel{Id: 1, PriceMultiplier: 1, PriceMultiplierMode: model.ChannelPriceMultiplierModeUSD, PreviousDayProbeSuccessRate: 90, PreviousDayProbeSampleCount: 100, ForcePriority: &notForced}
+	base := &model.Channel{Id: 1, PriceMultiplier: 1, PriceMultiplierMode: model.ChannelPriceMultiplierModeUSD, Last24hProbeSuccessRate: 90, Last24hProbeSampleCount: 100, ForcePriority: &notForced}
 
 	t.Run("cross-group force wins before price", func(t *testing.T) {
 		forced := *base
@@ -547,7 +547,7 @@ func TestDynamicCandidateRanking(t *testing.T) {
 	t.Run("probe rate breaks equal-cost ties", func(t *testing.T) {
 		healthier := *base
 		healthier.Id = 2
-		healthier.PreviousDayProbeSuccessRate = 99
+		healthier.Last24hProbeSuccessRate = 99
 		assert.True(t, dynamicCandidateLess(
 			dynamicChannelCandidate{channel: &healthier},
 			dynamicChannelCandidate{channel: base},
@@ -558,7 +558,7 @@ func TestDynamicCandidateRanking(t *testing.T) {
 		laterForced := *base
 		laterForced.Id = 2
 		laterForced.PriceMultiplier = 0.1
-		laterForced.PreviousDayProbeSuccessRate = 100
+		laterForced.Last24hProbeSuccessRate = 100
 		laterForced.ForcePriority = &force
 		laterForced.ForcePriorityScope = model.ChannelForcePriorityScopeGroup
 		assert.True(t, dynamicCandidateLess(
@@ -571,7 +571,7 @@ func TestDynamicCandidateRanking(t *testing.T) {
 		forced := *base
 		forced.Id = 2
 		forced.PriceMultiplier = 100
-		forced.PreviousDayProbeSuccessRate = 1
+		forced.Last24hProbeSuccessRate = 1
 		forced.ForcePriority = &force
 		forced.ForcePriorityScope = model.ChannelForcePriorityScopeGroup
 		assert.True(t, dynamicCandidateLess(
@@ -585,18 +585,18 @@ func TestForcePriorityLayerWinsOverHigherDynamicScore(t *testing.T) {
 	forced := true
 	normal := false
 	forcedChannel := &model.Channel{
-		Id:                          93901,
-		PriceMultiplier:             10,
-		PreviousDayProbeSuccessRate: 10,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &forced,
+		Id:                      93901,
+		PriceMultiplier:         10,
+		Last24hProbeSuccessRate: 10,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &forced,
 	}
 	normalChannel := &model.Channel{
-		Id:                          93902,
-		PriceMultiplier:             0.1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &normal,
+		Id:                      93902,
+		PriceMultiplier:         0.1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &normal,
 	}
 	candidates := []dynamicChannelCandidate{
 		{channel: forcedChannel, group: "forced", groupIndex: 0},
@@ -613,27 +613,27 @@ func TestDynamicGroupScoreIgnoresNormalChannelsWhenForceLayerIsActive(t *testing
 	forced := true
 	normal := false
 	forcedGroup := &model.Channel{
-		Id:                          93911,
-		PriceMultiplier:             10,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &forced,
-		ForcePriorityScope:          model.ChannelForcePriorityScopeCrossGroup,
+		Id:                      93911,
+		PriceMultiplier:         10,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &forced,
+		ForcePriorityScope:      model.ChannelForcePriorityScopeCrossGroup,
 	}
 	otherForcedGroup := &model.Channel{
-		Id:                          93912,
-		PriceMultiplier:             20,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &forced,
-		ForcePriorityScope:          model.ChannelForcePriorityScopeCrossGroup,
+		Id:                      93912,
+		PriceMultiplier:         20,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &forced,
+		ForcePriorityScope:      model.ChannelForcePriorityScopeCrossGroup,
 	}
 	normalChannel := &model.Channel{
-		Id:                          93913,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &normal,
+		Id:                      93913,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &normal,
 	}
 	grouped := [][]dynamicChannelCandidate{
 		{
@@ -650,16 +650,16 @@ func TestDynamicGroupScoreIgnoresNormalChannelsWhenForceLayerIsActive(t *testing
 func TestDynamicCandidateScoreUsesAvailabilityPriorAndLoad(t *testing.T) {
 	maxConcurrency := 10
 	lowLoad := &model.Channel{
-		Id:                          93001,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		MaxConcurrency:              &maxConcurrency,
+		Id:                      93001,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		MaxConcurrency:          &maxConcurrency,
 	}
 	highLoad := *lowLoad
 	highLoad.Id = 93002
-	highLoad.PreviousDayProbeSuccessRate = 50
-	highLoad.PreviousDayProbeSampleCount = 1
+	highLoad.Last24hProbeSuccessRate = 50
+	highLoad.Last24hProbeSampleCount = 1
 	for range 9 {
 		require.True(t, TryAcquireChannelConcurrency(highLoad.Id, highLoad.GetMaxConcurrency()))
 	}
@@ -697,12 +697,12 @@ func TestDynamicGroupScoreUsesAggregateCapacity(t *testing.T) {
 	})
 	score := dynamicGroupScore([]dynamicChannelCandidate{
 		{
-			channel:         &model.Channel{Id: 94101, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100, MaxConcurrency: &smallLimit},
+			channel:         &model.Channel{Id: 94101, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &smallLimit},
 			routeConfigured: true,
 			routeWeight:     100,
 		},
 		{
-			channel:         &model.Channel{Id: 94102, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100, MaxConcurrency: &largeLimit},
+			channel:         &model.Channel{Id: 94102, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &largeLimit},
 			routeConfigured: true,
 			routeWeight:     1,
 		},
@@ -715,16 +715,16 @@ func TestDynamicGroupScoreUsesAggregateCapacity(t *testing.T) {
 
 func TestDynamicRoutingStrategiesChangeCandidatePreference(t *testing.T) {
 	cheapUnstable := &model.Channel{
-		Id:                          94111,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 50,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94111,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 50,
+		Last24hProbeSampleCount: 100,
 	}
 	expensiveStable := &model.Channel{
-		Id:                          94112,
-		PriceMultiplier:             1.2,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94112,
+		PriceMultiplier:         1.2,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
 	}
 	priceFirst := ratio_setting.PricingGroupRoutingStrategyPreset(ratio_setting.PricingGroupRoutingStrategyPriceFirst)
 	stable := ratio_setting.PricingGroupRoutingStrategyPreset(ratio_setting.PricingGroupRoutingStrategyStable)
@@ -740,16 +740,16 @@ func TestDynamicRoutingStrategiesChangeCandidatePreference(t *testing.T) {
 
 func TestDynamicRoutingUsesConfiguredStrategyWeights(t *testing.T) {
 	cheapUnstable := &model.Channel{
-		Id:                          94113,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 50,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94113,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 50,
+		Last24hProbeSampleCount: 100,
 	}
 	expensiveStable := &model.Channel{
-		Id:                          94114,
-		PriceMultiplier:             1.1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94114,
+		PriceMultiplier:         1.1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
 	}
 
 	priceHeavy := ratio_setting.PricingGroupRoutingStrategy{
@@ -818,8 +818,8 @@ func TestDynamicRoutingNormalizesRelativeStrategyWeights(t *testing.T) {
 }
 
 func TestDynamicRoutingUsesTTFTWeightAndNeutralMissingSamples(t *testing.T) {
-	fast := &model.Channel{Id: 94115, PreviousDayAverageTTFTMs: 100}
-	slow := &model.Channel{Id: 94116, PreviousDayAverageTTFTMs: 200}
+	fast := &model.Channel{Id: 94115, Last24hAverageTTFTMs: 100}
+	slow := &model.Channel{Id: 94116, Last24hAverageTTFTMs: 200}
 	missing := &model.Channel{Id: 94117}
 	strategy := ratio_setting.PricingGroupRoutingStrategy{
 		Strategy:           "custom_ttft_only",
@@ -958,30 +958,30 @@ func TestDynamicPriorityScoreUsesNormalizedPriceMultiplier(t *testing.T) {
 	candidates := []dynamicChannelCandidate{
 		{
 			channel: &model.Channel{
-				Id:                          94001,
-				PriceMultiplier:             0.10,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      94001,
+				PriceMultiplier:         0.10,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:           "plus",
 			routingStrategy: strategy,
 		},
 		{
 			channel: &model.Channel{
-				Id:                          94002,
-				PriceMultiplier:             0.11,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      94002,
+				PriceMultiplier:         0.11,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:           "plus",
 			routingStrategy: strategy,
 		},
 		{
 			channel: &model.Channel{
-				Id:                          94003,
-				PriceMultiplier:             0.14,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      94003,
+				PriceMultiplier:         0.14,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:           "plus",
 			routingStrategy: strategy,
@@ -1003,10 +1003,10 @@ func TestDynamicPriorityScoreUsesNormalizedPriceMultiplier(t *testing.T) {
 func TestDynamicPriorityIgnoresIQDegradation(t *testing.T) {
 	strategy := ratio_setting.DefaultPricingGroupRoutingStrategy()
 	base := &model.Channel{
-		Id:                          94011,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 95,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94011,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 95,
+		Last24hProbeSampleCount: 100,
 	}
 	baseScore := dynamicCandidateScore(dynamicChannelCandidate{channel: base}, 1, strategy)
 
@@ -1020,8 +1020,8 @@ func TestDynamicRoutingRotatesEqualQualityGroups(t *testing.T) {
 	resetDynamicScheduleStates()
 	t.Cleanup(resetDynamicScheduleStates)
 	grouped := [][]dynamicChannelCandidate{
-		{{channel: &model.Channel{Id: 94011, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100}, group: "fair-a"}},
-		{{channel: &model.Channel{Id: 94012, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100}, group: "fair-b"}},
+		{{channel: &model.Channel{Id: 94011, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100}, group: "fair-a"}},
+		{{channel: &model.Channel{Id: 94012, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100}, group: "fair-b"}},
 	}
 	first := selectDynamicGroupIndex(nil, grouped, []int{0, 1})
 	second := selectDynamicGroupIndex(nil, grouped, []int{0, 1})
@@ -1035,10 +1035,10 @@ func TestRoutingSelectionRollbackRestoresSmoothSchedulerCredit(t *testing.T) {
 	newCandidate := func(id int, group string) dynamicChannelCandidate {
 		return dynamicChannelCandidate{
 			channel: &model.Channel{
-				Id:                          id,
-				PriceMultiplier:             1,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      id,
+				PriceMultiplier:         1,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:      group,
 			groupIndex: id / 10,
@@ -1148,9 +1148,9 @@ func TestWeightedDynamicCandidateIndexBoundaries(t *testing.T) {
 }
 
 func TestRankDynamicCandidatesWeightsOnlyBestEquivalentSet(t *testing.T) {
-	first := &model.Channel{Id: 1, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	second := &model.Channel{Id: 2, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	worse := &model.Channel{Id: 3, PriceMultiplier: 2, PreviousDayProbeSuccessRate: 90}
+	first := &model.Channel{Id: 1, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
+	second := &model.Channel{Id: 2, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
+	worse := &model.Channel{Id: 3, PriceMultiplier: 2, Last24hProbeSuccessRate: 90}
 	draws := 0
 	param := &RetryParam{randomIntn: func(total int) int {
 		draws++
@@ -1170,8 +1170,8 @@ func TestRankDynamicCandidatesWeightsOnlyBestEquivalentSet(t *testing.T) {
 }
 
 func TestRankDynamicCandidatesKeepsConcreteRetryFirst(t *testing.T) {
-	first := &model.Channel{Id: 1, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	second := &model.Channel{Id: 2, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
+	first := &model.Channel{Id: 1, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
+	second := &model.Channel{Id: 2, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
 	param := &RetryParam{
 		concreteAttempted: true,
 		currentChannelID:  1,

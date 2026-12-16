@@ -141,29 +141,35 @@ test('tag totals keep the reported values and flag gaps without changing childre
   }
 })
 
-test('tags weight TTFT by sample count and distinguish attempts from valid samples', () => {
+test('tags weight 24-hour probe and TTFT metrics by their own sample counts', () => {
   const first = channel({
     last_test_time: 30,
     last_test_ttft_at_ms: 10000,
     last_test_ttft_ms: 50,
-    previous_day_average_ttft_ms: 100,
-    previous_day_ttft_sample_count: 9,
+    last_24h_probe_success_rate: 100,
+    last_24h_probe_sample_count: 1,
+    last_24h_average_ttft_ms: 100,
+    last_24h_ttft_sample_count: 9,
   })
   const second = channel({
     id: 2,
     last_test_time: 20,
     last_test_ttft_at_ms: 20000,
     last_test_ttft_ms: 200,
-    previous_day_average_ttft_ms: 500,
-    previous_day_ttft_sample_count: 1,
+    last_24h_probe_success_rate: 0,
+    last_24h_probe_sample_count: 3,
+    last_24h_average_ttft_ms: 500,
+    last_24h_ttft_sample_count: 1,
   })
   for (const children of [
     [first, second],
     [second, first],
   ]) {
     const [tag] = aggregateChannelsByTag([...children, channel({ id: 3 })])
-    assert.equal(tag.previous_day_average_ttft_ms, 140)
-    assert.equal(tag.previous_day_ttft_sample_count, 10)
+    assert.equal(tag.last_24h_probe_success_rate, 25)
+    assert.equal(tag.last_24h_probe_sample_count, 4)
+    assert.equal(tag.last_24h_average_ttft_ms, 140)
+    assert.equal(tag.last_24h_ttft_sample_count, 10)
     assert.equal(tag.last_test_time, 30)
     assert.equal(tag.last_test_ttft_at_ms, 20000)
     assert.equal(tag.last_test_ttft_ms, 200)

@@ -46,50 +46,50 @@ type Channel struct {
 	UsedQuota          int64   `json:"used_quota" gorm:"bigint;default:0"`
 	ModelMapping       *string `json:"model_mapping" gorm:"type:text"`
 	//MaxInputTokens     *int    `json:"max_input_tokens" gorm:"default:0"`
-	StatusCodeMapping           *string               `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
-	AutoBan                     *int                  `json:"auto_ban" gorm:"default:0"`
-	NotifyOnStatusChange        *bool                 `json:"notify_on_status_change"`
-	AutoProbeEnabled            *bool                 `json:"auto_probe_enabled"`
-	ProbePeriodMinutes          int                   `json:"probe_period_minutes"`
-	ProbeRandomDelayEnabled     bool                  `json:"probe_random_delay_enabled"`
-	ProbeStreamEnabled          bool                  `json:"probe_stream_enabled"`
-	IQProbeEnabled              bool                  `json:"iq_probe_enabled"`
-	IQProbePeriodMinutes        int                   `json:"iq_probe_period_minutes"`
-	IQProbeEngine               string                `json:"-" gorm:"type:varchar(16)"`
-	IQProbeSampleCount          int                   `json:"iq_probe_sample_count"`
-	IQAutoDisableDegraded       bool                  `json:"iq_auto_disable_degraded"`
-	IQTestConfidence            *float64              `json:"iq_test_confidence" gorm:"-"`
-	IQProbePrediction           string                `json:"iq_probe_prediction" gorm:"-"`
-	IQProbeConfidence           *float64              `json:"iq_probe_confidence,omitempty" gorm:"-"`
-	IQProbeModelConfidences     map[string]float64    `json:"iq_probe_model_confidences" gorm:"-"`
-	IQProbeAt                   int64                 `json:"iq_probe_at" gorm:"-"`
-	UpstreamMaxRetries          *int                  `json:"upstream_max_retries"`
-	MaxConcurrency              *int                  `json:"max_concurrency"`
-	CurrentConcurrency          int                   `json:"current_concurrency" gorm:"-"`
-	PriceMultiplier             float64               `json:"price_multiplier"`
-	PriceMultiplierAutoSync     bool                  `json:"price_multiplier_auto_sync" gorm:"not null;default:false"`
-	PriceMultiplierCheckedAt    int64                 `json:"price_multiplier_checked_at" gorm:"not null;default:0"`
-	PriceMultiplierSyncError    string                `json:"price_multiplier_sync_error" gorm:"not null;default:''"`
-	PriceMultiplierMode         string                `json:"price_multiplier_mode" gorm:"type:varchar(16)"`
-	UsageCoverage               *ChannelUsageCoverage `json:"usage_coverage,omitempty" gorm:"-"`
-	DailyTokens                 *int64                `json:"daily_tokens" gorm:"-"`
-	TotalTokens                 *int64                `json:"total_tokens" gorm:"-"`
-	DailyCostCNY                *float64              `json:"daily_cost_cny" gorm:"-"`
-	TotalCostCNY                *float64              `json:"total_cost_cny" gorm:"-"`
-	ForcePriority               *bool                 `json:"force_priority"`
-	ForcePriorityScope          string                `json:"force_priority_scope" gorm:"type:varchar(16)"`
-	PreviousDayProbeSuccessRate float64               `json:"previous_day_probe_success_rate" gorm:"-"`
-	PreviousDayProbeSampleCount int                   `json:"-" gorm:"-"`
-	PreviousDayAverageTTFTMs    float64               `json:"previous_day_average_ttft_ms" gorm:"-"`
-	PriorityScore               *float64              `json:"priority_score,omitempty" gorm:"-"`
-	OtherInfo                   string                `json:"other_info"`
-	Tag                         *string               `json:"tag" gorm:"index"`
-	TagInherited                bool                  `json:"tag_inherited,omitempty" gorm:"-"`
-	RemarkInherited             bool                  `json:"remark_inherited,omitempty" gorm:"-"`
-	Setting                     *string               `json:"setting" gorm:"type:text"` // 渠道额外设置
-	ParamOverride               *string               `json:"param_override" gorm:"type:text"`
-	HeaderOverride              *string               `json:"header_override" gorm:"type:text"`
-	Remark                      *string               `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
+	StatusCodeMapping        *string               `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
+	AutoBan                  *int                  `json:"auto_ban" gorm:"default:0"`
+	NotifyOnStatusChange     *bool                 `json:"notify_on_status_change"`
+	AutoProbeEnabled         *bool                 `json:"auto_probe_enabled"`
+	ProbePeriodMinutes       int                   `json:"probe_period_minutes"`
+	ProbeRandomDelayEnabled  bool                  `json:"probe_random_delay_enabled"`
+	ProbeStreamEnabled       bool                  `json:"probe_stream_enabled"`
+	IQProbeEnabled           bool                  `json:"iq_probe_enabled"`
+	IQProbePeriodMinutes     int                   `json:"iq_probe_period_minutes"`
+	IQProbeEngine            string                `json:"-" gorm:"type:varchar(16)"`
+	IQProbeSampleCount       int                   `json:"iq_probe_sample_count"`
+	IQAutoDisableDegraded    bool                  `json:"iq_auto_disable_degraded"`
+	IQTestConfidence         *float64              `json:"iq_test_confidence" gorm:"-"`
+	IQProbePrediction        string                `json:"iq_probe_prediction" gorm:"-"`
+	IQProbeConfidence        *float64              `json:"iq_probe_confidence,omitempty" gorm:"-"`
+	IQProbeModelConfidences  map[string]float64    `json:"iq_probe_model_confidences" gorm:"-"`
+	IQProbeAt                int64                 `json:"iq_probe_at" gorm:"-"`
+	UpstreamMaxRetries       *int                  `json:"upstream_max_retries"`
+	MaxConcurrency           *int                  `json:"max_concurrency"`
+	CurrentConcurrency       int                   `json:"current_concurrency" gorm:"-"`
+	PriceMultiplier          float64               `json:"price_multiplier"`
+	PriceMultiplierAutoSync  bool                  `json:"price_multiplier_auto_sync" gorm:"not null;default:false"`
+	PriceMultiplierCheckedAt int64                 `json:"price_multiplier_checked_at" gorm:"not null;default:0"`
+	PriceMultiplierSyncError string                `json:"price_multiplier_sync_error" gorm:"not null;default:''"`
+	PriceMultiplierMode      string                `json:"price_multiplier_mode" gorm:"type:varchar(16)"`
+	UsageCoverage            *ChannelUsageCoverage `json:"usage_coverage,omitempty" gorm:"-"`
+	DailyTokens              *int64                `json:"daily_tokens" gorm:"-"`
+	TotalTokens              *int64                `json:"total_tokens" gorm:"-"`
+	DailyCostCNY             *float64              `json:"daily_cost_cny" gorm:"-"`
+	TotalCostCNY             *float64              `json:"total_cost_cny" gorm:"-"`
+	ForcePriority            *bool                 `json:"force_priority"`
+	ForcePriorityScope       string                `json:"force_priority_scope" gorm:"type:varchar(16)"`
+	Last24hProbeSuccessRate  float64               `json:"-" gorm:"-"`
+	Last24hProbeSampleCount  int                   `json:"-" gorm:"-"`
+	Last24hAverageTTFTMs     float64               `json:"-" gorm:"-"`
+	PriorityScore            *float64              `json:"priority_score,omitempty" gorm:"-"`
+	OtherInfo                string                `json:"other_info"`
+	Tag                      *string               `json:"tag" gorm:"index"`
+	TagInherited             bool                  `json:"tag_inherited,omitempty" gorm:"-"`
+	RemarkInherited          bool                  `json:"remark_inherited,omitempty" gorm:"-"`
+	Setting                  *string               `json:"setting" gorm:"type:text"` // 渠道额外设置
+	ParamOverride            *string               `json:"param_override" gorm:"type:text"`
+	HeaderOverride           *string               `json:"header_override" gorm:"type:text"`
+	Remark                   *string               `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
 	// add after v0.8.5
 	ChannelInfo ChannelInfo `json:"channel_info" gorm:"type:json"`
 

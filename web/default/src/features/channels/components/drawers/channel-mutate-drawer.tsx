@@ -808,8 +808,6 @@ export function ChannelMutateDrawer({
   const currentPriceMultiplierMode = form.watch('price_multiplier_mode')
   const currentForcePriority = form.watch('force_priority')
   const currentForcePriorityScope = form.watch('force_priority_scope')
-  const previousDayProbeSuccessRate =
-    channelData?.data?.previous_day_probe_success_rate ?? 100
   const channelDetail = channelData?.data
   const iqProbeAt = channelDetail?.iq_probe_at ?? 0
   const testModelName = currentTestModel.trim()
@@ -4239,18 +4237,18 @@ export function ChannelMutateDrawer({
                               <div className='flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between'>
                                 <div>
                                   <p className='text-sm font-medium'>
-                                    {t('Previous-day probe success rate')}
+                                    24小时成功率
                                   </p>
                                   <p className='text-muted-foreground text-xs'>
-                                    {t(
-                                      FIELD_DESCRIPTIONS.PREVIOUS_DAY_PROBE_SUCCESS_RATE
-                                    )}
+                                    {
+                                      FIELD_DESCRIPTIONS.LAST_24H_PROBE_SUCCESS_RATE
+                                    }
                                   </p>
                                 </div>
                                 <span className='text-lg font-semibold tabular-nums'>
-                                  {isEditing
-                                    ? `${Number(previousDayProbeSuccessRate).toFixed(1)}%`
-                                    : '100.0%'}
+                                  {currentRow?.last_24h_probe_sample_count
+                                    ? `${currentRow.last_24h_probe_success_rate.toFixed(1)}%`
+                                    : '--'}
                                 </span>
                               </div>
                             </div>

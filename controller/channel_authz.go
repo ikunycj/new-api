@@ -169,33 +169,35 @@ var channelOperationalFields = map[string]struct{}{
 // channelReadOnlyFields lists server-managed/accounting fields that the general
 // channel edit endpoint must ignore even if a client sends them.
 var channelReadOnlyFields = map[string]struct{}{
-	"tag_inherited":                   {},
-	"remark_inherited":                {},
-	"price_multiplier_checked_at":     {},
-	"price_multiplier_sync_error":     {},
-	"created_time":                    {},
-	"test_time":                       {},
-	"last_test_time":                  {},
-	"last_test_is_auto":               {},
-	"last_test_ttft_ms":               {},
-	"response_time":                   {},
-	"balance":                         {},
-	"balance_updated_time":            {},
-	"used_quota":                      {},
-	"usage_coverage":                  {},
-	"daily_tokens":                    {},
-	"total_tokens":                    {},
-	"daily_cost_cny":                  {},
-	"total_cost_cny":                  {},
-	"previous_day_probe_success_rate": {},
-	"previous_day_average_ttft_ms":    {},
-	"iq_test_confidence":              {},
-	"iq_probe_prediction":             {},
-	"iq_probe_confidence":             {},
-	"iq_probe_model_confidences":      {},
-	"iq_probe_at":                     {},
-	"priority_score":                  {},
-	"current_concurrency":             {},
+	"tag_inherited":               {},
+	"remark_inherited":            {},
+	"price_multiplier_checked_at": {},
+	"price_multiplier_sync_error": {},
+	"created_time":                {},
+	"test_time":                   {},
+	"last_test_time":              {},
+	"last_test_is_auto":           {},
+	"last_test_ttft_ms":           {},
+	"response_time":               {},
+	"balance":                     {},
+	"balance_updated_time":        {},
+	"used_quota":                  {},
+	"usage_coverage":              {},
+	"daily_tokens":                {},
+	"total_tokens":                {},
+	"daily_cost_cny":              {},
+	"total_cost_cny":              {},
+	"last_24h_probe_success_rate": {},
+	"last_24h_probe_sample_count": {},
+	"last_24h_average_ttft_ms":    {},
+	"last_24h_ttft_sample_count":  {},
+	"iq_test_confidence":          {},
+	"iq_probe_prediction":         {},
+	"iq_probe_confidence":         {},
+	"iq_probe_model_confidences":  {},
+	"iq_probe_at":                 {},
+	"priority_score":              {},
+	"current_concurrency":         {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -246,9 +248,6 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	}
 	if _, ok := requestData["current_concurrency"]; ok {
 		channel.CurrentConcurrency = 0
-	}
-	if _, ok := requestData["previous_day_average_ttft_ms"]; ok {
-		channel.PreviousDayAverageTTFTMs = 0
 	}
 }
 

@@ -179,25 +179,29 @@ func TestHasEnabledKeyTreatsMissingMultiKeyStatusAsEnabled(t *testing.T) {
 	assert.False(t, channel.HasEnabledKey())
 }
 
-func TestPreviousNaturalDaySuccessRateDistinguishesNoSample(t *testing.T) {
-	db := setupChannelProbeTestDB(t)
-	now := time.Date(2026, time.August, 23, 12, 0, 0, 0, time.Local)
-	start, end := PreviousNaturalDayBounds(now)
-
-	require.NoError(t, db.Create(&[]ChannelProbeHistory{
-		{ChannelID: 1004, Success: true, CheckedAt: start + 1},
-		{ChannelID: 1004, Success: false, CheckedAt: end - 1},
-		{ChannelID: 1004, Success: true, CheckedAt: end},
-	}).Error)
-
-	rate, err := GetPreviousDayChannelProbeSuccessRate(1004, now)
+func TestRollingProbeStatsDistinguishNoSampleAcrossDaylightSaving(t *testing.T) {
+	setupConsoleSources(t, false)
+	location, err := time.LoadLocation("America/New_York")
 	require.NoError(t, err)
-	assert.Equal(t, float64(50), rate)
-
-	rates, samples, err := GetPreviousDayChannelProbeStats([]int{1005}, now)
-	require.NoError(t, err)
-	assert.Zero(t, samples[1005])
-	assert.NotContains(t, rates, 1005)
+	for _, now := range []time.Time{
+		time.Date(2026, time.March, 8, 12, 0, 0, 0, location),
+		time.Date(2026, time.November, 1, 12, 0, 0, 0, location),
+	} {
+		end := now.Unix()
+		start := end - 86400
+		require.NoError(t, DB.Create(&[]ChannelProbeHistory{
+			{ChannelID: 1004, Success: true, CheckedAt: start - 1},
+			{ChannelID: 1004, Success: true, CheckedAt: start},
+			{ChannelID: 1004, Success: false, CheckedAt: end - 1},
+			{ChannelID: 1004, Success: true, CheckedAt: end},
+		}).Error)
+		rates, samples, err := last24hChannelProbeStats([]int{1004, 1005}, now)
+		require.NoError(t, err)
+		assert.Equal(t, 50.0, rates[1004])
+		assert.Equal(t, 2, samples[1004])
+		assert.Zero(t, samples[1005])
+		assert.NotContains(t, rates, 1005)
+	}
 }
 
 func readProbeLease(t *testing.T, db *gorm.DB, channelID int) int64 {

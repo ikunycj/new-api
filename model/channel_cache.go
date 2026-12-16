@@ -71,7 +71,7 @@ func InitChannelCache() {
 			}
 		}
 	}
-	enrichPreviousDayChannelRuntimeMetrics(channels, time.Now())
+	enrichChannelRoutingMetrics(channels, time.Now())
 	var abilities []*Ability
 	if err := DB.Find(&abilities).Error; err != nil {
 		common.SysLog("failed to load channel abilities while syncing cache: " + err.Error())
@@ -248,15 +248,15 @@ func getEligibleChannelsFromDB(group string, modelName string, requestPath strin
 			result = append(result, channel)
 		}
 	}
-	enrichPreviousDayChannelRuntimeMetrics(result, time.Now())
+	enrichChannelRoutingMetrics(result, time.Now())
 	sort.SliceStable(result, func(i, j int) bool { return result[i].Id < result[j].Id })
 	return result, nil
 }
 
-// enrichPreviousDayChannelRuntimeMetrics loads the non-persisted metrics used
+// enrichChannelRoutingMetrics loads the non-persisted metrics used
 // by dynamic routing. Keeping this enrichment beside cache loading ensures the
-// selector sees the same probe and TTFT data as the channel management API.
-func enrichPreviousDayChannelRuntimeMetrics(channels []*Channel, now time.Time) {
+// selector uses the same baseline as the priority score in channel management.
+func enrichChannelRoutingMetrics(channels []*Channel, now time.Time) {
 	if len(channels) == 0 {
 		return
 	}
@@ -270,21 +270,21 @@ func enrichPreviousDayChannelRuntimeMetrics(channels []*Channel, now time.Time) 
 	if len(channelIDs) == 0 {
 		return
 	}
-	// Routing needs health samples only. Load cost and token totals on the admin page.
-	if rates, samples, err := GetPreviousDayChannelProbeStats(channelIDs, now); err == nil {
+	// Routing needs health samples only. Daily usage belongs to the admin page.
+	if rates, samples, err := last24hChannelProbeStats(channelIDs, now); err == nil {
 		for _, channel := range channels {
 			if channel != nil {
-				channel.PreviousDayProbeSuccessRate = rates[channel.Id]
-				channel.PreviousDayProbeSampleCount = samples[channel.Id]
+				channel.Last24hProbeSuccessRate = rates[channel.Id]
+				channel.Last24hProbeSampleCount = samples[channel.Id]
 			}
 		}
 	} else {
 		common.SysLog("failed to load channel probe rates while syncing cache: " + err.Error())
 	}
-	if averages, err := previousDayChannelTTFTs(channelIDs, now); err == nil {
+	if averages, err := last24hChannelTTFTs(channelIDs, now); err == nil {
 		for _, channel := range channels {
 			if channel != nil {
-				channel.PreviousDayAverageTTFTMs = averages[channel.Id].AverageMS
+				channel.Last24hAverageTTFTMs = averages[channel.Id].AverageMS
 			}
 		}
 	} else {
@@ -446,9 +446,9 @@ func CacheUpdateChannel(channel *Channel) {
 		logger.LogDebug(nil, "CacheUpdateChannel before: id=%d, name=%s, status=%d, polling_index=%d", channel.Id, channel.Name, channel.Status, oldChannel.ChannelInfo.MultiKeyPollingIndex)
 		// These metrics are computed outside the channels table. Preserve them
 		// when a caller replaces the cached channel with a persisted copy.
-		channel.PreviousDayProbeSuccessRate = oldChannel.PreviousDayProbeSuccessRate
-		channel.PreviousDayProbeSampleCount = oldChannel.PreviousDayProbeSampleCount
-		channel.PreviousDayAverageTTFTMs = oldChannel.PreviousDayAverageTTFTMs
+		channel.Last24hProbeSuccessRate = oldChannel.Last24hProbeSuccessRate
+		channel.Last24hProbeSampleCount = oldChannel.Last24hProbeSampleCount
+		channel.Last24hAverageTTFTMs = oldChannel.Last24hAverageTTFTMs
 		channel.LastTestTTFTMs = oldChannel.LastTestTTFTMs
 	}
 	channelsIDM[channel.Id] = channel
@@ -491,12 +491,12 @@ func SyncChannelCacheEntry(channel *Channel) {
 	}
 	oldChannel := channelsIDM[channel.Id]
 	if oldChannel != nil {
-		// PreviousDayProbeSuccessRate is computed outside the channels table.
+		// Last24hProbeSuccessRate is computed outside the channels table.
 		// Preserve it across status-only updates so replacing the cached model
 		// does not temporarily make a channel look like it has a 0% success rate.
-		channel.PreviousDayProbeSuccessRate = oldChannel.PreviousDayProbeSuccessRate
-		channel.PreviousDayProbeSampleCount = oldChannel.PreviousDayProbeSampleCount
-		channel.PreviousDayAverageTTFTMs = oldChannel.PreviousDayAverageTTFTMs
+		channel.Last24hProbeSuccessRate = oldChannel.Last24hProbeSuccessRate
+		channel.Last24hProbeSampleCount = oldChannel.Last24hProbeSampleCount
+		channel.Last24hAverageTTFTMs = oldChannel.Last24hAverageTTFTMs
 		channel.LastTestTTFTMs = oldChannel.LastTestTTFTMs
 	}
 	if channel.ChannelInfo.IsMultiKey {

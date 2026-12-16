@@ -113,9 +113,6 @@ func applyChannelRuntimeMetrics(channels []*model.Channel, runtimeMetrics map[in
 		channel.LastTestTime = metrics.LastTestAt
 		channel.LastTestIsAuto = metrics.LastTestOrigin == model.UsageProbe
 		channel.LastTestTTFTMs = metrics.LastTestTTFTMs
-		channel.PreviousDayProbeSuccessRate = metrics.PreviousDayProbeSuccessRate
-		channel.PreviousDayProbeSampleCount = metrics.PreviousDayProbeSampleCount
-		channel.PreviousDayAverageTTFTMs = metrics.PreviousDayAverageTTFTMs
 		channel.UsageCoverage = &metrics.Usage.Coverage
 		channel.DailyTokens, channel.TotalTokens = nil, nil
 		if !metrics.Usage.DailyUnavailable {
@@ -180,9 +177,9 @@ func applyChannelRankingMetrics(channels []*model.Channel, ranking map[int]model
 	for _, ch := range channels {
 		m := ranking[ch.Id]
 		ch.LastTestTTFTMs = m.LastTestTTFTMs
-		ch.PreviousDayProbeSuccessRate = m.PreviousDayProbeSuccessRate
-		ch.PreviousDayProbeSampleCount = m.PreviousDayProbeSampleCount
-		ch.PreviousDayAverageTTFTMs = m.PreviousDayAverageTTFTMs
+		ch.Last24hProbeSuccessRate = m.Last24hProbeSuccessRate
+		ch.Last24hProbeSampleCount = m.Last24hProbeSampleCount
+		ch.Last24hAverageTTFTMs = m.Last24hAverageTTFTMs
 	}
 }
 

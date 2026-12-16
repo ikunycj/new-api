@@ -651,10 +651,10 @@ export function aggregateChannelsByTag(
         created_time: 0,
         balance_updated_time: 0,
         models: '',
-        previous_day_probe_success_rate: 0,
-        previous_day_probe_sample_count: 0,
-        previous_day_average_ttft_ms: 0,
-        previous_day_ttft_sample_count: 0,
+        last_24h_probe_success_rate: 0,
+        last_24h_probe_sample_count: 0,
+        last_24h_average_ttft_ms: 0,
+        last_24h_ttft_sample_count: 0,
         priority_score: null,
         children: [],
       } as TagRow
@@ -706,23 +706,23 @@ export function aggregateChannelsByTag(
       (tagRow.response_time * (childCount - 1) + channel.response_time) /
       childCount
 
-    const previousSamples = tagRow.previous_day_probe_sample_count ?? 0
-    const samples = channel.previous_day_probe_sample_count ?? 0
+    const previousSamples = tagRow.last_24h_probe_sample_count
+    const samples = channel.last_24h_probe_sample_count
     if (samples > 0) {
-      tagRow.previous_day_probe_success_rate =
-        (tagRow.previous_day_probe_success_rate * previousSamples +
-          channel.previous_day_probe_success_rate * samples) /
+      tagRow.last_24h_probe_success_rate =
+        (tagRow.last_24h_probe_success_rate * previousSamples +
+          channel.last_24h_probe_success_rate * samples) /
         (previousSamples + samples)
-      tagRow.previous_day_probe_sample_count = previousSamples + samples
+      tagRow.last_24h_probe_sample_count = previousSamples + samples
     }
-    const ttftSamples = channel.previous_day_ttft_sample_count
+    const ttftSamples = channel.last_24h_ttft_sample_count
     if (ttftSamples > 0) {
-      const count = tagRow.previous_day_ttft_sample_count
-      tagRow.previous_day_average_ttft_ms =
-        (tagRow.previous_day_average_ttft_ms * count +
-          channel.previous_day_average_ttft_ms * ttftSamples) /
+      const count = tagRow.last_24h_ttft_sample_count
+      tagRow.last_24h_average_ttft_ms =
+        (tagRow.last_24h_average_ttft_ms * count +
+          channel.last_24h_average_ttft_ms * ttftSamples) /
         (count + ttftSamples)
-      tagRow.previous_day_ttft_sample_count = count + ttftSamples
+      tagRow.last_24h_ttft_sample_count = count + ttftSamples
     }
     if (channel.last_test_ttft_at_ms > tagRow.last_test_ttft_at_ms) {
       tagRow.last_test_ttft_at_ms = channel.last_test_ttft_at_ms

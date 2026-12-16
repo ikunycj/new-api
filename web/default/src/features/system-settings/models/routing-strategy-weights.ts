@@ -18,9 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 export const STRATEGY_WEIGHT_FIELDS = [
   ['价格', 'priceWeight'],
-  ['可用性', 'availabilityWeight'],
+  ['24小时可用性', 'availabilityWeight'],
   ['负载', 'loadWeight'],
-  ['昨日平均TTFT', 'ttftWeight'],
+  ['24小时平均TTFT', 'ttftWeight'],
   ['最近测试TTFT', 'recentTestTTFTWeight'],
   ['测试模型置信度', 'iqTestConfidenceWeight'],
 ] as const
