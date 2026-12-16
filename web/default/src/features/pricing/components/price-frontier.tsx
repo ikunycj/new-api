@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowUp, ChevronRight, CircleHelp, Info } from 'lucide-react'
+import { ChevronRight, Info } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -30,23 +30,22 @@ import type { ModelLeaderboardKind } from '@/hooks/use-model-leaderboards'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
-import { TOKEN_UNIT_DIVISORS } from '../constants'
-import { formatBillingPriceUnit } from '../lib/billing-expr'
+import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { convertUSDForDisplay, formatPricingCurrency } from '../lib/price'
 import {
   buildPriceFrontier,
   PRICE_WEIGHTS,
   type FrontierPoint,
 } from '../lib/price-frontier'
-import type { PricingDisplayModel, TokenUnit } from '../types'
+import type { PricingDisplayModel } from '../types'
+import { BasePrice } from './base-price'
 import { FrontierPlot } from './frontier-plot'
-import { SegmentedControl } from './pricing-toolbar'
 
 type PriceFrontierProps = {
   models: PricingDisplayModel[]
   groups: string[]
   kind: ModelLeaderboardKind
-  tokenUnit: TokenUnit
+  priceRate: number
   showInCny: boolean
   usdExchangeRate: number
   onModelClick: (name: string) => void
@@ -68,27 +67,43 @@ export default function PriceFrontier({
   models,
   groups,
   kind,
-  tokenUnit,
+  priceRate,
   showInCny,
   usdExchangeRate,
   onModelClick,
 }: PriceFrontierProps) {
   const { t } = useTranslation()
   const compact = useMediaQuery('(max-width: 1023px)')
-  const [official, setOfficial] = useState(false)
+  const [prices, setPrices] = useState<'site' | 'official' | 'both'>('both')
   const [hovered, setHovered] = useState<FrontierPoint>()
   const [pinned, setPinned] = useState<FrontierPoint[]>([])
-  const { points, frontier, included, excluded } = useMemo(
-    () => buildPriceFrontier(models, kind, groups, official),
-    [models, kind, groups, official]
-  )
-  const rows = frontier.flatMap((point) =>
-    point.models.map((model) => ({ model, point }))
-  )
+  const { points, rows, included } = useMemo(() => {
+    // Each price series has its own frontier; only the plot scales are shared.
+    const points: FrontierPoint[] = []
+    if (prices !== 'official') {
+      points.push(...buildPriceFrontier(models, kind, groups, false).points)
+    }
+    if (prices !== 'site') {
+      points.push(...buildPriceFrontier(models, kind, groups, true).points)
+    }
+    const pointByModel = new Map<PricingDisplayModel, FrontierPoint>()
+    for (const point of points) {
+      for (const model of point.models) {
+        if (!pointByModel.has(model)) pointByModel.set(model, point)
+      }
+    }
+    const rows = models.flatMap((model) => {
+      const score = model.leaderboard_score
+      if (score == null) return []
+      return [{ model, score, point: pointByModel.get(model) }]
+    })
+    return { points, rows, included: pointByModel.size }
+  }, [models, kind, groups, prices])
+  const excluded = models.length - included
   const selection = pinned.filter((point) => points.includes(point))
   const selected =
     (hovered && points.includes(hovered) ? hovered : selection[0]) ??
-    (compact ? frontier[0] : undefined)
+    (compact ? points[0] : undefined)
   const summaries =
     selected && (compact || selected.models.length > 1)
       ? [selected, ...selection.filter((p) => p !== selected)].flatMap(
@@ -108,21 +123,14 @@ export default function PriceFrontier({
     `${t('Input')} × ${weights.input}%`,
     `${t('Output')} × ${weights.output}%`,
   ].join(' + ')
-  const priceFactor =
-    convertUSDForDisplay(1, showInCny, usdExchangeRate) /
-    TOKEN_UNIT_DIVISORS[tokenUnit]
+  const priceFactor = convertUSDForDisplay(1, showInCny, usdExchangeRate)
   const formatPrice = (value: number) =>
-    formatPricingCurrency(
-      value * priceFactor,
-      showInCny,
-      4,
-      tokenUnit === 'K' ? 9 : 6
-    )
+    formatPricingCurrency(value * priceFactor, showInCny)
   const boardCount = `${board} · ${t('{{count}} models', { count: included })}`
   const omitted = excluded > 0 && (
     <p
       role='status'
-      className='text-muted-foreground flex items-start gap-1.5 py-4 text-xs'
+      className='text-muted-foreground flex items-start gap-1.5 pt-2 text-xs'
     >
       <Info className='mt-0.5 size-3.5 shrink-0' aria-hidden />
       {t('{{count}} models omitted: missing score or token price.', {
@@ -130,14 +138,22 @@ export default function PriceFrontier({
       })}
     </p>
   )
+  const priceHeading = (
+    <span className='text-muted-foreground inline-flex flex-wrap items-baseline gap-x-1.5 text-xs'>
+      {t('Price')}
+      <span className='text-muted-foreground/80 font-normal'>
+        {t('Our price')}/{t('Official list price')}
+      </span>
+    </span>
+  )
   const rowLayout =
-    'grid grid-cols-[minmax(0,1fr)_minmax(5rem,auto)_3rem_0.875rem] items-center gap-1.5 px-1 text-right text-xs'
+    'col-span-full grid grid-cols-subgrid items-center gap-y-1 px-1.5 text-left text-xs'
   return (
     <section
       aria-label={t('Price-performance frontier')}
-      className='grid min-w-0 grid-cols-1 border-t lg:grid-cols-[minmax(0,7fr)_minmax(20rem,3fr)]'
+      className='grid min-w-0 grid-cols-1 border-t lg:min-h-80 lg:grow lg:grid-cols-[minmax(0,1fr)_minmax(26rem,42%)]'
     >
-      <div className='min-w-0 py-3 lg:py-5 lg:pr-7'>
+      <div className='min-w-0 py-3 lg:flex lg:flex-col lg:pt-5 lg:pr-7 lg:pb-0'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <div className='flex items-center gap-1.5'>
             <h2 className='text-base font-semibold lg:text-lg'>
@@ -150,46 +166,114 @@ export default function PriceFrontier({
               >
                 <Info className='size-3.5' />
               </TooltipTrigger>
-              <TooltipContent className='max-w-64'>
+              <TooltipContent className='max-w-72'>
                 {t(
                   'The line shows the highest score available at each budget within your filters.'
                 )}
+                <span className='mt-1 block'>
+                  {board} · {formula}
+                </span>
               </TooltipContent>
             </Tooltip>
             <span className='text-muted-foreground ml-1 hidden text-xs lg:inline'>
               {boardCount}
             </span>
           </div>
-          <SegmentedControl
-            options={[
-              { value: 'site', label: t('Our price') },
-              { value: 'official', label: t('Official list price') },
-            ]}
-            value={official ? 'official' : 'site'}
-            onChange={(v) => setOfficial(v === 'official')}
-            ariaLabel={t('Price')}
-          />
+          <div
+            role='group'
+            aria-label={t('Price')}
+            className='flex flex-wrap items-center gap-2'
+          >
+            {(['site', 'official'] as const).map((source) => {
+              const official = source === 'official'
+              const checked = prices === 'both' || prices === source
+              return (
+                <label
+                  key={source}
+                  className={cn(
+                    'inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium has-focus-visible:ring-2 has-focus-visible:ring-ring',
+                    checked
+                      ? 'border-primary/40 bg-primary/5'
+                      : 'text-muted-foreground hover:bg-muted',
+                    prices !== source && 'cursor-pointer'
+                  )}
+                >
+                  <input
+                    type='checkbox'
+                    checked={checked}
+                    className='accent-primary size-3.5 cursor-[inherit]'
+                    aria-disabled={prices === source}
+                    onChange={() => {
+                      if (prices === source) return
+                      if (!checked) setPrices('both')
+                      else setPrices(official ? 'site' : 'official')
+                    }}
+                  />
+                  <svg
+                    aria-hidden
+                    width='22'
+                    height='14'
+                    className={official ? 'text-orange-500' : 'text-primary'}
+                  >
+                    <path
+                      d='M0 7H22'
+                      stroke='currentColor'
+                      strokeWidth='1.75'
+                      strokeDasharray={official ? '4 2' : undefined}
+                    />
+                    <circle
+                      cx='11'
+                      cy='7'
+                      r='4'
+                      stroke='currentColor'
+                      strokeWidth='1.5'
+                      strokeDasharray={official ? '3 2' : undefined}
+                      fill={official ? 'var(--background)' : 'currentColor'}
+                    />
+                  </svg>
+                  {official ? t('Official list price') : t('Our price')}
+                </label>
+              )
+            })}
+          </div>
         </div>
-        {points.length > 0 ? (
+        {points.length > 0 && (
           <>
             <div className='text-muted-foreground mt-3 flex flex-wrap items-center justify-between gap-2 text-xs lg:mt-5'>
               <span>
-                {board} · {t('Score')}
+                {compact ? boardCount : board} · {t('Score')}
               </span>
               <div className='flex items-center gap-4'>
                 <span className='inline-flex items-center gap-1.5'>
                   <span
                     aria-hidden
-                    className='bg-primary flex h-0.5 w-5 items-center justify-center'
+                    className={cn(
+                      'flex w-5 items-center justify-center border-t-2',
+                      prices === 'official'
+                        ? 'border-dashed border-orange-500'
+                        : 'border-primary'
+                    )}
                   >
-                    <span className='bg-primary size-2 rounded-full' />
+                    <span
+                      className={cn(
+                        '-my-1 size-2 rounded-full',
+                        prices === 'official'
+                          ? 'border border-dashed border-orange-500 bg-background'
+                          : 'bg-primary'
+                      )}
+                    />
                   </span>
                   {t('Frontier models')}
                 </span>
                 <span className='inline-flex items-center gap-1.5'>
                   <span
                     aria-hidden
-                    className='border-muted-foreground size-2 rounded-full border'
+                    className={cn(
+                      'size-2 rounded-full border',
+                      prices === 'official'
+                        ? 'border-dashed border-orange-500'
+                        : 'border-muted-foreground'
+                    )}
                   />
                   {t('Other models')}
                 </span>
@@ -211,32 +295,23 @@ export default function PriceFrontier({
                 }
               }}
             />
-            <div className='text-muted-foreground flex items-center justify-center gap-1 text-xs'>
-              {t('Weighted price')} ({showInCny ? '¥' : '$'} /{' '}
-              {formatBillingPriceUnit('token', false, t, tokenUnit)})
-              <Tooltip>
-                <TooltipTrigger
-                  aria-label={t('Weighted price')}
-                  className='hover:text-foreground inline-flex size-6 items-center justify-center'
-                >
-                  <CircleHelp className='size-3.5' />
-                </TooltipTrigger>
-                <TooltipContent className='max-w-72'>
-                  {board} · {formula}
-                </TooltipContent>
-              </Tooltip>
+            <div className='text-muted-foreground py-1 text-center text-xs'>
+              {t('Weighted price')}/{DEFAULT_TOKEN_UNIT} {t('tokens')}
             </div>
             {summaries.length > 0 && (
               <div aria-live='polite' className='mt-2 space-y-1'>
                 {summaries.map(({ model, point }) => (
                   <button
-                    key={model.model_name}
+                    key={`${point.official}-${model.model_name}`}
                     type='button'
                     className='text-primary bg-primary/10 flex min-h-10 w-full items-center gap-1.5 rounded-md px-2 text-xs font-semibold'
                     onClick={() => onModelClick(model.model_name)}
                   >
                     <ModelName model={model} />
                     <span className='ml-auto shrink-0 tabular-nums'>
+                      {point.official
+                        ? t('Official list price')
+                        : t('Our price')}{' '}
                       {formatPrice(point.price)} · {point.score.toFixed(1)}
                     </span>
                     <ChevronRight aria-hidden className='size-3.5 shrink-0' />
@@ -245,28 +320,24 @@ export default function PriceFrontier({
               </div>
             )}
           </>
-        ) : (
-          omitted
         )}
+        {omitted}
       </div>
-      {points.length > 0 && (
-        <aside className='min-w-0 border-t pt-3 lg:border-t-0 lg:border-l lg:pt-5 lg:pl-6'>
+      {rows.length > 0 && (
+        <aside className='min-w-0 border-t pt-3 lg:flex lg:min-h-0 lg:flex-col lg:border-t-0 lg:border-l lg:pt-5 lg:pl-5'>
           <header className='mb-2 flex min-h-8 flex-wrap items-center justify-between gap-1 text-xs'>
             <h3 className='flex items-center gap-2 text-sm font-semibold lg:text-base'>
-              {t('Frontier models')}
+              {board}
               <span className='text-muted-foreground text-xs font-normal'>
                 {rows.length}
               </span>
             </h3>
-            <span className='text-muted-foreground'>
-              {compact
-                ? boardCount
-                : `${official ? t('Official list price') : t('Our price')} · ${
-                    board
-                  }`}
-            </span>
+            <span className='sm:hidden'>{priceHeading}</span>
           </header>
-          <div className='[scrollbar-width:thin] lg:max-h-80 lg:overflow-y-auto'>
+          <div
+            key={kind}
+            className='grid [scrollbar-width:thin] grid-cols-[minmax(0,1fr)_max-content_0.875rem] gap-x-3 sm:grid-cols-[minmax(0,1fr)_max-content_fit-content(52%)_0.875rem] lg:h-0 lg:grow lg:content-start lg:overflow-y-auto'
+          >
             <div
               className={cn(
                 rowLayout,
@@ -274,13 +345,10 @@ export default function PriceFrontier({
               )}
             >
               <span className='text-left'>{t('Model')}</span>
-              <span className='inline-flex items-center justify-end'>
-                {t('Weighted price')}
-                <ArrowUp aria-hidden className='size-3 shrink-0' />
-              </span>
-              <span>{t('Score')}</span>
+              <span className='text-right'>{t('Score')}</span>
+              <span className='hidden sm:block'>{priceHeading}</span>
             </div>
-            {rows.map(({ model, point }) => (
+            {rows.map(({ model, score, point }) => (
               <button
                 key={model.model_name}
                 type='button'
@@ -293,19 +361,29 @@ export default function PriceFrontier({
                 onClick={() => onModelClick(model.model_name)}
                 className={cn(
                   rowLayout,
-                  'hover:bg-muted/60 focus-visible:ring-ring min-h-11 w-full cursor-pointer border-b font-semibold tabular-nums focus-visible:ring-2 focus-visible:ring-inset lg:min-h-13',
-                  selected === point &&
+                  'hover:bg-muted/60 focus-visible:ring-ring w-full cursor-pointer border-b py-2 font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-inset',
+                  selected?.models.includes(model) &&
                     'bg-primary/10 hover:bg-primary/10 text-primary rounded-md border-transparent'
                 )}
               >
                 <ModelName model={model} />
-                <span>{formatPrice(point.price)}</span>
-                <span>{point.score.toFixed(1)}</span>
+                <span className='text-right font-semibold'>
+                  {score.toFixed(1)}
+                </span>
+                <div className='col-span-full row-start-2 min-w-0 font-normal sm:col-auto sm:row-auto'>
+                  <BasePrice
+                    model={model}
+                    showTokenUnit={false}
+                    tokenUnit={DEFAULT_TOKEN_UNIT}
+                    showRechargePrice={showInCny}
+                    priceRate={priceRate}
+                    usdExchangeRate={usdExchangeRate}
+                  />
+                </div>
                 <ChevronRight className='size-3.5 opacity-70' aria-hidden />
               </button>
             ))}
           </div>
-          {omitted}
         </aside>
       )}
     </section>

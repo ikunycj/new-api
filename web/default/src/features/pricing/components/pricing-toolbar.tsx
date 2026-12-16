@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Radio } from '@base-ui/react/radio'
+import { ScrollArea } from '@base-ui/react/scroll-area'
 import {
   ArrowDownAZ,
   ArrowDownNarrowWide,
@@ -36,6 +37,7 @@ import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { RadioGroup } from '@/components/ui/radio-group'
+import { ScrollBar } from '@/components/ui/scroll-area'
 import {
   Tooltip,
   TooltipContent,
@@ -54,7 +56,7 @@ import {
   type ViewMode,
 } from '../constants'
 import { formatGroupRatio, getConfiguredGroupRatio } from '../lib/model-helpers'
-import type { PricingModel, PricingVendor, TokenUnit } from '../types'
+import type { PricingModel, PricingVendor } from '../types'
 import { SearchBar } from './search-bar'
 
 type SegmentOption = {
@@ -71,8 +73,6 @@ export interface PricingToolbarProps {
   sortingRule: SortOption
   leaderboardKind?: ModelLeaderboardKind
   onSortingRuleChange: (value: SortOption) => void
-  tokenUnit: TokenUnit
-  onTokenUnitChange: (value: TokenUnit) => void
   displayCurrency: PricingCurrency
   onCurrencyChange: (value: PricingCurrency) => void
   viewMode: ViewMode
@@ -89,7 +89,7 @@ export interface PricingToolbarProps {
   models: PricingModel[]
 }
 
-export function SegmentedControl(props: {
+function SegmentedControl(props: {
   options: SegmentOption[]
   value: string
   onChange: (value: string) => void
@@ -142,8 +142,9 @@ export function SegmentedControl(props: {
 }
 
 const filterRow = 'col-span-full grid grid-cols-subgrid items-center'
-const filterOptions =
-  'flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain py-1 whitespace-nowrap [scrollbar-width:thin]'
+const filterChips =
+  'flex min-w-0 flex-nowrap items-center gap-1.5 py-1 whitespace-nowrap'
+const filterOptions = `${filterChips} overflow-x-auto overscroll-x-contain [scrollbar-width:thin]`
 const filterChip =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:ring-inset'
 
@@ -187,10 +188,6 @@ export function PricingToolbar(props: PricingToolbarProps) {
         },
         { value: SORT_OPTIONS.NAME, label: t('Name'), icon: ArrowDownAZ },
       ] as const)
-
-  const handleTokenUnitChange = (value: string) => {
-    props.onTokenUnitChange(value as TokenUnit)
-  }
 
   const handleViewModeChange = (value: string) => {
     props.onViewModeChange(value as ViewMode)
@@ -280,59 +277,71 @@ export function PricingToolbar(props: PricingToolbarProps) {
         </section>
 
         <section aria-label={t('Pricing group')} className={filterRow}>
-          <h2 className='text-muted-foreground text-xs font-semibold'>
+          <h2 className='text-muted-foreground self-start text-xs leading-10 font-semibold'>
             {t('Pricing group')}
           </h2>
-          <div className={filterOptions} role='group'>
-            {props.groups.map((group) => {
-              const selected = props.groupFilters.includes(group)
-              const count = props.models.filter((model) =>
-                model.enable_groups?.includes(group)
-              ).length
-              const ratio = formatGroupRatio(
-                getConfiguredGroupRatio(props.groupRatios, group)
-              )
-              const remark = props.groupRemarks[group]
-              const button = (
-                <button
-                  key={group}
-                  type='button'
-                  aria-pressed={selected}
-                  onClick={() => props.onGroupToggle(group)}
-                  className={cn(
-                    filterChip,
-                    selected
-                      ? 'border-primary/50 bg-primary/10 text-foreground'
-                      : 'border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                  )}
-                >
-                  <span className='max-w-48 truncate'>
-                    {props.groupLabels[group] || group}
-                  </span>
-                  {ratio && (
-                    <span className='bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-xs tabular-nums'>
-                      {ratio}
-                    </span>
-                  )}
-                  <span className='text-xs tabular-nums opacity-70'>
-                    {count}
-                  </span>
-                </button>
-              )
-              if (!remark) return button
-              return (
-                <Tooltip key={group}>
-                  <TooltipTrigger render={button} closeOnClick={false} />
-                  <TooltipContent
-                    side='top'
-                    className='max-w-72 wrap-anywhere whitespace-pre-wrap'
-                  >
-                    {remark}
-                  </TooltipContent>
-                </Tooltip>
-              )
-            })}
-          </div>
+          <ScrollArea.Root className='min-w-0 data-[has-overflow-x]:pb-2.5'>
+            <ScrollArea.Viewport
+              role='group'
+              aria-label={t('Pricing group')}
+              className='overscroll-x-contain'
+            >
+              <ScrollArea.Content className={filterChips}>
+                {props.groups.map((group) => {
+                  const selected = props.groupFilters.includes(group)
+                  const count = props.models.filter((model) =>
+                    model.enable_groups?.includes(group)
+                  ).length
+                  const ratio = formatGroupRatio(
+                    getConfiguredGroupRatio(props.groupRatios, group)
+                  )
+                  const remark = props.groupRemarks[group]
+                  const button = (
+                    <button
+                      key={group}
+                      type='button'
+                      aria-pressed={selected}
+                      onClick={() => props.onGroupToggle(group)}
+                      className={cn(
+                        filterChip,
+                        selected
+                          ? 'border-primary/50 bg-primary/10 text-foreground'
+                          : 'border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                      )}
+                    >
+                      <span className='max-w-48 truncate'>
+                        {props.groupLabels[group] || group}
+                      </span>
+                      {ratio && (
+                        <span className='bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-xs tabular-nums'>
+                          {ratio}
+                        </span>
+                      )}
+                      <span className='text-xs tabular-nums opacity-70'>
+                        {count}
+                      </span>
+                    </button>
+                  )
+                  if (!remark) return button
+                  return (
+                    <Tooltip key={group}>
+                      <TooltipTrigger render={button} closeOnClick={false} />
+                      <TooltipContent
+                        side='top'
+                        className='max-w-72 wrap-anywhere whitespace-pre-wrap'
+                      >
+                        {remark}
+                      </TooltipContent>
+                    </Tooltip>
+                  )
+                })}
+              </ScrollArea.Content>
+            </ScrollArea.Viewport>
+            <ScrollBar
+              orientation='horizontal'
+              className='bg-muted *:bg-muted-foreground/70 hover:*:bg-muted-foreground rounded-full'
+            />
+          </ScrollArea.Root>
         </section>
       </div>
 
@@ -368,16 +377,6 @@ export function PricingToolbar(props: PricingToolbarProps) {
             value={props.displayCurrency}
             onChange={handleCurrencyChange}
             ariaLabel={t('Currency')}
-          />
-
-          <SegmentedControl
-            options={[
-              { value: 'M', label: '/1M' },
-              { value: 'K', label: '/1K' },
-            ]}
-            value={props.tokenUnit}
-            onChange={handleTokenUnitChange}
-            ariaLabel={t('Token unit')}
           />
 
           <SegmentedControl

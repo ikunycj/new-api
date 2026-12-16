@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
 
 import {
   LoadingSkeleton,
@@ -31,7 +32,7 @@ import {
   ModelCardGrid,
   ModelDetailsDrawer,
 } from './components'
-import { PRICING_CURRENCIES, VIEW_MODES } from './constants'
+import { DEFAULT_TOKEN_UNIT, PRICING_CURRENCIES, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
 import {
@@ -78,14 +79,12 @@ export function Pricing() {
     loadingLeaderboards,
     vendorFilters,
     groupFilters,
-    tokenUnit,
     displayCurrency,
     viewMode,
     setSearchInput,
     setSortingRule,
     toggleVendorFilter,
     toggleGroupFilter,
-    setTokenUnit,
     setDisplayCurrency,
     setViewMode,
     filteredModels,
@@ -135,7 +134,7 @@ export function Pricing() {
             models={filteredModels}
             groups={groupFilters}
             kind={leaderboardKind}
-            tokenUnit={tokenUnit}
+            priceRate={priceRate}
             showInCny={showPricesInCny}
             usdExchangeRate={usdExchangeRate}
             onModelClick={handleModelClick}
@@ -151,7 +150,6 @@ export function Pricing() {
           onModelClick={handleModelClick}
           priceRate={priceRate}
           usdExchangeRate={usdExchangeRate}
-          tokenUnit={tokenUnit}
           showRechargePrice={showPricesInCny}
         />
       )
@@ -167,7 +165,6 @@ export function Pricing() {
         }))}
         priceRate={priceRate}
         usdExchangeRate={usdExchangeRate}
-        tokenUnit={tokenUnit}
         showRechargePrice={showPricesInCny}
         onModelClick={handleModelClick}
       />
@@ -186,14 +183,20 @@ export function Pricing() {
 
   return (
     <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
-      <PageTransition className='mx-auto w-full max-w-[1280px] px-4 pt-20 pb-10 sm:px-6 lg:px-8'>
+      <PageTransition
+        className={cn(
+          'mx-auto w-full max-w-[1280px] px-4 pt-20 pb-10 sm:px-6 lg:px-8',
+          viewMode === VIEW_MODES.FRONTIER &&
+            'lg:flex lg:min-h-dvh lg:flex-col lg:pb-4'
+        )}
+      >
         <header className='mb-4'>
           <h1 className='text-3xl leading-tight font-bold sm:text-4xl'>
             {t('Model Square')}
           </h1>
         </header>
 
-        <main className='flex min-w-0 flex-col gap-5'>
+        <main className='flex min-w-0 grow flex-col gap-5'>
           <PricingToolbar
             searchInput={searchInput}
             onSearchChange={setSearchInput}
@@ -201,8 +204,6 @@ export function Pricing() {
             sortingRule={sortingRule}
             leaderboardKind={leaderboardKind}
             onSortingRuleChange={setSortingRule}
-            tokenUnit={tokenUnit}
-            onTokenUnitChange={setTokenUnit}
             displayCurrency={displayCurrency}
             onCurrencyChange={setDisplayCurrency}
             viewMode={viewMode}
@@ -229,6 +230,7 @@ export function Pricing() {
 
         {selectedModel && (
           <ModelDetailsDrawer
+            tokenUnit={DEFAULT_TOKEN_UNIT}
             open={Boolean(selectedModel)}
             onOpenChange={(open) => {
               if (!open) setSelectedModelName(null)
@@ -244,7 +246,6 @@ export function Pricing() {
             }
             priceRate={priceRate ?? 1}
             usdExchangeRate={usdExchangeRate ?? 1}
-            tokenUnit={tokenUnit}
             showRechargePrice={showPricesInCny}
           />
         )}

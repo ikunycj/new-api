@@ -40,6 +40,7 @@ export type FrontierPoint = {
   price: number
   score: number
   onFrontier: boolean
+  official: boolean
   previous?: { price: number; score: number }
 }
 
@@ -109,6 +110,7 @@ export function buildPriceFrontier(
       price,
       score,
       onFrontier,
+      official,
       previous: best && { price: best.price, score: best.score },
     }
     points.push(point)

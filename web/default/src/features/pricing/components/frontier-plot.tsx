@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { ticks as d3Ticks } from 'd3-array'
 import { useTranslation } from 'react-i18next'
 import {
   CartesianGrid,
@@ -80,18 +81,23 @@ function FrontierLayer({
   const right = area.x + area.width
   const bottom = area.y + area.height
   const steps = positions.filter(({ point }) => point.onFrontier)
-  const path = steps
-    .map(({ x, y }, index) => (index ? `H${x}V${y}` : `M${x},${y}`))
-    .join('')
   const active = positions.find(({ point }) => point === selected)
-  const previous = selected?.previous
+  // Equal prices can land on the same pixel, with different preceding steps.
+  const tooltipPoints =
+    !compact && selected
+      ? points.filter(
+          (p) => p.price === selected.price && p.score === selected.score
+        )
+      : []
   const boxes: { left: number; right: number; y: number }[] = []
   // Give the selected label first choice of space. Hide crowded labels, not data points.
+  const labeled = new Set<string>()
   const labels = (
     active ? [active, ...steps.filter((p) => p !== active)] : steps
   ).flatMap(({ x, y, point }) => {
     if (compact && point !== selected) return []
     const name = point.models[0].model_name
+    if (labeled.has(name)) return []
     const text =
       point.models.length === 1 ? name : `${name} +${point.models.length - 1}`
     const width = Math.min(text.length * 7.5 + 16, 162, area.width)
@@ -114,6 +120,7 @@ function FrontierLayer({
         )
     )
     if (top == null) return []
+    labeled.add(name)
     boxes.push({ left, right: left + width, y: top })
     return [
       <span
@@ -131,21 +138,32 @@ function FrontierLayer({
 
   return (
     <>
-      {path && (
-        <path
-          d={`${path}H${right}`}
-          stroke='var(--primary)'
-          strokeWidth={1.75}
-          fill='none'
-        />
-      )}
+      {[false, true].map((official) => {
+        const path = steps
+          .filter(({ point }) => point.official === official)
+          .map(({ x, y }, index) => (index ? `H${x}V${y}` : `M${x},${y}`))
+          .join('')
+        if (!path) return null
+        return (
+          <path
+            key={official ? 'official' : 'site'}
+            d={`${path}H${right}`}
+            className={official ? 'stroke-orange-500' : 'stroke-primary'}
+            strokeDasharray={official ? '6 4' : undefined}
+            strokeWidth={official ? 2 : 1.75}
+            fill='none'
+          />
+        )
+      })}
       {active && (
         <line
           x1={active.x}
           x2={active.x}
           y1={active.y}
           y2={bottom}
-          stroke='var(--primary)'
+          className={
+            active.point.official ? 'stroke-orange-500' : 'stroke-primary'
+          }
           strokeDasharray='3 4'
           opacity={0.55}
         />
@@ -158,17 +176,16 @@ function FrontierLayer({
             const names = point.models.map((m) => m.model_name).join(', ')
             return (
               <button
-                key={point.models[0].model_name}
+                key={`${point.official}-${point.models[0].model_name}`}
                 type='button'
-                aria-label={`${names} · ${formatPrice(point.price)} · ${t(
+                aria-label={`${names} · ${point.official ? t('Official list price') : t('Our price')} · ${formatPrice(point.price)} · ${t(
                   'Score'
                 )} ${point.score.toFixed(1)}`}
                 aria-pressed={isActive}
                 style={{ left: x, top: y }}
                 className={cn(
-                  'focus-visible:ring-ring absolute flex size-5 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none',
-                  point.onFrontier && 'z-10',
-                  isActive && 'z-20'
+                  'focus-visible:ring-ring absolute flex size-5 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
+                  point.onFrontier && 'z-10'
                 )}
                 onMouseMove={(event) => {
                   if (!compact) onHover(atPointer(event, position)[0])
@@ -184,20 +201,39 @@ function FrontierLayer({
                   onSelect(compact ? nearby : nearby.slice(0, 1))
                 }}
               >
-                <span
-                  className={cn(
-                    'bg-background border-muted-foreground size-2 rounded-full border-[1.5px]',
-                    point.onFrontier && 'bg-primary border-background size-3',
-                    isActive &&
-                      'ring-primary/25 border-background size-3.5 ring-4',
-                    isActive && !point.onFrontier && 'bg-muted-foreground'
-                  )}
-                />
+                {point.official ? (
+                  <svg
+                    aria-hidden
+                    viewBox='0 0 20 20'
+                    className={cn(
+                      'size-5 rounded-full stroke-orange-500',
+                      isActive && 'ring-2 ring-orange-500/30'
+                    )}
+                    fill='none'
+                  >
+                    <circle
+                      cx='10'
+                      cy='10'
+                      r={point.onFrontier ? 8 : 5.5}
+                      strokeWidth={point.onFrontier || isActive ? 2 : 1.5}
+                      strokeDasharray={point.onFrontier ? '4 2.28' : '3 1.94'}
+                    />
+                  </svg>
+                ) : (
+                  <span
+                    className={cn(
+                      'bg-background border-muted-foreground size-2 rounded-full border-[1.5px]',
+                      point.onFrontier && 'bg-primary border-background size-3',
+                      isActive && 'ring-primary/25 border-background ring-4',
+                      isActive && !point.onFrontier && 'bg-muted-foreground'
+                    )}
+                  />
+                )}
               </button>
             )
           })}
           {labels}
-          {!compact && active && selected && (
+          {!compact && active && (
             <div
               className='bg-foreground text-background pointer-events-none absolute z-30 w-max max-w-56 -translate-y-1/2 rounded-md px-3 py-2 text-xs tabular-nums shadow-sm'
               style={{
@@ -207,20 +243,35 @@ function FrontierLayer({
                   : { left: active.x + 16 }),
               }}
             >
-              <div className='mb-0.5 font-medium wrap-anywhere'>
-                {selected.models.map((m) => m.model_name).join(', ')}
-              </div>
-              <strong>
-                {formatPrice(selected.price)} · {t('Score')}{' '}
-                {selected.score.toFixed(1)}
-              </strong>
-              {previous && (
-                <div className='mt-1'>
-                  {t('vs. previous frontier')}: +
-                  {formatPrice(selected.price - previous.price)} ·{' '}
-                  {selected.score > previous.score ? '+' : ''}
-                  {(selected.score - previous.score).toFixed(1)}
-                </div>
+              {tooltipPoints.map(
+                ({ models, official, price, score, previous }, index) => (
+                  <div
+                    key={official ? 'official' : 'site'}
+                    className='not-first:mt-2'
+                  >
+                    {(index === 0 ||
+                      models.length !== tooltipPoints[0].models.length ||
+                      models.some(
+                        (model, i) => model !== tooltipPoints[0].models[i]
+                      )) && (
+                      <div className='mb-0.5 font-medium wrap-anywhere'>
+                        {models.map((m) => m.model_name).join(', ')}
+                      </div>
+                    )}
+                    <strong>
+                      {official ? t('Official list price') : t('Our price')}{' '}
+                      {formatPrice(price)} · {t('Score')} {score.toFixed(1)}
+                    </strong>
+                    {previous && (
+                      <div className='mt-1'>
+                        {t('vs. previous frontier')}: +
+                        {formatPrice(price - previous.price)} ·{' '}
+                        {score > previous.score ? '+' : ''}
+                        {(score - previous.score).toFixed(1)}
+                      </div>
+                    )}
+                  </div>
+                )
               )}
             </div>
           )}
@@ -233,6 +284,8 @@ function FrontierLayer({
 export function FrontierPlot(props: PlotProps) {
   const { compact, points, priceFactor } = props
   const tick = { fill: 'var(--muted-foreground)', fontSize: compact ? 10 : 12 }
+  const maxPrice = Math.max(...points.map((p) => p.price)) * priceFactor
+  const priceLimit = maxPrice > 0 ? maxPrice * 1.05 : 1
   const scores = points.map((p) => p.score)
   const min = Math.min(...scores)
   const max = Math.max(...scores)
@@ -244,7 +297,7 @@ export function FrontierPlot(props: PlotProps) {
     (_, i) => low + i * step
   )
   return (
-    <div className='h-56 w-full min-w-0 lg:h-80'>
+    <div className='h-[clamp(14rem,35dvh,22rem)] w-full min-w-0 lg:h-52 lg:grow'>
       <ResponsiveContainer width='100%' height='100%'>
         <ComposedChart
           data={points}
@@ -259,8 +312,9 @@ export function FrontierPlot(props: PlotProps) {
           <XAxis
             type='number'
             dataKey={(point: FrontierPoint) => point.price * priceFactor}
-            domain={[0, points.some((p) => p.price > 0) ? 'auto' : 1]}
-            tickCount={compact ? 5 : 7}
+            domain={[0, priceLimit]}
+            niceTicks='none'
+            ticks={d3Ticks(0, priceLimit, compact ? 4 : 6)}
             tick={tick}
             tickLine={false}
             axisLine={{ stroke: 'var(--border)' }}

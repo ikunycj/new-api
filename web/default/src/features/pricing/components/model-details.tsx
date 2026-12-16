@@ -1363,9 +1363,6 @@ export function ModelDetails() {
     usdExchangeRate,
   } = usePricingData()
 
-  const tokenUnit: TokenUnit =
-    search.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
-
   const model = useMemo(() => {
     if (!models || !modelId) return null
     return models.find((m) => m.model_name === modelId) || null
@@ -1437,7 +1434,7 @@ export function ModelDetails() {
           catalogGroups={catalogGroups || {}}
           priceRate={priceRate ?? 1}
           usdExchangeRate={usdExchangeRate}
-          tokenUnit={tokenUnit}
+          tokenUnit={DEFAULT_TOKEN_UNIT}
           showRechargePrice={currency === 'CNY'}
           endpointMap={
             (endpointMap as Record<
