@@ -23,7 +23,8 @@ func (transport pancakeCheckoutTestTransport) RoundTrip(req *http.Request) (*htt
 	return transport(req)
 }
 
-func TestWaffoPancakeCheckoutSendsSelectedCurrency(t *testing.T) {
+func setupPancakeTestMerchant(t *testing.T) {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
@@ -39,6 +40,50 @@ func TestWaffoPancakeCheckoutSendsSelectedCurrency(t *testing.T) {
 		Type:  "RSA PRIVATE KEY",
 		Bytes: x509.MarshalPKCS1PrivateKey(key),
 	}))
+}
+
+func TestWaffoPancakeInvoiceURL(t *testing.T) {
+	setupPancakeTestMerchant(t)
+	const payment = `{"id":"PAY_AbCdEfGhIjKlMnOpQrStUv","status":"succeeded","orderMerchantExternalId":"order-1","invoiceToken":"abc123"}`
+	for _, tc := range []struct {
+		name     string
+		response string
+		wantURL  string
+	}{
+		{"paid", `{"data":{"payments":[` + payment + `]}}`, "https://pancake.waffo.ai/invoice/PAY_AbCdEfGhIjKlMnOpQrStUv?token=abc123"},
+		{"other order", `{"data":{"payments":[` + strings.Replace(payment, "order-1", "order-2", 1) + `]}}`, ""},
+		{"not paid", `{"data":{"payments":[` + strings.Replace(payment, "succeeded", "pending", 1) + `]}}`, ""},
+		{"missing token", `{"data":{"payments":[` + strings.Replace(payment, `"abc123"`, "null", 1) + `]}}`, ""},
+		{"no payment", `{"data":{"payments":[]}}`, ""},
+		{"multiple matches", `{"data":{"payments":[` + payment + "," + payment + `]}}`, ""},
+		{"partial response", `{"data":{"payments":[` + payment + `]},"errors":[{"message":"unavailable"}]}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			http.DefaultClient = &http.Client{Transport: pancakeCheckoutTestTransport(func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				assert.Equal(t, "/v1/graphql", req.URL.Path)
+				var body struct {
+					Variables map[string]string `json:"variables"`
+				}
+				if err := common.DecodeJson(req.Body, &body); err != nil {
+					return nil, err
+				}
+				assert.Equal(t, "order-1", body.Variables["ref"])
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.response))}, nil
+			})}
+			got, err := GetWaffoPancakeInvoiceURL(t.Context(), "order-1")
+			if tc.wantURL == "" {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantURL, got)
+		})
+	}
+}
+
+func TestWaffoPancakeCheckoutSendsSelectedCurrency(t *testing.T) {
+	setupPancakeTestMerchant(t)
 
 	for _, currency := range []string{"CNY", "USD"} {
 		t.Run(currency, func(t *testing.T) {

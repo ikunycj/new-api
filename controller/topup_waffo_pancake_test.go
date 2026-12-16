@@ -4,11 +4,36 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestTopUpHistoryInvoiceAccess(t *testing.T) {
+	const viewer = 100
+	orders := []*model.TopUp{
+		{UserId: viewer, Status: common.TopUpStatusSuccess, PaymentProvider: model.PaymentProviderWaffoPancake},
+		{UserId: viewer, Status: common.TopUpStatusSuccess, PaymentMethod: model.PaymentMethodWaffoPancake, TradeNo: "WAFFO_PANCAKE_SUB-100-test"},
+		{UserId: 101, Status: common.TopUpStatusSuccess, PaymentProvider: model.PaymentProviderWaffoPancake},
+		{UserId: viewer, Status: common.TopUpStatusPending, PaymentProvider: model.PaymentProviderWaffoPancake},
+		{UserId: viewer, Status: common.TopUpStatusSuccess, PaymentProvider: model.PaymentProviderWaffoPancake, CompletionSource: model.TopUpCompletionSourceAdmin},
+		{UserId: viewer, Status: common.TopUpStatusSuccess, PaymentProvider: model.PaymentProviderEpay, PaymentMethod: model.PaymentMethodWaffoPancake},
+	}
+	data, err := common.Marshal(topUpHistoryItems(orders, viewer))
+	require.NoError(t, err)
+	var items []struct {
+		UserID         int  `json:"user_id"`
+		CanViewInvoice bool `json:"can_view_invoice"`
+	}
+	require.NoError(t, common.Unmarshal(data, &items))
+	require.Len(t, items, len(orders))
+	for i, want := range []bool{true, true, false, false, false, false} {
+		assert.Equal(t, orders[i].UserId, items[i].UserID)
+		assert.Equal(t, want, items[i].CanViewInvoice, "order %d", i)
+	}
+}
 
 func TestWaffoPancakeTopUpQuote(t *testing.T) {
 	originalUnitPrice := setting.WaffoPancakeUnitPrice

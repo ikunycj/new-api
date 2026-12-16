@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -480,6 +482,48 @@ func RequestAmount(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": strconv.FormatFloat(payMoney, 'f', 2, 64)})
 }
 
+type topUpHistoryItem struct {
+	*model.TopUp
+	CanViewInvoice bool `json:"can_view_invoice,omitempty"`
+}
+
+func topUpHistoryItems(topups []*model.TopUp, viewerID int) []topUpHistoryItem {
+	return lo.Map(topups, func(order *model.TopUp, _ int) topUpHistoryItem {
+		return topUpHistoryItem{
+			TopUp:          order,
+			CanViewInvoice: order.UserId == viewerID && order.SupportsInvoice(),
+		}
+	})
+}
+
+func GetTopUpInvoice(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorI18n(c, i18n.MsgInvalidId)
+		return
+	}
+	order, err := model.GetUserTopUpByID(c.GetInt("id"), id)
+	if errors.Is(err, model.ErrTopUpNotFound) {
+		common.ApiErrorI18n(c, i18n.MsgTopupOrderNotExists)
+		return
+	}
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgDatabaseError)
+		return
+	}
+	if !order.SupportsInvoice() {
+		common.ApiErrorI18n(c, i18n.MsgTopupInvoiceUnavailable)
+		return
+	}
+	invoiceURL, err := service.GetWaffoPancakeInvoiceURL(c.Request.Context(), order.TradeNo)
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgTopupInvoiceUnavailable)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"url": invoiceURL})
+}
+
 func GetUserTopUps(c *gin.Context) {
 	userId := c.GetInt("id")
 	pageInfo := common.GetPageQuery(c)
@@ -501,7 +545,7 @@ func GetUserTopUps(c *gin.Context) {
 	}
 
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(topups)
+	pageInfo.SetItems(topUpHistoryItems(topups, userId))
 	common.ApiSuccess(c, pageInfo)
 }
 
@@ -526,7 +570,7 @@ func GetAllTopUps(c *gin.Context) {
 	}
 
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(topups)
+	pageInfo.SetItems(topUpHistoryItems(topups, c.GetInt("id")))
 	common.ApiSuccess(c, pageInfo)
 }
 

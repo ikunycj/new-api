@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -97,6 +98,43 @@ func newWaffoPancakeClientFromCreds(merchantID, privateKey string) (*pancake.Cli
 		MerchantID: merchantID,
 		PrivateKey: privateKey,
 	})
+}
+
+// GetWaffoPancakeInvoiceURL resolves one paid checkout on demand. Anyone
+// holding the returned URL can read the invoice, so keep it out of logs.
+func GetWaffoPancakeInvoiceURL(ctx context.Context, tradeNo string) (string, error) {
+	client, err := newWaffoPancakeClient()
+	if err != nil {
+		return "", err
+	}
+	type queryShape struct {
+		Payments []struct {
+			ID                      string `json:"id"`
+			OrderMerchantExternalID string `json:"orderMerchantExternalId"`
+			Status                  string `json:"status"`
+			InvoiceToken            string `json:"invoiceToken"`
+		} `json:"payments"`
+	}
+	resp, err := pancake.GraphQLQuery[queryShape](ctx, client, pancake.GraphQLParams{
+		Query: `query($ref: String!) {
+			payments(filter: {orderMerchantExternalId: {eq: $ref}, status: {eq: "succeeded"}}, limit: 2) {
+				id orderMerchantExternalId status invoiceToken
+			}
+		}`,
+		Variables: map[string]any{"ref": tradeNo},
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(resp.Errors) != 0 || len(resp.Data.Payments) != 1 {
+		return "", fmt.Errorf("could not resolve a unique Waffo Pancake payment")
+	}
+	payment := resp.Data.Payments[0]
+	if payment.OrderMerchantExternalID != tradeNo || payment.Status != "succeeded" ||
+		!strings.HasPrefix(payment.ID, "PAY_") || payment.InvoiceToken == "" {
+		return "", fmt.Errorf("Waffo Pancake invoice unavailable")
+	}
+	return "https://pancake.waffo.ai/invoice/" + url.PathEscape(payment.ID) + "?token=" + url.QueryEscape(payment.InvoiceToken), nil
 }
 
 // CreateWaffoPancakeCheckoutSession binds the order to the merchant-provided

@@ -16,12 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { ReceiptText } from 'lucide-react'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { SectionPageLayout } from '@/components/layout'
 import { DisplayCurrencyMenu } from '@/components/display-currency-menu'
+import { SectionPageLayout } from '@/components/layout'
+import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { getSelf } from '@/lib/api'
 import { getDefaultDisplayCurrency } from '@/lib/currency'
@@ -310,7 +312,25 @@ export function Wallet(props: WalletProps) {
   return (
     <>
       <SectionPageLayout>
-        <SectionPageLayout.Title action={<DisplayCurrencyMenu />}>{t('Wallet')}</SectionPageLayout.Title>
+        <SectionPageLayout.Title
+          action={
+            <div className='flex min-w-0 flex-1 flex-wrap items-center gap-2'>
+              <DisplayCurrencyMenu />
+              <Button
+                size='xs'
+                variant='ghost'
+                className='bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary'
+                aria-haspopup='dialog'
+                onClick={() => setBillingDialogOpen(true)}
+              >
+                <ReceiptText aria-hidden='true' />
+                {t('Self-service invoicing')}
+              </Button>
+            </div>
+          }
+        >
+          {t('Wallet')}
+        </SectionPageLayout.Title>
         <SectionPageLayout.Content>
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
             <WalletStatsCard

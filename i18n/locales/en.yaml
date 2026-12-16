@@ -147,6 +147,7 @@ topup.order_not_exists: "Top-up order does not exist"
 topup.order_status: "Top-up order status error"
 topup.failed: "Top-up failed, please try again later"
 topup.invalid_quota: "Invalid top-up quota"
+topup.invoice_unavailable: "The invoice for this order is temporarily unavailable. Please try again later."
 
 # Channel messages
 channel.not_exists: "Channel does not exist"

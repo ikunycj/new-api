@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -86,6 +87,25 @@ func GetTopUpById(id int) *TopUp {
 		return nil
 	}
 	return topUp
+}
+
+func GetUserTopUpByID(userID, id int) (*TopUp, error) {
+	var topUp TopUp
+	err := DB.Where("user_id = ?", userID).First(&topUp, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrTopUpNotFound
+	}
+	return &topUp, err
+}
+
+func (topUp *TopUp) SupportsInvoice() bool {
+	if topUp.Status != common.TopUpStatusSuccess || topUp.CompletionSource == TopUpCompletionSourceAdmin {
+		return false
+	}
+	// Subscription history rows copy the payment method and trade number but not the provider.
+	return topUp.PaymentProvider == PaymentProviderWaffoPancake ||
+		(topUp.PaymentProvider == "" && topUp.PaymentMethod == PaymentMethodWaffoPancake &&
+			strings.HasPrefix(topUp.TradeNo, "WAFFO_PANCAKE_SUB-"))
 }
 
 func GetTopUpByTradeNo(tradeNo string) *TopUp {
@@ -258,14 +278,6 @@ func Recharge(referenceId string, customerId string, callerIp string) (err error
 	return nil
 }
 
-// topUpQueryWindowSeconds 限制充值记录查询的时间窗口（秒）。
-const topUpQueryWindowSeconds int64 = 30 * 24 * 60 * 60
-
-// topUpQueryCutoff 返回允许查询的最早 create_time（秒级 Unix 时间戳）。
-func topUpQueryCutoff() int64 {
-	return common.GetTimestamp() - topUpQueryWindowSeconds
-}
-
 func GetUserTopUps(userId int, pageInfo *common.PageInfo) (topups []*TopUp, total int64, err error) {
 	// Start transaction
 	tx := DB.Begin()
@@ -278,17 +290,15 @@ func GetUserTopUps(userId int, pageInfo *common.PageInfo) (topups []*TopUp, tota
 		}
 	}()
 
-	cutoff := topUpQueryCutoff()
-
 	// Get total count within transaction
-	err = tx.Model(&TopUp{}).Where("user_id = ? AND create_time >= ?", userId, cutoff).Count(&total).Error
+	err = tx.Model(&TopUp{}).Where("user_id = ?", userId).Count(&total).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
 	}
 
 	// Get paginated topups within same transaction
-	err = tx.Where("user_id = ? AND create_time >= ?", userId, cutoff).Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error
+	err = tx.Where("user_id = ?", userId).Order("id desc").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&topups).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -347,7 +357,7 @@ func SearchUserTopUps(userId int, keyword string, pageInfo *common.PageInfo) (to
 		}
 	}()
 
-	query := tx.Model(&TopUp{}).Where("user_id = ? AND create_time >= ?", userId, topUpQueryCutoff())
+	query := tx.Model(&TopUp{}).Where("user_id = ?", userId)
 	if keyword != "" {
 		pattern, perr := sanitizeLikePattern(keyword)
 		if perr != nil {

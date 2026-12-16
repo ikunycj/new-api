@@ -148,6 +148,7 @@ topup.order_not_exists: "充值訂單不存在"
 topup.order_status: "充值訂單狀態錯誤"
 topup.failed: "充值失敗，請稍後重試"
 topup.invalid_quota: "無效的充值額度"
+topup.invoice_unavailable: "暫時無法取得此訂單的發票，請稍後再試"
 
 # Channel messages
 channel.not_exists: "管道不存在"
