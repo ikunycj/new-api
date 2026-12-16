@@ -129,6 +129,7 @@ func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
 		assert.Equal(t, model.DefaultUserGroup, user.Group)
 		var token model.Token
 		require.NoError(t, tx.Where("user_id = ?", user.Id).First(&token).Error)
+		assert.Equal(t, "初始API密钥", token.Name)
 		assert.Equal(t, expectedGroup, token.Group)
 		return token
 	}

@@ -32,7 +32,10 @@ export function PerformanceHealthPanel() {
   const [windowHours, setWindowHours] = useState<PerformanceWindowHours>(24)
 
   return (
-    <section className='bg-card h-full overflow-hidden rounded-2xl border shadow-xs'>
+    <section
+      data-tour='health'
+      className='bg-card h-full overflow-hidden rounded-2xl border shadow-xs'
+    >
       <div className='flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:flex-nowrap sm:px-5'>
         <IconBadge tone='success' size='sm'>
           <HeartPulse />

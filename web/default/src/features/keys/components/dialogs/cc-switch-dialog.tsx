@@ -65,6 +65,7 @@ import { Input } from '@/components/ui/input'
 import { RadioGroup } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { TourComplete } from '@/features/onboarding/tour-tip'
 import { useStatus } from '@/hooks/use-status'
 import { getUserGroups } from '@/lib/api'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -103,6 +104,7 @@ type AppDraft = {
 }
 
 type CCSwitchDialogProps = {
+  tour?: { finish: () => void; busy: boolean } | null
   apiBaseUrl: string
   apiKey: ApiKey | null
   onOpenChange: (open: boolean) => void
@@ -428,6 +430,7 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
         </>
       }
     >
+      {props.tour && <TourComplete {...props.tour} />}
       <div className='bg-muted/40 flex min-w-0 flex-col gap-2 rounded-lg px-3 py-2.5 sm:flex-row sm:items-center'>
         <div className='min-w-0 flex-1'>
           <div className='truncate text-sm font-medium'>

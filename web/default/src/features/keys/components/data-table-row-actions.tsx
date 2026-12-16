@@ -192,6 +192,7 @@ export function DataTableRowActions<TData>({
               variant='ghost'
               size='sm'
               onClick={() => void handleOpenCCSwitch()}
+              data-tour={`import-key-${apiKey.id}`}
               disabled={isRealKeyLoading}
               aria-label={t('Import to CC Switch')}
             />

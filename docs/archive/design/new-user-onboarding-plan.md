@@ -1,6 +1,6 @@
 # 新注册用户控制台新手指引方案
 
-> 历史方案：核心版本状态已出现在 [用户模型](../../../model/user.go)、[用户 controller](../../../controller/user.go) 和 [欢迎弹窗](../../../web/default/src/features/dashboard/components/overview/new-user-onboarding-dialog.tsx)。正文保留原始阶段划分和可选提案，不表示全部阶段均已实施。数据库和验证范围遵守当前 [项目约定](../../../AGENTS.md)，旧文中的多数据库要求不作为新增开发要求。
+> 历史方案。当前版本沿用[用户模型](../../../model/user.go)和[用户 controller](../../../controller/user.go)中的首次引导标记。原欢迎弹窗和设置引导卡片已由[跨页面新手引导](../../../web/default/src/features/onboarding/tour-provider.tsx)取代。正文保留原始阶段划分和可选提案，不表示全部阶段均已实施。数据库和验证范围遵守当前[项目约定](../../../AGENTS.md)，旧文中的多数据库要求不作为新增开发要求。
 
 > 文档状态：Phase 0 后端契约和 Phase 1 首页引导均已实现并通过定向验证
 >

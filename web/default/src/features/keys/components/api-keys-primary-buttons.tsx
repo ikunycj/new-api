@@ -45,7 +45,11 @@ export function ApiKeysPrimaryButtons() {
         />
         {t('Test API availability')}
       </Button>
-      <Button size='sm' onClick={() => setOpen('create')}>
+      <Button
+        data-tour='create-key'
+        size='sm'
+        onClick={() => setOpen('create')}
+      >
         <Plus data-icon='inline-start' />
         {t('Create API Key')}
       </Button>

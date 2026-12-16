@@ -28,6 +28,7 @@ import {
 } from '@/context/layout-provider'
 import { SearchProvider } from '@/context/search-provider'
 import { useThemeCustomization } from '@/context/theme-customization-provider'
+import { TourProvider } from '@/features/onboarding/tour-provider'
 import { cn } from '@/lib/utils'
 
 import { AppHeader } from './app-header'
@@ -54,22 +55,24 @@ export function AuthenticatedLayout(props: AuthenticatedLayoutProps) {
           onOpenChange={setOpen}
           className='flex-col'
         >
-          <CommandMenu />
-          <SkipToMain />
-          <AppHeader />
-          <div className='flex min-h-0 w-full flex-1'>
-            <AppSidebar />
-            <SidebarInset
-              className={cn(
-                '@container/content',
-                'h-[calc(100svh-var(--app-header-height,0px))]',
-                'min-h-0 overflow-hidden',
-                'peer-data-[variant=inset]:h-[calc(100svh-var(--app-header-height,0px)-(var(--spacing)*4))]'
-              )}
-            >
-              {props.children ?? <AnimatedOutlet />}
-            </SidebarInset>
-          </div>
+          <TourProvider>
+            <CommandMenu />
+            <SkipToMain />
+            <AppHeader />
+            <div className='flex min-h-0 w-full flex-1'>
+              <AppSidebar />
+              <SidebarInset
+                className={cn(
+                  '@container/content',
+                  'h-[calc(100svh-var(--app-header-height,0px))]',
+                  'min-h-0 overflow-hidden',
+                  'peer-data-[variant=inset]:h-[calc(100svh-var(--app-header-height,0px)-(var(--spacing)*4))]'
+                )}
+              >
+                {props.children ?? <AnimatedOutlet />}
+              </SidebarInset>
+            </div>
+          </TourProvider>
         </SidebarProvider>
       </SearchProvider>
     </LayoutProvider>

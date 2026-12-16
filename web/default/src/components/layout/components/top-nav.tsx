@@ -87,7 +87,7 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
                       </Link>
                     )
                   }
-                 />
+                />
               )
             )}
           </DropdownMenuContent>
@@ -116,6 +116,7 @@ export function TopNav({ className, links, ...props }: TopNavProps) {
           ) : (
             <Link
               key={`${title}-${href}`}
+              data-tour={href === '/pricing' ? 'pricing' : undefined}
               to={href}
               disabled={disabled}
               className={`hover:text-primary text-sm font-medium transition-colors ${isActive ? '' : 'text-muted-foreground'}`}
