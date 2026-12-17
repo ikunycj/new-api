@@ -112,6 +112,7 @@ type OptionUpdateRequest struct {
 
 type pricingGroupConfigurationUpdateRequest struct {
 	PricingGroupLogoType        *string `json:"pricing_group_logo_type"`
+	PricingGroupType            *string `json:"pricing_group_type"`
 	GroupRatio                  string  `json:"group_ratio"`
 	PricingGroupEnabled         string  `json:"pricing_group_enabled"`
 	PricingGroupDisplayName     *string `json:"pricing_group_display_name"`
@@ -148,7 +149,7 @@ func UpdatePricingGroupConfiguration(c *gin.Context) {
 		return
 	}
 	var optionalJSON []string
-	if request.PricingGroupRemark != nil || request.PricingGroupDisplayName != nil || request.PricingGroupModelAllowlist != nil || request.PricingGroupLogoType != nil {
+	if request.PricingGroupRemark != nil || request.PricingGroupDisplayName != nil || request.PricingGroupModelAllowlist != nil || request.PricingGroupType != nil || request.PricingGroupLogoType != nil {
 		remarkJSON := ratio_setting.PricingGroupRemark2JSONString()
 		if request.PricingGroupRemark != nil {
 			remarkJSON = *request.PricingGroupRemark
@@ -165,6 +166,15 @@ func UpdatePricingGroupConfiguration(c *gin.Context) {
 			return
 		}
 		optionalJSON = append(optionalJSON, *request.PricingGroupModelAllowlist)
+	} else if request.PricingGroupType != nil || request.PricingGroupLogoType != nil {
+		optionalJSON = append(optionalJSON, "")
+	}
+	if request.PricingGroupType != nil {
+		if *request.PricingGroupType == "" {
+			common.ApiErrorMsg(c, "定价分组类型必须是 JSON 对象")
+			return
+		}
+		optionalJSON = append(optionalJSON, *request.PricingGroupType)
 	} else if request.PricingGroupLogoType != nil {
 		optionalJSON = append(optionalJSON, "")
 	}
@@ -223,7 +233,7 @@ func UpdateOption(c *gin.Context) {
 		common.ApiErrorMsg(c, "合规确认字段不允许通过通用设置接口修改")
 		return
 	}
-	if option.Key == "GroupRatio" || option.Key == "PricingGroupEnabled" || option.Key == "PricingGroupRemark" || option.Key == "PricingGroupOrder" || option.Key == "PricingGroupRetryPolicy" || option.Key == "PricingGroupRoutingStrategy" || option.Key == "PricingGroupModelAllowlist" || option.Key == "PricingGroupLogoType" {
+	if model.IsPricingGroupOptionKey(option.Key) {
 		common.ApiErrorMsg(c, "定价分组配置必须统一保存")
 		return
 	}

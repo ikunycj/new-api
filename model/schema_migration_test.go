@@ -14,6 +14,14 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestMigrateMainSchemaRequiresPricingDataCutover(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &Option{})
+
+	err := MigrateMainSchema(DB)
+	require.ErrorContains(t, err, "定价分组数据切换")
+	assert.False(t, DB.Migrator().HasTable(&Channel{}))
+}
+
 func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -33,6 +41,8 @@ func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, db.Exec(`DROP SCHEMA "`+schema+`" CASCADE`).Error) })
 
 	require.NoError(t, CreateMainSchema(db))
+	require.NoError(t, seedPricingGroups(db))
+	require.NoError(t, db.Exec("ALTER TABLE pricing_groups DROP COLUMN logo_type").Error)
 	require.NoError(t, db.Exec("DROP INDEX IF EXISTS idx_group_iq_latest").Error)
 	require.NoError(t, db.Exec("ALTER TABLE channel_iq_test_runs DROP COLUMN monitor_id").Error)
 
@@ -40,7 +50,9 @@ func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	require.NoError(t, MigrateMainSchema(db))
 	assert.True(t, db.Migrator().HasColumn(&ChannelIQTestRun{}, "monitor_id"))
 	assert.True(t, db.Migrator().HasIndex(&ChannelIQTestRun{}, "idx_group_iq_latest"))
-
+	groups, err := loadPricingGroupConfiguration(db)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"default": 58, "vip": 58, "svip": 58}, groups.GroupLogoTypes)
 }
 
 func TestMigrateLogSchemaAddsProjectionTablesWithoutResettingProgress(t *testing.T) {

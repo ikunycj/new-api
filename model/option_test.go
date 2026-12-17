@@ -12,8 +12,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func setupPricingGroupDB(t *testing.T) {
+	t.Helper()
+	setupPostgresAnalyticsTestDB(t, &Option{}, &PricingGroup{}, &PricingGroupStrategy{}, &SubscriptionPlan{}, &ChannelMonitor{}, &ChannelMonitorHistory{})
+	require.NoError(t, seedPricingGroups(DB))
+	preservePricingGroupConfiguration(t)
+}
+
 func TestSiteThemeOptionPersistsAndReloadsPostgres(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Option{})
+	setupPricingGroupDB(t)
 	key := system_setting.SiteThemeCustomizationOptionKey
 	previousLogoImages := logoImageSnapshot.Load()
 	common.OptionMapRWMutex.Lock()
@@ -26,7 +33,6 @@ func TestSiteThemeOptionPersistsAndReloadsPostgres(t *testing.T) {
 		defer common.OptionMapRWMutex.Unlock()
 		siteThemeCustomization, common.OptionMap = previousTheme, previousOptionMap
 	})
-	preservePricingGroupConfiguration(t)
 
 	const validTheme = `{"preset":"anthropic","font":"serif","radius":"none","scale":"lg","contentLayout":"centered","mode":"dark","sidebar":"floating","layout":"offcanvas","direction":"rtl"}`
 	const invalidTheme = `{"layout":"none"}`
@@ -44,14 +50,16 @@ func TestSiteThemeOptionPersistsAndReloadsPostgres(t *testing.T) {
 
 	require.NoError(t, updateOptionMap(key, `{}`))
 	assert.Equal(t, system_setting.DefaultSiteThemeCustomization(), GetSiteThemeCustomization())
-	loadOptionsFromDatabase()
+	require.NoError(t, loadOptionsFromDatabase())
 	assert.Equal(t, expectedTheme, GetSiteThemeCustomization())
 }
 
 func preservePricingGroupConfiguration(t *testing.T) {
 	t.Helper()
 	var configuration ratio_setting.PricingGroupConfiguration
+	configuration.GroupTypes = ratio_setting.GetPricingGroupTypesCopy()
 	configuration.GroupLogoTypes = ratio_setting.GetPricingGroupLogoTypesCopy()
+	configuration.GroupIDs = ratio_setting.GetPricingGroupIDsCopy()
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.GroupRatio2JSONString(), &configuration.GroupRatios))
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupEnabled2JSONString(), &configuration.GroupEnabled))
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupDisplayName2JSONString(), &configuration.GroupDisplayNames))
@@ -169,8 +177,7 @@ func TestRetiredOptionsCannotBeRestored(t *testing.T) {
 }
 
 func TestUpdatePricingGroupConfigurationPersistsAllSettings(t *testing.T) {
-	truncateTables(t)
-	preservePricingGroupConfiguration(t)
+	setupPricingGroupDB(t)
 
 	require.NoError(t, UpdatePricingGroupConfiguration(
 		`{"alpha":1,"beta":2}`,
@@ -191,53 +198,46 @@ func TestUpdatePricingGroupConfigurationPersistsAllSettings(t *testing.T) {
 	assert.Equal(t, float64(2), ratio_setting.GetGroupRatio("beta"))
 	assert.False(t, ratio_setting.IsPricingGroupEnabled("beta"))
 
-	var stored []Option
-	require.NoError(t, DB.Where(commonKeyCol+" IN ?", pricingGroupOptionKeys).Find(&stored).Error)
-	require.Len(t, stored, len(pricingGroupOptionKeys))
-	var retryPolicyValue string
-	var enabledValue string
-	for _, option := range stored {
-		if option.Key == "PricingGroupRetryPolicy" {
-			retryPolicyValue = option.Value
-		}
-		if option.Key == "PricingGroupEnabled" {
-			enabledValue = option.Value
-		}
-	}
-	assert.JSONEq(t, `{"alpha":true,"beta":false}`, enabledValue)
-	var persisted map[string]ratio_setting.PricingGroupRetryPolicy
-	require.NoError(t, common.UnmarshalJsonStr(retryPolicyValue, &persisted))
-	assert.Equal(t, ratio_setting.PricingGroupRetryPolicy{
-		Mode:       ratio_setting.PricingGroupRetryModeFollowChannels,
-		RetryTimes: 0,
-	}, persisted["beta"])
+	var count int64
+	require.NoError(t, DB.Model(&Option{}).Where(commonKeyCol+" IN ?", pricingGroupOptionKeys).Count(&count).Error)
+	assert.Zero(t, count)
+	var rows []PricingGroup
+	require.NoError(t, DB.Order("sort_order").Find(&rows).Error)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "beta", rows[0].Name)
+	assert.False(t, rows[0].Enabled)
+	assert.Equal(t, ratio_setting.PricingGroupRetryModeFollowChannels, rows[0].RetryMode)
+	assert.Zero(t, rows[0].RetryTimes)
+	assert.Equal(t, "alpha", rows[1].Name)
+	assert.Equal(t, 2, rows[1].RetryTimes)
+	assert.Equal(t, "normal", rows[1].GroupType)
+	assert.Equal(t, rows[1].Id, ratio_setting.PricingGroupID("alpha"))
 }
 
 func TestPricingGroupLogoTypePersistsAndSurvivesOmittedUpdatePostgres(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Option{}, &ChannelMonitor{}, &ChannelMonitorHistory{})
-	preservePricingGroupConfiguration(t)
+	setupPricingGroupDB(t)
 	const (
 		ratios  = `{"alpha":1}`
 		enabled = `{"alpha":true}`
 		order   = `["alpha"]`
 		retry   = `{"alpha":{"mode":"follow_channels"}}`
 	)
-	require.NoError(t, UpdatePricingGroupConfiguration(ratios, enabled, order, retry, `{}`, `{}`, `{}`, `{}`, `{"alpha":14}`))
+	require.NoError(t, UpdatePricingGroupConfiguration(ratios, enabled, order, retry, `{}`, `{}`, `{}`, `{}`, `{"alpha":"subscription"}`, `{"alpha":14}`))
 	assert.Equal(t, 14, ratio_setting.GetPricingGroupLogoType("alpha"))
 	require.NoError(t, UpdatePricingGroupConfiguration(
 		`{"alpha":1,"beta":2}`, `{"alpha":true,"beta":true}`, `["beta","alpha"]`,
 		`{"alpha":{"mode":"follow_channels"},"beta":{"mode":"follow_channels"}}`, `{}`,
 	))
-	loadOptionsFromDatabase()
+	require.NoError(t, loadOptionsFromDatabase())
 	assert.JSONEq(t, `{"alpha":14,"beta":58}`, common.OptionMap["PricingGroupLogoType"])
+	assert.True(t, ratio_setting.IsSubscriptionGroup("alpha"))
 	assert.Equal(t, 14, ratio_setting.GetPricingGroupLogoType("alpha"))
 	assert.Equal(t, 58, ratio_setting.GetPricingGroupLogoType("beta"))
 	require.ErrorIs(t, UpdateOption("PricingGroupLogoType", `{}`), errPricingGroupOptionRequiresAtomicUpdate)
 }
 
 func TestUpdatePricingGroupConfigurationPersistsDisplayNames(t *testing.T) {
-	truncateTables(t)
-	preservePricingGroupConfiguration(t)
+	setupPricingGroupDB(t)
 
 	require.NoError(t, UpdatePricingGroupConfiguration(
 		`{"alpha":1,"beta":2}`,
@@ -254,17 +254,13 @@ func TestUpdatePricingGroupConfigurationPersistsDisplayNames(t *testing.T) {
 	assert.Empty(t, ratio_setting.GetPricingGroupDisplayName("beta"))
 	assert.Equal(t, "beta", ratio_setting.GetPricingGroupDisplayNameOrName("beta"))
 
-	var stored Option
-	require.NoError(t, DB.Where(commonKeyCol+" = ?", pricingGroupDisplayNameOptionKey).First(&stored).Error)
-	assert.JSONEq(t, `{"alpha":"企业套餐"}`, stored.Value)
+	require.NoError(t, ratio_setting.UpdatePricingGroupDisplayNameByJSONString(`{}`))
+	require.NoError(t, loadOptionsFromDatabase())
+	assert.JSONEq(t, `{"alpha":"企业套餐"}`, common.OptionMap[pricingGroupDisplayNameOptionKey])
 }
 
 func TestUpdatePricingGroupConfigurationPersistsRoutingStrategies(t *testing.T) {
-	truncateTables(t)
-	previous := ratio_setting.PricingGroupRoutingStrategy2JSONString()
-	t.Cleanup(func() {
-		_ = ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(previous)
-	})
+	setupPricingGroupDB(t)
 
 	require.NoError(t, UpdatePricingGroupConfiguration(
 		`{"alpha":1}`,
@@ -286,12 +282,12 @@ func TestUpdatePricingGroupConfigurationPersistsRoutingStrategies(t *testing.T) 
 	assert.Equal(t, float64(20), strategy.RecentTestTTFTWeight)
 	assert.Equal(t, 2.5, strategy.IQTestConfidenceWeight)
 
-	var stored Option
-	require.NoError(t, DB.Where(commonKeyCol+" = ?", "PricingGroupRoutingStrategy").First(&stored).Error)
+	require.NoError(t, loadOptionsFromDatabase())
 	var persisted ratio_setting.PricingGroupRoutingConfiguration
-	require.NoError(t, common.UnmarshalJsonStr(stored.Value, &persisted))
+	require.NoError(t, common.UnmarshalJsonStr(common.OptionMap["PricingGroupRoutingStrategy"], &persisted))
 	persistedStrategy, exists := persisted.Strategies["enterprise"]
 	require.True(t, exists)
+	assert.Equal(t, "企业策略", persistedStrategy.Name)
 	assert.Equal(t, float64(45), persistedStrategy.PriceWeight)
 	assert.Equal(t, float64(20), persistedStrategy.AvailabilityWeight)
 	assert.Equal(t, float64(10), persistedStrategy.LoadWeight)
@@ -302,8 +298,7 @@ func TestUpdatePricingGroupConfigurationPersistsRoutingStrategies(t *testing.T) 
 }
 
 func TestUpdatePricingGroupConfigurationPersistsRemarks(t *testing.T) {
-	truncateTables(t)
-	preservePricingGroupConfiguration(t)
+	setupPricingGroupDB(t)
 
 	require.NoError(t, UpdatePricingGroupConfiguration(
 		`{"alpha":1,"beta":2}`,
@@ -315,22 +310,20 @@ func TestUpdatePricingGroupConfigurationPersistsRemarks(t *testing.T) {
 	))
 
 	assert.Equal(t, "企业套餐", ratio_setting.GetPricingGroupRemark("alpha"))
-	var stored Option
-	require.NoError(t, DB.Where(commonKeyCol+" = ?", pricingGroupRemarkOptionKey).First(&stored).Error)
-	assert.JSONEq(t, `{"alpha":"企业套餐","beta":"备用套餐"}`, stored.Value)
+	require.NoError(t, ratio_setting.UpdatePricingGroupRemarkByJSONString(`{}`))
+	require.NoError(t, loadOptionsFromDatabase())
+	assert.JSONEq(t, `{"alpha":"企业套餐","beta":"备用套餐"}`, common.OptionMap[pricingGroupRemarkOptionKey])
 }
 
 func TestLoadOptionsPublishesCompletePricingGroupConfiguration(t *testing.T) {
-	truncateTables(t)
-	preservePricingGroupConfiguration(t)
+	setupPricingGroupDB(t)
 
-	require.NoError(t, DB.Create(&[]Option{
-		{Key: "GroupRatio", Value: `{"alpha":1,"beta":2}`},
-		{Key: "PricingGroupOrder", Value: `["beta","alpha"]`},
-		{Key: "PricingGroupRetryPolicy", Value: `{"alpha":{"mode":"fixed","retry_times":4},"beta":{"mode":"active_channels"}}`},
-	}).Error)
-
-	loadOptionsFromDatabase()
+	require.NoError(t, UpdatePricingGroupConfiguration(
+		`{"alpha":1,"beta":2}`, `{"alpha":true,"beta":true}`, `["beta","alpha"]`,
+		`{"alpha":{"mode":"fixed","retry_times":4},"beta":{"mode":"active_channels"}}`, `{}`,
+	))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1}`))
+	require.NoError(t, loadOptionsFromDatabase())
 
 	assert.Equal(t, []string{"beta", "alpha"}, ratio_setting.GetPricingGroupOrder())
 	assert.Equal(t, float64(2), ratio_setting.GetGroupRatio("beta"))
@@ -353,8 +346,7 @@ func TestLoadOptionsPublishesCompletePricingGroupConfiguration(t *testing.T) {
 }
 
 func TestPricingGroupModelAllowlistPersistsReloadsAndSurvivesOmittedUpdatePostgres(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Option{}, &ChannelMonitor{}, &ChannelMonitorHistory{})
-	preservePricingGroupConfiguration(t)
+	setupPricingGroupDB(t)
 
 	initialRatios := `{"alpha":1,"beta":2}`
 	initialEnabled := `{"alpha":true,"beta":true}`
@@ -370,23 +362,55 @@ func TestPricingGroupModelAllowlistPersistsReloadsAndSurvivesOmittedUpdatePostgr
 	assert.False(t, ratio_setting.PricingGroupAllowsModel("alpha", "model-c"))
 
 	// A second node can commit a new allowlist before this node refreshes its options.
-	var stored Option
-	require.NoError(t, DB.Where(commonKeyCol+" = ?", pricingGroupModelAllowlistOptionKey).First(&stored).Error)
-	assert.JSONEq(t, `{"alpha":["model-a","model-b"],"beta":["model-c"]}`, stored.Value)
-	require.NoError(t, DB.Model(&stored).Update("value", `{"alpha":["model-d"],"beta":["model-c"]}`).Error)
+	var stored PricingGroup
+	require.NoError(t, DB.Where("name = ?", "alpha").First(&stored).Error)
+	require.NotNil(t, stored.ModelAllowlist)
+	assert.JSONEq(t, `["model-a","model-b"]`, *stored.ModelAllowlist)
+	require.NoError(t, DB.Model(&stored).Update("model_allowlist", `["model-d"]`).Error)
 	require.NoError(t, UpdatePricingGroupConfiguration(
 		`{"alpha":1}`, `{"alpha":true}`, `["alpha"]`,
 		`{"alpha":{"mode":"follow_channels"}}`, `{}`,
 	))
-	require.NoError(t, DB.Where(commonKeyCol+" = ?", pricingGroupModelAllowlistOptionKey).First(&stored).Error)
-	assert.JSONEq(t, `{"alpha":["model-d"]}`, stored.Value)
+	require.NoError(t, DB.First(&stored).Error)
+	require.NotNil(t, stored.ModelAllowlist)
+	assert.JSONEq(t, `["model-d"]`, *stored.ModelAllowlist)
 
-	// Older versions may remove a group without removing its allowlist entry.
-	require.NoError(t, DB.Model(&stored).Update("value", `{"alpha":["model-d"],"beta":["model-c"]}`).Error)
 	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{}`))
-	loadOptionsFromDatabase()
+	require.NoError(t, loadOptionsFromDatabase())
 	assert.True(t, ratio_setting.PricingGroupAllowsModel("alpha", "model-d"))
 	assert.False(t, ratio_setting.PricingGroupAllowsModel("alpha", "model-a"))
 	assert.True(t, ratio_setting.PricingGroupAllowsModel("beta", "model-a"))
 	assert.JSONEq(t, `{"alpha":["model-d"]}`, common.OptionMap[pricingGroupModelAllowlistOptionKey])
+}
+
+func TestSubscriptionGroupRetainsIdentityAndRejectsBreakingPlanBindingPostgres(t *testing.T) {
+	setupPricingGroupDB(t)
+	const (
+		ratios  = `{"normal":1,"weekly":0.5}`
+		enabled = `{"normal":true,"weekly":true}`
+		order   = `["normal","weekly"]`
+		retry   = `{"normal":{"mode":"fixed","retry_times":0},"weekly":{"mode":"follow_channels"}}`
+	)
+	require.NoError(t, UpdatePricingGroupConfiguration(ratios, enabled, order, retry, `{}`, `{}`, `{}`, `{}`, `{"normal":"normal","weekly":"subscription"}`))
+	id := ratio_setting.PricingGroupID("weekly")
+	require.Positive(t, id)
+	require.True(t, ratio_setting.IsSubscriptionGroup("weekly"))
+	assert.False(t, ratio_setting.IsSubscriptionGroup("normal"))
+	require.NoError(t, DB.Create(&SubscriptionPlan{Title: "Weekly", PricingGroupId: id}).Error)
+	require.NoError(t, UpdatePricingGroupConfiguration(ratios, enabled, `["weekly","normal"]`, retry, `{}`, `{}`, `{"weekly":"每周"}`))
+	require.NoError(t, loadOptionsFromDatabase())
+	assert.True(t, ratio_setting.IsSubscriptionGroup("weekly"))
+	assert.Equal(t, id, ratio_setting.PricingGroupID("weekly"))
+	assert.JSONEq(t, `{"normal":"normal","weekly":"subscription"}`, common.OptionMap["PricingGroupType"])
+	var ids map[string]int
+	require.NoError(t, common.UnmarshalJsonStr(common.OptionMap["PricingGroupID"], &ids))
+	assert.Equal(t, id, ids["weekly"])
+	require.ErrorContains(t, UpdatePricingGroupConfiguration(ratios, enabled, order, retry, `{}`, `{}`, `{}`, `{}`, `{"normal":"normal","weekly":"normal"}`), "已绑定")
+	require.ErrorContains(t, UpdatePricingGroupConfiguration(`{"normal":2}`, `{"normal":true}`, `["normal"]`, `{"normal":{"mode":"follow_channels"}}`, `{}`), "已绑定")
+	require.NoError(t, loadOptionsFromDatabase())
+	assert.Equal(t, []string{"weekly", "normal"}, ratio_setting.GetPricingGroupOrder())
+	assert.Equal(t, id, ratio_setting.PricingGroupID("weekly"))
+	assert.Equal(t, 1.0, ratio_setting.GetGroupRatio("normal"))
+	require.ErrorIs(t, UpdateOption("PricingGroupID", `{}`), errPricingGroupOptionRequiresAtomicUpdate)
+	require.ErrorIs(t, UpdateOptionsBulk(map[string]string{"PricingGroupType": `{}`}), errPricingGroupOptionRequiresAtomicUpdate)
 }

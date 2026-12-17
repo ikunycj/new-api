@@ -341,7 +341,9 @@ func InitResources() error {
 	}
 
 	// Initialize options, should after model.InitDB()
-	model.InitOptionMap()
+	if err := model.InitOptionMap(); err != nil {
+		return fmt.Errorf("failed to initialize options and pricing groups: %w", err)
+	}
 
 	// 清理旧的磁盘缓存文件
 	common.CleanupOldCacheFiles()

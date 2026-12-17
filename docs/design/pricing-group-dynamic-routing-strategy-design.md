@@ -219,7 +219,7 @@ S = 100 * (w_price * P + w_availability * A + w_load * L + w_ttft * T + w_recent
 
 ### 6.1 策略目录与绑定
 
-策略定义与定价分组绑定分开存储：
+策略定义保存在 `pricing_group_strategies`，定价分组通过 `pricing_groups.strategy_id` 引用策略。每个分组有稳定的 ID 和内部名，渠道、令牌和历史记录继续使用内部名。普通组（`normal`）扣除钱包余额。订阅专属组（`subscription`）按套餐的 `pricing_group_id` 匹配有效订阅，只有持有相应订阅的用户可用。
 
 - 策略 ID 是内部稳定标识，不作为管理员编辑字段。
 - 策略名称不能为空或重复，修改名称不会改变已有分组绑定。

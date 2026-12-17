@@ -128,20 +128,7 @@ func TestDeleteChannelMonitorsOutsidePricingGroupsRemovesOwnedHistory(t *testing
 }
 
 func TestUpdatePricingGroupConfigurationRemovesDeletedMonitorAndHistory(t *testing.T) {
-	truncateTables(t)
-
-	originalGroupRatios := ratio_setting.GroupRatio2JSONString()
-	originalGroupEnabled := ratio_setting.PricingGroupEnabled2JSONString()
-	originalGroupOrder := ratio_setting.PricingGroupOrder2JSONString()
-	originalRetryPolicies := ratio_setting.PricingGroupRetryPolicy2JSONString()
-	originalStrategies := ratio_setting.PricingGroupRoutingStrategy2JSONString()
-	t.Cleanup(func() {
-		assert.NoError(t, updateOptionMap("GroupRatio", originalGroupRatios))
-		assert.NoError(t, updateOptionMap("PricingGroupEnabled", originalGroupEnabled))
-		assert.NoError(t, updateOptionMap("PricingGroupOrder", originalGroupOrder))
-		assert.NoError(t, updateOptionMap("PricingGroupRetryPolicy", originalRetryPolicies))
-		assert.NoError(t, updateOptionMap("PricingGroupRoutingStrategy", originalStrategies))
-	})
+	setupPricingGroupDB(t)
 
 	initialGroupRatios := `{"kept-pricing":1,"removed-pricing":1}`
 	require.NoError(t, UpdatePricingGroupConfiguration(
@@ -173,9 +160,7 @@ func TestUpdatePricingGroupConfigurationRemovesDeletedMonitorAndHistory(t *testi
 		`{}`,
 	))
 
-	var stored Option
-	require.NoError(t, DB.Where(commonKeyCol+" = ?", "GroupRatio").First(&stored).Error)
-	assert.JSONEq(t, updatedGroupRatios, stored.Value)
+	require.NoError(t, loadOptionsFromDatabase())
 	assert.True(t, ratio_setting.ContainsGroupRatio("kept-pricing"))
 	assert.False(t, ratio_setting.IsPricingGroupEnabled("kept-pricing"))
 	assert.False(t, ratio_setting.ContainsGroupRatio("removed-pricing"))

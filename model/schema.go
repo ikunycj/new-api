@@ -1,6 +1,10 @@
 package model
 
-import "gorm.io/gorm"
+import (
+	"errors"
+
+	"gorm.io/gorm"
+)
 
 // mainSchemaModels is the single model list shared by fresh-database setup and
 // additive upgrades of an existing PostgreSQL database.
@@ -12,6 +16,8 @@ func mainSchemaModels() []any {
 		&User{},
 		&PasskeyCredential{},
 		&Option{},
+		&PricingGroupStrategy{},
+		&PricingGroup{},
 		&PublicSiteFile{},
 		&PublicSiteDocumentImage{},
 		&Redemption{},
@@ -77,6 +83,11 @@ func CreateMainSchema(db *gorm.DB) error {
 // deployment-level review.
 func MigrateMainSchema(db *gorm.DB) error {
 	return migrateSchema(db, "new_api_main_schema_migration", func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&PricingGroup{}) ||
+			!tx.Migrator().HasTable(&PricingGroupStrategy{}) ||
+			!tx.Migrator().HasColumn(&SubscriptionPlan{}, "pricing_group_id") {
+			return errors.New("启动自动迁移前需先完成定价分组数据切换")
+		}
 		return tx.AutoMigrate(mainSchemaModels()...)
 	})
 }
@@ -84,6 +95,9 @@ func MigrateMainSchema(db *gorm.DB) error {
 // SeedMainDatabase installs the defaults that belong to a new site.
 func SeedMainDatabase(db *gorm.DB) error {
 	if err := db.Create(&UserGroup{Name: DefaultUserGroup}).Error; err != nil {
+		return err
+	}
+	if err := seedPricingGroups(db); err != nil {
 		return err
 	}
 	return seedPublicSiteDocuments(db)

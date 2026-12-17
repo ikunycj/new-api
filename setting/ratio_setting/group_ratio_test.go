@@ -138,7 +138,7 @@ func TestPricingGroupLogoTypeValidationAndSnapshot(t *testing.T) {
 	parse := func(logos string) (*PricingGroupConfiguration, error) {
 		return ParsePricingGroupConfiguration(
 			`{"alpha":1}`, `{"alpha":true}`, `["alpha"]`, `{"alpha":{"mode":"follow_channels"}}`,
-			`{}`, `{}`, `{}`, "", logos,
+			`{}`, `{}`, `{}`, "", `{"alpha":"subscription"}`, logos,
 		)
 	}
 	for _, value := range []string{`null`, `{}`, `{"other":14}`, `{"alpha":0}`, `{"alpha":28}`, `{"alpha":"14"}`} {
@@ -150,6 +150,7 @@ func TestPricingGroupLogoTypeValidationAndSnapshot(t *testing.T) {
 	ApplyPricingGroupConfiguration(cfg)
 	require.NoError(t, UpdateGroupRatioByJSONString(`{"alpha":1,"beta":2}`))
 	assert.Equal(t, map[string]int{"alpha": 14, "beta": 58}, GetPricingGroupLogoTypesCopy())
+	assert.True(t, IsSubscriptionGroup("alpha"))
 }
 
 func TestParsePricingGroupConfigurationRequiresMatchingGroups(t *testing.T) {

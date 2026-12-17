@@ -80,6 +80,9 @@ func GetPricingGroups(c *gin.Context) {
 		"success":                true,
 		"message":                "",
 		"data":                   groups,
+		"group_ids":              ratio_setting.GetPricingGroupIDsCopy(),
+		"group_types":            ratio_setting.GetPricingGroupTypesCopy(),
+		"group_logo_types":       ratio_setting.GetPricingGroupLogoTypesCopy(),
 		"display_names":          displayNames,
 		"available_to_new_users": availableToNewUsers,
 	})

@@ -162,6 +162,8 @@ type SubscriptionPlan struct {
 
 	AllowBalancePay *bool `json:"allow_balance_pay"`
 
+	PricingGroupId int   `json:"pricing_group_id,omitempty" gorm:"default:null;uniqueIndex:idx_subscription_plans_pricing_group_id"`
+
 	// Allow falling back to wallet balance after subscription quota is exhausted (empty = true)
 	AllowWalletOverflow *bool `json:"allow_wallet_overflow"`
 

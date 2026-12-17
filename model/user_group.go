@@ -500,7 +500,9 @@ func UpdateUserGroupConfiguration(name string, update UserGroupUpdate) (string, 
 		value := optionValues[key]
 		if err := updateOptionMap(key, value); err != nil {
 			common.SysLog(fmt.Sprintf("failed to refresh user-group option %s after commit: %v", key, err))
-			loadOptionsFromDatabase()
+			if reloadErr := loadOptionsFromDatabase(); reloadErr != nil {
+				common.SysError("failed to reload options after user group update: " + reloadErr.Error())
+			}
 			break
 		}
 	}

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -19,7 +18,6 @@ import (
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type Option struct {
@@ -62,7 +60,9 @@ const (
 )
 
 var pricingGroupOptionKeys = []string{
+	"PricingGroupType",
 	"PricingGroupLogoType",
+	"PricingGroupID",
 	"GroupRatio",
 	"PricingGroupEnabled",
 	pricingGroupDisplayNameOptionKey,
@@ -73,7 +73,7 @@ var pricingGroupOptionKeys = []string{
 	pricingGroupModelAllowlistOptionKey,
 }
 
-func isPricingGroupOptionKey(key string) bool {
+func IsPricingGroupOptionKey(key string) bool {
 	for _, pricingGroupKey := range pricingGroupOptionKeys {
 		if key == pricingGroupKey {
 			return true
@@ -83,71 +83,43 @@ func isPricingGroupOptionKey(key string) bool {
 }
 
 func pricingGroupOptionValues(configuration *ratio_setting.PricingGroupConfiguration) (map[string]string, error) {
-	displayNames := configuration.GroupDisplayNames
-	if displayNames == nil {
-		displayNames = map[string]string{}
+	fields := map[string]any{
+		"PricingGroupType":               configuration.GroupTypes,
+		"PricingGroupLogoType":           configuration.GroupLogoTypes,
+		"PricingGroupID":                 configuration.GroupIDs,
+		"GroupRatio":                     configuration.GroupRatios,
+		"PricingGroupEnabled":            configuration.GroupEnabled,
+		pricingGroupDisplayNameOptionKey: configuration.GroupDisplayNames,
+		"PricingGroupOrder":              configuration.GroupOrder,
+		"PricingGroupRetryPolicy":        configuration.RetryPolicies,
+		"PricingGroupRoutingStrategy": ratio_setting.PricingGroupRoutingConfiguration{
+			Strategies:    configuration.RoutingStrategies,
+			GroupBindings: configuration.RoutingStrategyBindings,
+		},
+		pricingGroupRemarkOptionKey:         configuration.GroupRemarks,
+		pricingGroupModelAllowlistOptionKey: configuration.GroupModelAllowlist,
 	}
-	ratioData, err := common.Marshal(configuration.GroupRatios)
-	if err != nil {
-		return nil, err
-	}
-	enabledData, err := common.Marshal(configuration.GroupEnabled)
-	if err != nil {
-		return nil, err
-	}
-	orderData, err := common.Marshal(configuration.GroupOrder)
-	if err != nil {
-		return nil, err
-	}
-	retryPolicyData, err := common.Marshal(configuration.RetryPolicies)
-	if err != nil {
-		return nil, err
-	}
-	routingStrategyData, err := common.Marshal(ratio_setting.PricingGroupRoutingConfiguration{
-		Strategies:    configuration.RoutingStrategies,
-		GroupBindings: configuration.RoutingStrategyBindings,
-	})
-	if err != nil {
-		return nil, err
-	}
-	remarkData, err := common.Marshal(configuration.GroupRemarks)
-	if err != nil {
-		return nil, err
-	}
-	displayNameData, err := common.Marshal(displayNames)
-	if err != nil {
-		return nil, err
-	}
-	logos := make(map[string]int, len(configuration.GroupRatios))
-	for group := range configuration.GroupRatios {
-		logos[group] = configuration.GroupLogoTypes[group]
-		if logos[group] == 0 {
-			logos[group] = constant.ChannelTypeAdvancedCustom
-		}
-	}
-	logoData, err := common.Marshal(logos)
-	if err != nil {
-		return nil, err
-	}
-	values := map[string]string{
-		"PricingGroupLogoType":              string(logoData),
-		"GroupRatio":                        string(ratioData),
-		"PricingGroupEnabled":               string(enabledData),
-		pricingGroupDisplayNameOptionKey:    string(displayNameData),
-		"PricingGroupOrder":                 string(orderData),
-		"PricingGroupRetryPolicy":           string(retryPolicyData),
-		"PricingGroupRoutingStrategy":       string(routingStrategyData),
-		pricingGroupRemarkOptionKey:         string(remarkData),
-		pricingGroupModelAllowlistOptionKey: "{}",
-	}
-	if configuration.GroupModelAllowlist != nil {
-		modelAllowlistData, err := common.Marshal(configuration.GroupModelAllowlist)
+	values := make(map[string]string, len(fields))
+	for key, field := range fields {
+		data, err := common.Marshal(field)
 		if err != nil {
 			return nil, err
 		}
-		values[pricingGroupModelAllowlistOptionKey] = string(modelAllowlistData)
+		values[key] = string(data)
 	}
 	return values, nil
+}
+
+func publishPricingGroups(configuration *ratio_setting.PricingGroupConfiguration, values map[string]string) {
+	common.OptionMapRWMutex.Lock()
+	defer common.OptionMapRWMutex.Unlock()
+	if common.OptionMap == nil {
+		common.OptionMap = make(map[string]string)
+	}
+	for key, value := range values {
+		common.OptionMap[key] = value
+	}
+	ratio_setting.ApplyPricingGroupConfiguration(configuration)
 }
 
 var retiredOptionKeys = []string{
@@ -162,6 +134,7 @@ var retiredOptionKeys = []string{
 	"group_ratio_setting.group_group_ratio",
 	"group_ratio_setting.pricing_group_remark",
 	"group_ratio_setting.pricing_group_retry_policy",
+	"group_ratio_setting.pricing_group_routing_strategy",
 	"group_ratio_setting.group_special_usable_group",
 	"monitor_setting.auto_test_channel_enabled",
 	"monitor_setting.auto_test_channel_minutes",
@@ -186,7 +159,7 @@ func AllOption() ([]*Option, error) {
 	return options, err
 }
 
-func InitOptionMap() {
+func InitOptionMap() error {
 	common.OptionMapRWMutex.Lock()
 	common.OptionMap = make(map[string]string)
 	common.SMTPVerificationSubject = common.DefaultSMTPVerificationSubject
@@ -310,14 +283,6 @@ func InitOptionMap() {
 	common.OptionMap["ModelPrice"] = ratio_setting.ModelPrice2JSONString()
 	common.OptionMap["CacheRatio"] = ratio_setting.CacheRatio2JSONString()
 	common.OptionMap["CreateCacheRatio"] = ratio_setting.CreateCacheRatio2JSONString()
-	common.OptionMap["GroupRatio"] = ratio_setting.GroupRatio2JSONString()
-	common.OptionMap["PricingGroupEnabled"] = ratio_setting.PricingGroupEnabled2JSONString()
-	common.OptionMap[pricingGroupDisplayNameOptionKey] = ratio_setting.PricingGroupDisplayName2JSONString()
-	common.OptionMap[pricingGroupRemarkOptionKey] = ratio_setting.PricingGroupRemark2JSONString()
-	common.OptionMap[pricingGroupModelAllowlistOptionKey] = ratio_setting.PricingGroupModelAllowlist2JSONString()
-	common.OptionMap["PricingGroupOrder"] = ratio_setting.PricingGroupOrder2JSONString()
-	common.OptionMap["PricingGroupRetryPolicy"] = ratio_setting.PricingGroupRetryPolicy2JSONString()
-	common.OptionMap["PricingGroupRoutingStrategy"] = ratio_setting.PricingGroupRoutingStrategy2JSONString()
 	common.OptionMap["UserGroupPricingGroups"] = setting.UserGroupPricingGroups2JSONString()
 	common.OptionMap["CompletionRatio"] = ratio_setting.CompletionRatio2JSONString()
 	common.OptionMap["ImageRatio"] = ratio_setting.ImageRatio2JSONString()
@@ -360,31 +325,16 @@ func InitOptionMap() {
 	}
 
 	common.OptionMapRWMutex.Unlock()
-	loadOptionsFromDatabase()
+	return loadOptionsFromDatabase()
 }
 
-func loadOptionsFromDatabase() {
+func loadOptionsFromDatabase() error {
 	pricingGroupConfigurationUpdateMutex.Lock()
 	defer pricingGroupConfigurationUpdateMutex.Unlock()
 
 	options, err := loadOptionsWithLogoImages()
 	if err != nil {
-		common.SysLog("failed to load options from database: " + err.Error())
-		return
-	}
-	pricingGroupValues := map[string]string{
-		"PricingGroupLogoType":              "{}",
-		"GroupRatio":                        ratio_setting.GroupRatio2JSONString(),
-		"PricingGroupEnabled":               "",
-		pricingGroupDisplayNameOptionKey:    "{}",
-		pricingGroupRemarkOptionKey:         "{}",
-		pricingGroupModelAllowlistOptionKey: "{}",
-		"PricingGroupOrder":                 ratio_setting.PricingGroupOrder2JSONString(),
-		// These settings were introduced with the unified pricing-group editor.
-		// An absent option is a fresh initialization, not a reason to reuse a
-		// possibly stale in-memory snapshot.
-		"PricingGroupRetryPolicy":     "{}",
-		"PricingGroupRoutingStrategy": "",
+		return err
 	}
 	for _, option := range options {
 		if isRetiredOptionKey(option.Key) || option.Key == logoImagesOptionKey {
@@ -394,8 +344,7 @@ func loadOptionsFromDatabase() {
 			_ = applyOptionMap(option.Key, option.Value, preparedOptionUpdate{})
 			continue
 		}
-		if isPricingGroupOptionKey(option.Key) {
-			pricingGroupValues[option.Key] = option.Value
+		if IsPricingGroupOptionKey(option.Key) {
 			continue
 		}
 		if err := updateOptionMap(option.Key, option.Value); err != nil {
@@ -403,43 +352,25 @@ func loadOptionsFromDatabase() {
 		}
 	}
 
-	configuration, err := ratio_setting.ParsePersistedPricingGroupConfiguration(
-		pricingGroupValues["GroupRatio"],
-		pricingGroupValues["PricingGroupEnabled"],
-		pricingGroupValues["PricingGroupOrder"],
-		pricingGroupValues["PricingGroupRetryPolicy"],
-		pricingGroupValues["PricingGroupRoutingStrategy"],
-		pricingGroupValues[pricingGroupRemarkOptionKey],
-		pricingGroupValues[pricingGroupDisplayNameOptionKey],
-		pricingGroupValues[pricingGroupModelAllowlistOptionKey],
-		pricingGroupValues["PricingGroupLogoType"],
-	)
+	configuration, err := loadPricingGroupConfiguration(DB)
 	if err != nil {
-		common.SysLog("failed to load pricing group configuration: " + err.Error())
-		return
+		return err
 	}
-	pricingGroupValues, err = pricingGroupOptionValues(configuration)
+	values, err := pricingGroupOptionValues(configuration)
 	if err != nil {
-		common.SysLog("failed to marshal pricing group configuration: " + err.Error())
-		return
+		return err
 	}
-
-	common.OptionMapRWMutex.Lock()
-	if common.OptionMap == nil {
-		common.OptionMap = make(map[string]string)
-	}
-	for _, key := range pricingGroupOptionKeys {
-		common.OptionMap[key] = pricingGroupValues[key]
-	}
-	ratio_setting.ApplyPricingGroupConfiguration(configuration)
-	common.OptionMapRWMutex.Unlock()
+	publishPricingGroups(configuration, values)
+	return nil
 }
 
 func SyncOptions(frequency int) {
 	for {
 		time.Sleep(time.Duration(frequency) * time.Second)
 		common.SysLog("syncing options from database")
-		loadOptionsFromDatabase()
+		if err := loadOptionsFromDatabase(); err != nil {
+			common.SysError("failed to reload options and pricing groups: " + err.Error())
+		}
 	}
 }
 
@@ -448,7 +379,7 @@ func UpdateOption(key string, value string) error {
 	if err != nil {
 		return err
 	}
-	if isPricingGroupOptionKey(key) {
+	if IsPricingGroupOptionKey(key) {
 		return errPricingGroupOptionRequiresAtomicUpdate
 	}
 	if key == "billing_setting.billing_expr" {
@@ -503,79 +434,17 @@ func UpdatePricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, groupOrde
 	pricingGroupConfigurationUpdateMutex.Lock()
 	defer pricingGroupConfigurationUpdateMutex.Unlock()
 
-	values, err := pricingGroupOptionValues(configuration)
-	if err != nil {
-		return err
-	}
-
+	var values map[string]string
 	if err := DB.Transaction(func(tx *gorm.DB) error {
-		for _, key := range pricingGroupOptionKeys {
-			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&Option{
-				Key:   key,
-				Value: values[key],
-			}).Error; err != nil {
-				return err
-			}
-			var option Option
-			if err := lockForUpdate(tx).Where(commonKeyCol+" = ?", key).First(&option).Error; err != nil {
-				return err
-			}
-			if key == "PricingGroupLogoType" && configuration.GroupLogoTypes == nil {
-				var saved map[string]int
-				if err := common.UnmarshalJsonStr(option.Value, &saved); err != nil {
-					return err
-				}
-				configuration.GroupLogoTypes = make(map[string]int, len(configuration.GroupRatios))
-				for group := range configuration.GroupRatios {
-					logo := saved[group]
-					if logo == 0 {
-						logo = constant.ChannelTypeAdvancedCustom
-					}
-					configuration.GroupLogoTypes[group] = logo
-				}
-				data, err := common.Marshal(configuration.GroupLogoTypes)
-				if err != nil {
-					return err
-				}
-				values[key] = string(data)
-			}
-			if key == pricingGroupModelAllowlistOptionKey && configuration.GroupModelAllowlist == nil {
-				// Read the locked row so an update from another node survives
-				// until this process next refreshes its in-memory options.
-				allowlist, err := ratio_setting.ParsePricingGroupModelAllowlist(option.Value, nil)
-				if err != nil {
-					return err
-				}
-				for group := range allowlist {
-					if _, exists := configuration.GroupRatios[group]; !exists {
-						delete(allowlist, group)
-					}
-				}
-				data, err := common.Marshal(allowlist)
-				if err != nil {
-					return err
-				}
-				configuration.GroupModelAllowlist = allowlist
-				values[key] = string(data)
-			}
-			if err := tx.Model(&option).Update("value", values[key]).Error; err != nil {
-				return err
-			}
+		if err := savePricingGroupConfiguration(tx, configuration); err != nil {
+			return err
 		}
-		return DeleteChannelMonitorsOutsidePricingGroups(tx, configuration.GroupOrder)
+		values, err = pricingGroupOptionValues(configuration)
+		return err
 	}); err != nil {
 		return err
 	}
-
-	common.OptionMapRWMutex.Lock()
-	if common.OptionMap == nil {
-		common.OptionMap = make(map[string]string)
-	}
-	for _, key := range pricingGroupOptionKeys {
-		common.OptionMap[key] = values[key]
-	}
-	ratio_setting.ApplyPricingGroupConfiguration(configuration)
-	common.OptionMapRWMutex.Unlock()
+	publishPricingGroups(configuration, values)
 	return nil
 }
 
@@ -600,7 +469,7 @@ func UpdateOptionsBulk(values map[string]string) error {
 			return err
 		}
 		preparedOptions[key] = prepared
-		if isPricingGroupOptionKey(key) {
+		if IsPricingGroupOptionKey(key) {
 			return errPricingGroupOptionRequiresAtomicUpdate
 		}
 	}
@@ -967,20 +836,6 @@ func applyOptionMap(key, value string, prepared preparedOptionUpdate) (err error
 		common.DataExportDefaultTime = value
 	case "ModelRatio":
 		err = ratio_setting.UpdateModelRatioByJSONString(value)
-	case "GroupRatio":
-		err = ratio_setting.UpdateGroupRatioByJSONString(value)
-	case "PricingGroupEnabled":
-		err = ratio_setting.UpdatePricingGroupEnabledByJSONString(value)
-	case pricingGroupDisplayNameOptionKey:
-		err = ratio_setting.UpdatePricingGroupDisplayNameByJSONString(value)
-	case pricingGroupRemarkOptionKey:
-		err = ratio_setting.UpdatePricingGroupRemarkByJSONString(value)
-	case "PricingGroupOrder":
-		err = ratio_setting.UpdatePricingGroupOrderByJSONString(value)
-	case "PricingGroupRetryPolicy":
-		err = ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(value)
-	case "PricingGroupRoutingStrategy":
-		err = ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(value)
 	case "UserGroupPricingGroups":
 		err = setting.UpdateUserGroupPricingGroupsByJSONString(value)
 	case "CompletionRatio":
