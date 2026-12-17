@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { QueryClient } from '@tanstack/react-query'
+
 import { api } from '@/lib/api'
 
 import type {
@@ -205,13 +207,6 @@ export async function paySubscriptionEpay(
 // User Self Subscriptions
 // ============================================================================
 
-export async function getSelfSubscriptions(): Promise<
-  ApiResponse<UserSubscriptionRecord[]>
-> {
-  const res = await api.get('/api/subscription/self')
-  return res.data
-}
-
 export async function getSelfSubscriptionFull(): Promise<
   ApiResponse<SelfSubscriptionData>
 > {
@@ -224,11 +219,41 @@ export async function getPublicPlans(): Promise<ApiResponse<PlanRecord[]>> {
   return res.data
 }
 
-export async function updateBillingPreference(
-  preference: string
-): Promise<ApiResponse<{ billing_preference?: string }>> {
-  const res = await api.put('/api/subscription/self/preference', {
-    billing_preference: preference,
+export const subscriptionSettingsKey = ['subscription-settings'] as const
+
+export async function getSubscriptionSettings() {
+  const res = await api.get<ApiResponse<{ allow_mixed_groups: boolean }>>(
+    '/api/subscription/settings'
+  )
+  if (!res.data.success || !res.data.data) throw new Error(res.data.message)
+  return res.data.data
+}
+
+export async function updateSubscriptionSettings(allowMixedGroups: boolean) {
+  const res = await api.put<ApiResponse>('/api/subscription/admin/settings', {
+    allow_mixed_groups: allowMixedGroups,
   })
-  return res.data
+  if (!res.data.success) throw new Error(res.data.message)
+}
+
+export async function resetSubscriptionWeek(subId: number) {
+  const res = await api.post<ApiResponse>(
+    `/api/subscription/admin/user_subscriptions/${subId}/reset-week`
+  )
+  if (!res.data.success) throw new Error(res.data.message)
+}
+
+export function invalidateSubscriptionAccess(client: QueryClient) {
+  return Promise.all(
+    [
+      'user-groups',
+      'user-models',
+      'pricing',
+      'perf-metrics',
+      'group-status',
+      'playground-groups',
+      'playground-models',
+      'playground-preferred-model-group',
+    ].map((key) => client.invalidateQueries({ queryKey: [key] }))
+  )
 }

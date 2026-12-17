@@ -5,6 +5,10 @@ const LOCALES_DIR = path.resolve('src/i18n/locales')
 
 const newKeys = {
   en: {
+    '5-hour limit': '5-hour limit',
+    '7-day limit': '7-day limit',
+    'Resets {{time}}': 'Resets {{time}}',
+    'Starts on first use': 'Starts on first use',
     'Saved about {{percent}}': 'Saved about {{percent}}',
     'At official rates ≈ {{price}}': 'At official rates ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -225,6 +229,10 @@ const newKeys = {
     'Result not retained; run again': 'Result not retained; run again',
   },
   zh: {
+    '5-hour limit': '5 小时限额',
+    '7-day limit': '7 天限额',
+    'Resets {{time}}': '{{time}} 重置',
+    'Starts on first use': '首次使用时开始计时',
     'Saved about {{percent}}': '约省 {{percent}}',
     'At official rates ≈ {{price}}': '按官方价约 {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -440,6 +448,10 @@ const newKeys = {
     'Result not retained; run again': '结果未保留，请重新测试',
   },
   fr: {
+    '5-hour limit': 'Limite sur 5 heures',
+    '7-day limit': 'Limite sur 7 jours',
+    'Resets {{time}}': 'Réinitialisation le {{time}}',
+    'Starts on first use': 'Début à la première utilisation',
     'Saved about {{percent}}': 'Économie ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Tarif officiel ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -658,6 +670,10 @@ const newKeys = {
       'Résultat non conservé ; relancez le test',
   },
   ja: {
+    '5-hour limit': '5 時間の上限',
+    '7-day limit': '7 日間の上限',
+    'Resets {{time}}': '{{time}} にリセット',
+    'Starts on first use': '初回利用時に開始',
     'Saved about {{percent}}': '約{{percent}}お得',
     'At official rates ≈ {{price}}': '公式料金で約{{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -869,6 +885,10 @@ const newKeys = {
       '結果を保持できませんでした。もう一度実行してください',
   },
   ru: {
+    '5-hour limit': 'Лимит на 5 часов',
+    '7-day limit': 'Лимит на 7 дней',
+    'Resets {{time}}': 'Сброс {{time}}',
+    'Starts on first use': 'Отсчёт с первого использования',
     'Saved about {{percent}}': 'Экономия ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Офиц. тариф ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -1083,6 +1103,10 @@ const newKeys = {
       'Результат не сохранён; запустите тест снова',
   },
   vi: {
+    '5-hour limit': 'Hạn mức 5 giờ',
+    '7-day limit': 'Hạn mức 7 ngày',
+    'Resets {{time}}': 'Đặt lại vào {{time}}',
+    'Starts on first use': 'Bắt đầu từ lần dùng đầu tiên',
     'Saved about {{percent}}': 'Tiết kiệm ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Giá niêm yết ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -1296,6 +1320,10 @@ const newKeys = {
     'Result not retained; run again': 'Kết quả không được lưu; hãy chạy lại',
   },
   'zh-TW': {
+    '5-hour limit': '5 小時限額',
+    '7-day limit': '7 天限額',
+    'Resets {{time}}': '{{time}} 重設',
+    'Starts on first use': '首次使用時開始計時',
     'Saved about {{percent}}': '約省 {{percent}}',
     'At official rates ≈ {{price}}': '按官方價約 {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -4619,6 +4647,12 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  'Wallet First',
+  'Wallet Only',
+  'Subscription First',
+  'Subscription Only',
+  'Allow wallet balance after quota used up',
+  'Preference saved as {{pref}}, but no active subscription. Wallet will be used automatically.',
   'Compare response times and success rates across groups. Switch the time range to see how stable each group has been.',
   'Compare model capabilities and prices here. Copy a model ID to use in your app.',
   'Choose a client and check the models. Only select One-click import below if you want to open CC Switch and send it this configuration.',

@@ -62,6 +62,8 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   createPlan,
@@ -93,7 +95,18 @@ export function SubscriptionsMutateDrawer({
 }: Props) {
   const { t } = useTranslation()
   const isEdit = !!currentRow?.plan?.id
-  const { triggerRefresh } = useSubscriptions()
+  const canManagePancake = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
+  const { triggerRefresh, plans, subscriptionGroups } = useSubscriptions()
+  const occupied = new Set(
+    plans
+      .filter(({ plan }) => plan.id !== currentRow?.plan.id)
+      .map(({ plan }) => plan.pricing_group_id)
+  )
+  const groupItems = subscriptionGroups.filter(
+    (group) => !occupied.has(group.value)
+  )
   const { meta: currencyMeta } = getCurrencyDisplay()
   const tokensOnly = currencyMeta.kind === 'tokens'
   const currencyLabel = getCurrencyLabel()
@@ -116,6 +129,7 @@ export function SubscriptionsMutateDrawer({
       } else {
         form.reset(PLAN_FORM_DEFAULTS)
       }
+      if (!canManagePancake) return
       // Best-effort — empty list still lets the operator use "+ Create".
       listWaffoPancakeSubscriptionProductOptions()
         .then((res) => {
@@ -134,7 +148,7 @@ export function SubscriptionsMutateDrawer({
         })
         .catch(() => setPancakeProducts([]))
     }
-  }, [open, currentRow, form])
+  }, [open, currentRow, form, canManagePancake])
 
   const durationUnit = form.watch('duration_unit')
   const resetPeriod = form.watch('quota_reset_period')
@@ -293,6 +307,43 @@ export function SubscriptionsMutateDrawer({
                 )}
               />
 
+              <FormField
+                control={form.control}
+                name='pricing_group_id'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>订阅专属分组</FormLabel>
+                    <Select
+                      items={groupItems}
+                      value={field.value || null}
+                      onValueChange={field.onChange}
+                      disabled={
+                        !!currentRow?.plan.pricing_group_id ||
+                        groupItems.length === 0
+                      }
+                    >
+                      <FormControl>
+                        <SelectTrigger className='w-full'>
+                          <SelectValue placeholder='选择订阅专属分组' />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {groupItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {groupItems.length === 0
+                        ? '暂无可绑定的分组。请先在定价分组中创建订阅专属分组。'
+                        : '每个套餐独占一个分组，绑定后不可更改。请求按该分组的倍率扣除订阅额度。'}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
               <FormField
                 control={form.control}
                 name='subtitle'
@@ -465,24 +516,6 @@ export function SubscriptionsMutateDrawer({
                     </FormItem>
                   )}
                 />
-
-                <FormField
-                  control={form.control}
-                  name='allow_wallet_overflow'
-                  render={({ field }) => (
-                    <FormItem className={sideDrawerSwitchItemClassName()}>
-                      <FormLabel className='!mt-0'>
-                        {t('Allow wallet balance after quota used up')}
-                      </FormLabel>
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
               </div>
             </SideDrawerSection>
 
@@ -580,13 +613,56 @@ export function SubscriptionsMutateDrawer({
               </div>
             </SideDrawerSection>
 
+            <SideDrawerSection>
+              <h3 className='flex items-center gap-2 text-sm font-medium'>
+                <IconBadge tone='success' size='xs'>
+                  <RefreshCw />
+                </IconBadge>
+                订阅限额
+              </h3>
+              <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+                {(
+                  [
+                    ['quota_5h', '5 小时限额'],
+                    ['quota_7d', '7 天限额'],
+                  ] as const
+                ).map(([name, label]) => (
+                  <FormField
+                    key={name}
+                    control={form.control}
+                    name={name}
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {label}（{currencyLabel}）
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type='number'
+                            step={tokensOnly ? 1 : 'any'}
+                            min={0}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                ))}
+              </div>
+              <p className='text-muted-foreground text-xs'>
+                两个窗口分别从首次使用起算，填 0
+                表示该窗口无限制。请求需同时满足两个窗口和套餐总额度的限制。
+              </p>
+            </SideDrawerSection>
+
             {/* Quota Reset */}
             <SideDrawerSection>
               <h3 className='flex items-center gap-2 text-sm font-medium'>
                 <IconBadge tone='success' size='xs'>
                   <RefreshCw />
                 </IconBadge>
-                {t('Quota Reset')}
+                套餐总额度重置
               </h3>
 
               <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
@@ -710,7 +786,7 @@ export function SubscriptionsMutateDrawer({
                           items={items}
                           value={field.value || ''}
                           onValueChange={(v) => field.onChange(v)}
-                          disabled={items.length === 0}
+                          disabled={!canManagePancake || items.length === 0}
                         >
                           <SelectTrigger className='w-full flex-1'>
                             <SelectValue placeholder={t('Select a product')} />
@@ -728,7 +804,9 @@ export function SubscriptionsMutateDrawer({
                           variant='outline'
                           onClick={handleCreatePancakeProduct}
                           disabled={
-                            creatingPancakeProduct || !pancakeCreateReady
+                            !canManagePancake ||
+                            creatingPancakeProduct ||
+                            !pancakeCreateReady
                           }
                           className='shrink-0'
                         >

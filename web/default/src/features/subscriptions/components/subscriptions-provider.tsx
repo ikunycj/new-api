@@ -16,25 +16,29 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import React, { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import React, { useMemo, useState } from 'react'
 
 import {
-  getOptionValue,
-  useSystemOptions,
-} from '@/features/system-settings/hooks/use-system-options'
+  getPricingGroupCatalog,
+  PRICING_GROUP_CATALOG_QUERY_KEY,
+} from '@/features/system-settings/billing/user-groups-api'
+import { getTopupInfo } from '@/features/wallet/api'
 import useDialogState from '@/hooks/use-dialog'
 
+import { getAdminPlans } from '../api'
 import type { PlanRecord, SubscriptionsDialogType } from '../types'
-
-const CURRENT_COMPLIANCE_TERMS_VERSION = 'v1'
 
 type SubscriptionsContextType = {
   open: SubscriptionsDialogType | null
   setOpen: (str: SubscriptionsDialogType | null) => void
   currentRow: PlanRecord | null
   setCurrentRow: React.Dispatch<React.SetStateAction<PlanRecord | null>>
-  refreshTrigger: number
+  plans: PlanRecord[]
+  subscriptionGroups: { value: number; label: string }[]
+  isLoading: boolean
   triggerRefresh: () => void
+  loadFailed: boolean
   complianceConfirmed: boolean
 }
 
@@ -49,15 +53,50 @@ export function SubscriptionsProvider({
   const [open, setOpen] = useDialogState<SubscriptionsDialogType>(null)
   const [currentRow, setCurrentRow] = useState<PlanRecord | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
-  const { data } = useSystemOptions()
-  const complianceOptions = getOptionValue(data?.data, {
-    'payment_setting.compliance_confirmed': false,
-    'payment_setting.compliance_terms_version': '',
+  const {
+    data: plans = [],
+    isLoading,
+    isError: plansFailed,
+  } = useQuery({
+    queryKey: ['admin-subscription-plans', refreshTrigger],
+    queryFn: async () => {
+      const result = await getAdminPlans()
+      if (!result.success || !result.data) throw new Error(result.message)
+      return result.data
+    },
+    placeholderData: (prev) => prev,
   })
-  const complianceConfirmed =
-    complianceOptions['payment_setting.compliance_confirmed'] &&
-    complianceOptions['payment_setting.compliance_terms_version'] ===
-      CURRENT_COMPLIANCE_TERMS_VERSION
+  const {
+    data: catalog,
+    isLoading: catalogLoading,
+    isError: catalogFailed,
+  } = useQuery({
+    queryKey: PRICING_GROUP_CATALOG_QUERY_KEY,
+    queryFn: getPricingGroupCatalog,
+    staleTime: 0,
+  })
+  const subscriptionGroups = useMemo(
+    () =>
+      catalog?.names
+        .filter((name) => catalog.groupTypes[name] === 'subscription')
+        .map((name) => ({
+          value: catalog.groupIds[name],
+          label:
+            catalog.displayNames[name] && catalog.displayNames[name] !== name
+              ? `${catalog.displayNames[name]} (${name})`
+              : name,
+        })) ?? [],
+    [catalog]
+  )
+  const compliance = useQuery({
+    queryKey: ['subscription-payment-compliance'],
+    queryFn: async () => {
+      const result = await getTopupInfo()
+      if (!result.success || !result.data) throw new Error(result.message)
+      return result.data.payment_compliance_confirmed === true
+    },
+    staleTime: 0,
+  })
 
   const triggerRefresh = () => setRefreshTrigger((prev) => prev + 1)
 
@@ -68,9 +107,12 @@ export function SubscriptionsProvider({
         setOpen,
         currentRow,
         setCurrentRow,
-        refreshTrigger,
+        plans,
+        subscriptionGroups,
+        isLoading: isLoading || catalogLoading || compliance.isLoading,
         triggerRefresh,
-        complianceConfirmed,
+        loadFailed: plansFailed || catalogFailed || compliance.isError,
+        complianceConfirmed: compliance.data === true,
       }}
     >
       {children}

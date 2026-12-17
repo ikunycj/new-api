@@ -28,9 +28,11 @@ import { formatQuota } from '@/lib/format'
 import { formatDuration, formatResetPeriod } from '../lib'
 import type { PlanRecord } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
+import { useSubscriptions } from './subscriptions-provider'
 
 export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
   const { t } = useTranslation()
+  const { subscriptionGroups } = useSubscriptions()
 
   return useMemo(
     (): ColumnDef<PlanRecord>[] => [
@@ -52,6 +54,11 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
           return (
             <div className='max-w-full min-w-0'>
               <div className='truncate font-medium'>{plan.title}</div>
+              <div className='text-muted-foreground truncate text-xs'>
+                {subscriptionGroups.find(
+                  (group) => group.value === plan.pricing_group_id
+                )?.label ?? '未绑定分组'}
+              </div>
               {plan.subtitle && (
                 <div className='text-muted-foreground truncate text-xs'>
                   {plan.subtitle}
@@ -166,9 +173,17 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
         cell: ({ row }) => {
           const total = Number(row.original.plan.total_amount || 0)
           return (
-            <span className='text-muted-foreground'>
-              {total > 0 ? formatQuota(total) : t('Unlimited')}
-            </span>
+            <div className='text-muted-foreground space-y-1 text-xs'>
+              <div>
+                总额度 {total > 0 ? formatQuota(total) : t('Unlimited')}
+              </div>
+              {row.original.plan.quota_5h > 0 && (
+                <div>5 小时 {formatQuota(row.original.plan.quota_5h)}</div>
+              )}
+              {row.original.plan.quota_7d > 0 && (
+                <div>7 天 {formatQuota(row.original.plan.quota_7d)}</div>
+              )}
+            </div>
           )
         },
         size: 150,
@@ -180,6 +195,6 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
         meta: { pinned: 'right' as const },
       },
     ],
-    [t]
+    [t, subscriptionGroups]
   )
 }

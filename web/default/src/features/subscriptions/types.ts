@@ -36,7 +36,9 @@ export const subscriptionPlanSchema = z.object({
   enabled: z.boolean(),
   sort_order: z.number(),
   allow_balance_pay: z.boolean().optional().default(true),
-  allow_wallet_overflow: z.boolean().optional().default(true),
+  pricing_group_id: z.number().optional(),
+  quota_5h: z.number(),
+  quota_7d: z.number(),
   max_purchase_per_user: z.number(),
   total_amount: z.number(),
   stripe_price_id: z.string().optional(),
@@ -64,6 +66,12 @@ export const userSubscriptionSchema = z.object({
   end_time: z.number(),
   amount_total: z.number(),
   amount_used: z.number(),
+  quota_5h: z.number(),
+  quota_7d: z.number(),
+  used_5h: z.number(),
+  used_7d: z.number(),
+  reset_5h_at: z.number(),
+  reset_7d_at: z.number(),
   next_reset_time: z.number().optional(),
 })
 
@@ -137,7 +145,6 @@ export interface SubscriptionResetResult {
 // ============================================================================
 
 export interface SelfSubscriptionData {
-  billing_preference: string
   subscriptions: UserSubscriptionRecord[]
   all_subscriptions: UserSubscriptionRecord[]
 }

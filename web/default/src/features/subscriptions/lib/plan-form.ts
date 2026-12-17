@@ -24,6 +24,13 @@ import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 import type { SubscriptionPlan, PlanPayload } from '../types'
 
 export function getPlanFormSchema(t: TFunction) {
+  const windowQuota = z.coerce
+    .number()
+    .min(0, '限额不能小于 0')
+    .refine((amount) => {
+      const quota = parseQuotaFromDollars(amount)
+      return amount === 0 || (quota > 0 && Number.isSafeInteger(quota))
+    }, '限额必须能转换为有效的额度单位')
   return z.object({
     title: z.string().min(1, t('Please enter plan title')),
     subtitle: z.string().optional(),
@@ -42,7 +49,9 @@ export function getPlanFormSchema(t: TFunction) {
     enabled: z.boolean(),
     sort_order: z.coerce.number(),
     allow_balance_pay: z.boolean(),
-    allow_wallet_overflow: z.boolean(),
+    pricing_group_id: z.number().int().positive('请选择订阅专属分组'),
+    quota_5h: windowQuota,
+    quota_7d: windowQuota,
     max_purchase_per_user: z.coerce.number().min(0),
     total_amount: z.coerce.number().min(0),
     stripe_price_id: z.string().optional(),
@@ -65,7 +74,9 @@ export const PLAN_FORM_DEFAULTS: PlanFormValues = {
   enabled: true,
   sort_order: 0,
   allow_balance_pay: true,
-  allow_wallet_overflow: true,
+  pricing_group_id: 0,
+  quota_5h: 0,
+  quota_7d: 0,
   max_purchase_per_user: 0,
   total_amount: 0,
   stripe_price_id: '',
@@ -86,7 +97,9 @@ export function planToFormValues(plan: SubscriptionPlan): PlanFormValues {
     enabled: plan.enabled !== false,
     sort_order: Number(plan.sort_order || 0),
     allow_balance_pay: plan.allow_balance_pay !== false,
-    allow_wallet_overflow: plan.allow_wallet_overflow !== false,
+    pricing_group_id: plan.pricing_group_id ?? 0,
+    quota_5h: quotaUnitsToDollars(plan.quota_5h),
+    quota_7d: quotaUnitsToDollars(plan.quota_7d),
     max_purchase_per_user: Number(plan.max_purchase_per_user || 0),
     total_amount: quotaUnitsToDollars(Number(plan.total_amount || 0)),
     stripe_price_id: plan.stripe_price_id || '',
@@ -110,6 +123,8 @@ export function formValuesToPlanPayload(values: PlanFormValues): PlanPayload {
           : 0,
       sort_order: Number(values.sort_order || 0),
       max_purchase_per_user: Number(values.max_purchase_per_user || 0),
+      quota_5h: parseQuotaFromDollars(values.quota_5h),
+      quota_7d: parseQuotaFromDollars(values.quota_7d),
       total_amount: parseQuotaFromDollars(Number(values.total_amount || 0)),
     },
   }

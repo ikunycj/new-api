@@ -305,6 +305,18 @@ export function SubscriptionPurchaseDialog(props: Props) {
               {totalAmount > 0 ? formatQuota(totalAmount) : t('Unlimited')}
             </span>
           </div>
+          {plan.quota_5h > 0 && (
+            <div className='flex justify-between text-sm'>
+              <span className='text-muted-foreground'>{t('5-hour limit')}</span>
+              <span>{formatQuota(plan.quota_5h)}</span>
+            </div>
+          )}
+          {plan.quota_7d > 0 && (
+            <div className='flex justify-between text-sm'>
+              <span className='text-muted-foreground'>{t('7-day limit')}</span>
+              <span>{formatQuota(plan.quota_7d)}</span>
+            </div>
+          )}
           <Separator />
           <div className='flex items-center justify-between'>
             <span className='text-sm font-medium'>{t('Amount Due')}</span>

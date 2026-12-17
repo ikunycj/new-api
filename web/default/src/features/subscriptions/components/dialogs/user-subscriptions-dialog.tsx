@@ -16,13 +16,17 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import { Ban, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { DataTableRowActionMenu, StaticDataTable } from '@/components/data-table'
+import {
+  DataTableRowActionMenu,
+  StaticDataTable,
+} from '@/components/data-table'
 import {
   sideDrawerContentClassName,
   sideDrawerFormClassName,
@@ -56,11 +60,13 @@ import { formatQuota } from '@/lib/format'
 
 import {
   getAdminPlans,
+  invalidateSubscriptionAccess,
   getUserSubscriptions,
   createUserSubscription,
   invalidateUserSubscription,
   deleteUserSubscription,
   resetUserSubscriptionsByPlan,
+  resetSubscriptionWeek,
 } from '../../api'
 import { formatTimestamp } from '../../lib'
 import type { PlanRecord, UserSubscriptionRecord } from '../../types'
@@ -109,11 +115,13 @@ function SubscriptionStatusBadge(props: {
 
 export function UserSubscriptionsDialog(props: Props) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
   const [plans, setPlans] = useState<PlanRecord[]>([])
   const [subs, setSubs] = useState<UserSubscriptionRecord[]>([])
   const [selectedPlanId, setSelectedPlanId] = useState<string>('')
+  const [weekResetId, setWeekResetId] = useState<number | null>(null)
   const [resetting, setResetting] = useState(false)
   const [advanceResetTime, setAdvanceResetTime] = useState(true)
   const [resetAction, setResetAction] = useState<{
@@ -125,6 +133,7 @@ export function UserSubscriptionsDialog(props: Props) {
     subId: number
   } | null>(null)
 
+  const boundPlans = plans.filter(({ plan }) => plan.pricing_group_id)
   const planTitleMap = useMemo(() => {
     const map = new Map<number, string>()
     plans.forEach((p) => {
@@ -170,7 +179,10 @@ export function UserSubscriptionsDialog(props: Props) {
       if (res.success) {
         toast.success(res.data?.message || t('Added successfully'))
         setSelectedPlanId('')
-        await loadData()
+        await Promise.all([
+          loadData(),
+          invalidateSubscriptionAccess(queryClient),
+        ])
         props.onSuccess?.()
       }
     } catch {
@@ -187,14 +199,20 @@ export function UserSubscriptionsDialog(props: Props) {
         const res = await invalidateUserSubscription(confirmAction.subId)
         if (res.success) {
           toast.success(res.data?.message || t('Has been invalidated'))
-          await loadData()
+          await Promise.all([
+            loadData(),
+            invalidateSubscriptionAccess(queryClient),
+          ])
           props.onSuccess?.()
         }
       } else {
         const res = await deleteUserSubscription(confirmAction.subId)
         if (res.success) {
           toast.success(t('Deleted'))
-          await loadData()
+          await Promise.all([
+            loadData(),
+            invalidateSubscriptionAccess(queryClient),
+          ])
           props.onSuccess?.()
         }
       }
@@ -202,6 +220,24 @@ export function UserSubscriptionsDialog(props: Props) {
       toast.error(t('Operation failed'))
     } finally {
       setConfirmAction(null)
+    }
+  }
+
+  const handleWeeklyReset = async () => {
+    if (!weekResetId) return
+    setResetting(true)
+    try {
+      await resetSubscriptionWeek(weekResetId)
+      toast.success('周限额窗口已重置')
+      await loadData()
+      props.onSuccess?.()
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : t('Operation failed')
+      )
+    } finally {
+      setResetting(false)
+      setWeekResetId(null)
     }
   }
 
@@ -219,7 +255,10 @@ export function UserSubscriptionsDialog(props: Props) {
             count: res.data?.reset_count || 0,
           })
         )
-        await loadData()
+        await Promise.all([
+          loadData(),
+          invalidateSubscriptionAccess(queryClient),
+        ])
         props.onSuccess?.()
       }
     } catch {
@@ -233,7 +272,7 @@ export function UserSubscriptionsDialog(props: Props) {
   return (
     <>
       <Sheet open={props.open} onOpenChange={props.onOpenChange}>
-        <SheetContent className={sideDrawerContentClassName('sm:max-w-2xl')}>
+        <SheetContent className={sideDrawerContentClassName('sm:max-w-4xl')}>
           <SheetHeader className={sideDrawerHeaderClassName()}>
             <SheetTitle>{t('User Subscription Management')}</SheetTitle>
             <SheetDescription>
@@ -244,7 +283,7 @@ export function UserSubscriptionsDialog(props: Props) {
           <div className={sideDrawerFormClassName()}>
             <div className='flex gap-2'>
               <Select
-                items={plans.map((p) => ({
+                items={boundPlans.map((p) => ({
                   value: String(p.plan.id),
                   label: (
                     <>
@@ -261,7 +300,7 @@ export function UserSubscriptionsDialog(props: Props) {
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
                   <SelectGroup>
-                    {plans.map((p) => (
+                    {boundPlans.map((p) => (
                       <SelectItem key={p.plan.id} value={String(p.plan.id)}>
                         {p.plan.title} ($
                         {Number(p.plan.price_amount || 0).toFixed(2)})
@@ -337,14 +376,33 @@ export function UserSubscriptionsDialog(props: Props) {
                 },
                 {
                   id: 'quota',
-                  header: t('Total Quota'),
+                  header: '额度使用情况',
                   cell: (record) => {
                     const sub = record.subscription
                     const total = Number(sub.amount_total || 0)
                     const used = Number(sub.amount_used || 0)
-                    return total > 0
-                      ? `${formatQuota(used)}/${formatQuota(total)}`
-                      : t('Unlimited')
+                    return (
+                      <div className='space-y-1 text-xs tabular-nums'>
+                        <div>
+                          总额度{' '}
+                          {total > 0
+                            ? `${formatQuota(used)}/${formatQuota(total)}`
+                            : t('Unlimited')}
+                        </div>
+                        {sub.quota_5h > 0 && (
+                          <div>
+                            5 小时 {formatQuota(sub.used_5h)}/
+                            {formatQuota(sub.quota_5h)}
+                          </div>
+                        )}
+                        {sub.quota_7d > 0 && (
+                          <div>
+                            7 天 {formatQuota(sub.used_7d)}/
+                            {formatQuota(sub.quota_7d)}
+                          </div>
+                        )}
+                      </div>
+                    )
                   },
                 },
                 {
@@ -373,11 +431,22 @@ export function UserSubscriptionsDialog(props: Props) {
                             })
                           }}
                         >
-                          {t('Reset quota')}
+                          重置全部额度
                           <DropdownMenuShortcut>
                             <RotateCcw size={16} />
                           </DropdownMenuShortcut>
                         </DropdownMenuItem>
+                        {sub.quota_7d > 0 && (
+                          <DropdownMenuItem
+                            disabled={!isActive}
+                            onClick={() => setWeekResetId(sub.id)}
+                          >
+                            重置周限额窗口
+                            <DropdownMenuShortcut>
+                              <RotateCcw size={16} />
+                            </DropdownMenuShortcut>
+                          </DropdownMenuItem>
+                        )}
                         <DropdownMenuItem
                           disabled={!isActive}
                           onClick={() =>
@@ -440,24 +509,34 @@ export function UserSubscriptionsDialog(props: Props) {
         />
       )}
 
+      {weekResetId !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setWeekResetId(null)}
+          title='重置周限额窗口'
+          desc={`将订阅 #${weekResetId} 的 7 天用量清零，下一次使用时重新计时。5 小时用量和总额度保持不变。`}
+          confirmText='确认重置'
+          handleConfirm={handleWeeklyReset}
+          isLoading={resetting}
+        />
+      )}
+
       {resetAction && (
         <ConfirmDialog
           open
           onOpenChange={(v) => !v && setResetAction(null)}
-          title={t('Reset subscription quota')}
-          desc={t('Reset active {{plan}} subscriptions for this user?', {
-            plan: resetAction.planTitle,
-          })}
-          confirmText={t('Reset quota')}
+          title='重置全部额度'
+          desc={`将该用户所有有效的「${resetAction.planTitle}」订阅的总用量、5 小时和 7 天用量清零？`}
+          confirmText='重置全部额度'
           handleConfirm={handleResetConfirm}
           isLoading={resetting}
         >
           <label className='flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm'>
-            <span>{t('Advance next reset time')}</span>
+            <span>重新计算下次重置时间，两个窗口从下次使用开始计时</span>
             <Switch
               checked={advanceResetTime}
               onCheckedChange={(checked) => setAdvanceResetTime(!!checked)}
-              aria-label={t('Advance next reset time')}
+              aria-label='重新计算下次重置时间'
             />
           </label>
         </ConfirmDialog>
