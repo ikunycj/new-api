@@ -213,9 +213,25 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 			if err != nil {
 				logger.LogError(ctx, "UpdateMidjourneyTask task error: "+err.Error())
 			} else if won && shouldReturnQuota {
-				err = model.IncreaseUserQuota(task.UserId, task.Quota, false)
+				source := service.BillingSourceWallet
+				if task.SubscriptionRequestID != "" {
+					source = service.BillingSourceSubscription
+					err = model.RefundSubscriptionPreConsume(task.SubscriptionRequestID)
+				} else {
+					err = model.IncreaseUserQuota(task.UserId, task.Quota, false)
+				}
 				if err != nil {
-					logger.LogError(ctx, "fail to increase user quota: "+err.Error())
+					logger.LogError(ctx, "fail to refund task: "+err.Error())
+					continue
+				}
+				if task.TokenID > 0 {
+					token, tokenErr := model.GetTokenById(task.TokenID)
+					if tokenErr == nil {
+						tokenErr = model.IncreaseTokenQuota(task.TokenID, token.Key, task.Quota)
+					}
+					if tokenErr != nil {
+						logger.LogError(ctx, "fail to refund token: "+tokenErr.Error())
+					}
 				}
 				model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
 					EventID:   "mj:refund:" + task.MjId,
@@ -226,8 +242,9 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 					ModelName: service.CovertMjpActionToModelName(task.Action),
 					Quota:     task.Quota,
 					Other: map[string]interface{}{
-						"task_id": task.MjId,
-						"reason":  "构图失败",
+						"task_id":        task.MjId,
+						"reason":         "构图失败",
+						"billing_source": source,
 					},
 				})
 			}

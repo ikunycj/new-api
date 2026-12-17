@@ -271,22 +271,12 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 // request is built. Retries may have selected a more expensive group, so an
 // existing session must reserve the new target before DoRequest is reached.
 func reserveTaskBilling(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
-	if info == nil || info.PriceData.FreeModel {
+	if info == nil {
 		return nil
 	}
-	if info.Billing == nil {
-		info.ForcePreConsume = true
-		if apiErr := service.PreConsumeBilling(c, info.PriceData.Quota, info); apiErr != nil {
-			return service.TaskErrorFromAPIError(apiErr)
-		}
-		return nil
-	}
-	if err := info.Billing.Reserve(info.PriceData.Quota); err != nil {
-		var apiErr *types.NewAPIError
-		if errors.As(err, &apiErr) {
-			return service.TaskErrorFromAPIError(apiErr)
-		}
-		return service.TaskErrorFromAPIError(types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry()))
+	info.ForcePreConsume = true
+	if apiErr := service.ReserveGroupBilling(c, info, info.PriceData.Quota, info.PriceData.FreeModel); apiErr != nil {
+		return service.TaskErrorFromAPIError(apiErr)
 	}
 	return nil
 }

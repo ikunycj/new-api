@@ -754,6 +754,7 @@ func RelayTask(c *gin.Context) {
 		service.LogTaskConsumption(c, relayInfo, task.TaskID)
 		task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
 		task.PrivateData.BillingSource = relayInfo.BillingSource
+		task.PrivateData.SubscriptionRequestID = relayInfo.SubscriptionRequestID
 		task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 		task.PrivateData.TokenId = relayInfo.TokenId
 		task.PrivateData.NodeName = common.NodeName

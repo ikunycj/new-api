@@ -391,6 +391,29 @@ func countLogs(t *testing.T) int64 {
 	return count
 }
 
+func TestLogTaskConsumptionSubscription(t *testing.T) {
+	truncate(t)
+	seedUser(t, 1, 0)
+	seedChannel(t, 1)
+	info := newFixedPriceBillingRelayInfo(1, 1)
+	info.TaskRelayInfo = &relaycommon.TaskRelayInfo{Action: "generate"}
+	info.PriceData.Quota = fixedPriceBillingQuota
+	info.BillingSource = BillingSourceSubscription
+	info.SubscriptionId = 2
+	info.SubscriptionPreConsumed = fixedPriceBillingQuota
+
+	LogTaskConsumption(newBillingCurrencyTestContext(), info, "subscription-task")
+
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	assert.Equal(t, fixedPriceBillingQuota, log.Quota)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.Equal(t, BillingSourceSubscription, other["billing_source"])
+	assert.Equal(t, 0.0, other["wallet_quota_deducted"])
+	assert.Equal(t, 0.05, other["group_ratio"])
+}
+
 // ===========================================================================
 // RefundTaskQuota tests
 // ===========================================================================
@@ -408,6 +431,7 @@ func TestRefundTaskQuota_Wallet(t *testing.T) {
 	seedChannel(t, channelID)
 
 	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.GroupRatio = 0.05
 
 	RefundTaskQuota(ctx, task, "task failed: upstream error")
 
@@ -424,6 +448,10 @@ func TestRefundTaskQuota_Wallet(t *testing.T) {
 	assert.Equal(t, model.LogTypeRefund, log.Type)
 	assert.Equal(t, preConsumed, log.Quota)
 	assert.Equal(t, "test-model", log.ModelName)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.Equal(t, BillingSourceWallet, other["billing_source"])
+	assert.Equal(t, 0.05, other["group_ratio"])
 	var refund model.UsageEvent
 	require.NoError(t, model.LOG_DB.First(&refund, "event_id = ?", "task:refund:"+task.TaskID).Error)
 	assert.Equal(t, refund.EventID, log.EventID)
@@ -458,6 +486,9 @@ func TestRefundTaskQuota_Subscription(t *testing.T) {
 	log := getLastLog(t)
 	require.NotNil(t, log)
 	assert.Equal(t, model.LogTypeRefund, log.Type)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.Equal(t, BillingSourceSubscription, other["billing_source"])
 }
 
 func TestRefundTaskQuota_ZeroQuota(t *testing.T) {
