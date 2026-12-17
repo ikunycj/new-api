@@ -3336,7 +3336,45 @@
         },
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "成功时 data 返回新建令牌，格式与令牌列表中的单项一致。data.id 为新建令牌的 ID，data.key 仅包含脱敏值。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "message": { "type": "string" },
+                    "data": {
+                      "allOf": [
+                        { "$ref": "#/components/schemas/Token" },
+                        {
+                          "type": "object",
+                          "required": ["id", "key"],
+                          "properties": {
+                            "key": { "type": "string", "description": "脱敏密钥" },
+                            "group": { "type": "string" },
+                            "group_candidates": { "type": "array", "items": { "type": "string" } },
+                            "cross_group_retry": { "type": "boolean" },
+                            "created_time": { "type": "integer", "format": "int64" },
+                            "accessed_time": { "type": "integer", "format": "int64" },
+                            "used_quota": { "type": "integer" },
+                            "model_limits_enabled": { "type": "boolean" },
+                            "model_limits": { "type": "string" },
+                            "allow_ips": { "type": "string", "nullable": true },
+                            "daily_tokens": { "type": "integer", "format": "int64" },
+                            "total_tokens": { "type": "integer", "format": "int64" },
+                            "daily_quota": { "type": "integer", "format": "int64" },
+                            "total_quota": { "type": "integer", "format": "int64" },
+                            "current_concurrency": { "type": "integer" },
+                            "concurrency_degraded": { "type": "boolean" }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
             "headers": {}
           }
         },

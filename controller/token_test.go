@@ -600,6 +600,16 @@ func TestAddTokenNormalizesOrderedGroupCandidates(t *testing.T) {
 	groups, err := token.GetGroupCandidates()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"default", "vip"}, groups)
+
+	var created tokenResponseItem
+	require.NoError(t, common.Unmarshal(response.Data, &created))
+	require.Positive(t, created.ID)
+	assert.Equal(t, token.Id, created.ID)
+	assert.Equal(t, token.Name, created.Name)
+	assert.Equal(t, token.Group, created.Group)
+	assert.Equal(t, groups, created.GroupCandidates)
+	assert.True(t, created.Key == token.GetMaskedKey(), "expected a masked key")
+	assert.False(t, strings.Contains(recorder.Body.String(), token.Key), "creation response exposed the full key")
 }
 
 func TestAddTokenNormalizesSingleCandidateToFixedGroup(t *testing.T) {
