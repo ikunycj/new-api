@@ -5507,7 +5507,7 @@
     "Test again in {{seconds}}s": "{{seconds}} 秒后可再次检测",
     "Test all {{count}} models": "测试全部 {{count}} 个模型",
     "Test All Channels": "测试所有渠道",
-    "Test API availability": "测试API",
+    "Test API availability": "测试可用性与真假",
     "Test Channel Connection": "测试渠道连接",
     "Test channels, refresh balances, and enable/disable individual, batch, or tagged channels.": "测试渠道、刷新余额，并启用/禁用单个、批量或带标签的渠道。",
     "Test Connection": "测试连接",
