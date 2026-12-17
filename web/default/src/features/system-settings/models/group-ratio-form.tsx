@@ -28,6 +28,7 @@ import { GroupRatioVisualEditor } from './group-ratio-visual-editor'
 
 type GroupFormValues = {
   GroupRatio: string
+  PricingGroupType: string
   PricingGroupLogoType: string
   PricingGroupEnabled: string
   PricingGroupDisplayName: string
@@ -54,6 +55,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
   const [saveError, setSaveError] = useState<string>()
   const [
     groupRatio,
+    pricingGroupType,
     pricingGroupLogoType,
     pricingGroupEnabled,
     pricingGroupDisplayName,
@@ -66,6 +68,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
     control: form.control,
     name: [
       'GroupRatio',
+      'PricingGroupType',
       'PricingGroupLogoType',
       'PricingGroupEnabled',
       'PricingGroupDisplayName',
@@ -115,6 +118,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
       </SettingsPageActionsPortal>
       <GroupRatioVisualEditor
         groupRatio={groupRatio}
+        pricingGroupType={pricingGroupType}
         pricingGroupLogoType={pricingGroupLogoType}
         pricingGroupEnabled={pricingGroupEnabled}
         pricingGroupDisplayName={pricingGroupDisplayName}

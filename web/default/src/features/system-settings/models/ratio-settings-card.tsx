@@ -124,6 +124,7 @@ const createModelSchema = (t: Translate) =>
 const createGroupSchema = (t: Translate) =>
   z.object({
     GroupRatio: createJsonStringField(t),
+    PricingGroupType: createJsonStringField(t),
     PricingGroupLogoType: createJsonStringField(t, {
       predicate: (value) =>
         typeof value === 'object' &&
@@ -255,6 +256,7 @@ export function RatioSettingsCard({
 
   const initialGroupValues = {
     GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
+    PricingGroupType: normalizeJsonString(groupDefaults.PricingGroupType),
     PricingGroupLogoType: normalizeJsonString(
       groupDefaults.PricingGroupLogoType
     ),
@@ -304,6 +306,7 @@ export function RatioSettingsCard({
     mode: 'onChange',
     defaultValues: {
       GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
+      PricingGroupType: formatJsonForTextarea(groupDefaults.PricingGroupType),
       PricingGroupLogoType: formatJsonForTextarea(
         groupDefaults.PricingGroupLogoType
       ),
@@ -367,6 +370,7 @@ export function RatioSettingsCard({
   useEffect(() => {
     groupNormalizedDefaults.current = {
       GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
+      PricingGroupType: normalizeJsonString(groupDefaults.PricingGroupType),
       PricingGroupLogoType: normalizeJsonString(
         groupDefaults.PricingGroupLogoType
       ),
@@ -392,6 +396,7 @@ export function RatioSettingsCard({
 
     groupForm.reset({
       GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
+      PricingGroupType: formatJsonForTextarea(groupDefaults.PricingGroupType),
       PricingGroupLogoType: formatJsonForTextarea(
         groupDefaults.PricingGroupLogoType
       ),
@@ -464,6 +469,7 @@ export function RatioSettingsCard({
     async (values: GroupFormValues) => {
       const normalized = {
         GroupRatio: normalizeJsonString(values.GroupRatio),
+        PricingGroupType: normalizeJsonString(values.PricingGroupType),
         PricingGroupLogoType: normalizeJsonString(values.PricingGroupLogoType),
         PricingGroupEnabled: normalizeJsonString(values.PricingGroupEnabled),
         PricingGroupDisplayName: normalizeJsonString(
@@ -493,6 +499,7 @@ export function RatioSettingsCard({
       try {
         const result = await savePricingGroupConfiguration({
           group_ratio: normalized.GroupRatio,
+          pricing_group_type: normalized.PricingGroupType,
           pricing_group_logo_type: normalized.PricingGroupLogoType,
           pricing_group_enabled: normalized.PricingGroupEnabled,
           pricing_group_display_name: normalized.PricingGroupDisplayName,

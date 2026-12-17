@@ -111,10 +111,14 @@ export function UserGroupManagementSection() {
 
   const pricingGroupOptions = useMemo<Option[]>(
     () =>
-      (pricingGroupsQuery.data?.names ?? []).map((group) => ({
-        label: pricingGroupsQuery.data?.displayNames[group] || group,
-        value: group,
-      })),
+      (pricingGroupsQuery.data?.names ?? [])
+        .filter(
+          (group) => pricingGroupsQuery.data?.groupTypes[group] === 'normal'
+        )
+        .map((group) => ({
+          label: pricingGroupsQuery.data?.displayNames[group] || group,
+          value: group,
+        })),
     [pricingGroupsQuery.data]
   )
 
@@ -253,7 +257,7 @@ export function UserGroupManagementSection() {
             <TableHead>名称</TableHead>
             <TableHead>用户数</TableHead>
             <TableHead>充值倍率</TableHead>
-            <TableHead>定价分组</TableHead>
+            <TableHead>普通定价分组</TableHead>
             <TableHead>创建时间</TableHead>
             <TableHead>修改时间</TableHead>
             <TableHead className='text-right'>操作</TableHead>
@@ -411,7 +415,10 @@ export function UserGroupManagementSection() {
                 />
               </Field>
               <Field>
-                <FieldLabel>定价分组</FieldLabel>
+                <FieldLabel>普通定价分组</FieldLabel>
+                <p className='text-muted-foreground text-xs'>
+                  订阅专属分组随订阅生效，不能通过用户分组授予。
+                </p>
                 <Field orientation='horizontal'>
                   <Checkbox
                     id='all-pricing-groups'
