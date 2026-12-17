@@ -37,14 +37,14 @@ export function useHomeCatalog() {
     access.enabled && (!access.requireAuth || Boolean(user))
 
   const query = useQuery({
-    queryKey: ['pricing'],
+    queryKey: ['pricing', user?.id],
     queryFn: () =>
       getPricing({
         skipBusinessError: true,
         skipErrorHandler: true,
       }),
     enabled: !statusLoading && canQueryCatalog,
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
     retry: false,
   })
 

@@ -68,6 +68,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { TourComplete } from '@/features/onboarding/tour-tip'
 import { useStatus } from '@/hooks/use-status'
 import { getUserGroups } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { authorizeCCSwitchUsage, type ApiKeyModelsResult } from '../../api'
@@ -196,8 +197,9 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
     enabled: props.open && isConfigurationReady,
     tokenKey: props.tokenKey,
   })
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const groupsQuery = useQuery({
-    queryKey: ['user-groups'],
+    queryKey: ['user-groups', userId],
     queryFn: getUserGroups,
     enabled: props.open,
     staleTime: 0,

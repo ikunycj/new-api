@@ -59,6 +59,7 @@ import {
 import { useDisplayCurrency } from '@/lib/currency'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { usePricingData } from '../hooks/use-pricing-data'
@@ -188,10 +189,11 @@ function OverviewMetric(props: {
 
 function OverviewSummaryGrid(props: { model: PricingModel }) {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const metricsQuery = useQuery({
-    queryKey: ['perf-metrics', props.model.model_name],
+    queryKey: ['perf-metrics', userId, props.model.model_name],
     queryFn: () => getPerfMetrics(props.model.model_name, 24),
-    staleTime: 60 * 1000,
+    staleTime: 0,
   })
 
   const groups = metricsQuery.data?.data.groups ?? []

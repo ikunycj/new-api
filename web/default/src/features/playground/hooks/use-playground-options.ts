@@ -21,6 +21,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { getUserGroups, getUserModels } from '../api'
@@ -53,6 +54,7 @@ export function usePlaygroundOptions({
   updateConfig,
 }: UsePlaygroundOptionsParams) {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const defaultModelOrder = useSystemConfigStore(
     (state) => state.config.defaultModelOrder
   )
@@ -64,7 +66,7 @@ export function usePlaygroundOptions({
     isError: isModelsError,
     isLoading: isLoadingModels,
   } = useQuery({
-    queryKey: ['playground-models', currentGroup],
+    queryKey: ['playground-models', userId, currentGroup],
     queryFn: () => getUserModels(currentGroup),
     enabled: currentGroup !== '',
   })
@@ -74,8 +76,9 @@ export function usePlaygroundOptions({
     error: groupsError,
     isError: isGroupsError,
   } = useQuery({
-    queryKey: ['playground-groups'],
+    queryKey: ['playground-groups', userId],
     queryFn: getUserGroups,
+    staleTime: 0,
   })
 
   const shouldResolvePreferredGroup = Boolean(
@@ -94,6 +97,7 @@ export function usePlaygroundOptions({
   } = useQuery({
     queryKey: [
       'playground-preferred-model-group',
+      userId,
       preferredModel,
       currentGroup,
       candidateGroups.map((group) => group.value),

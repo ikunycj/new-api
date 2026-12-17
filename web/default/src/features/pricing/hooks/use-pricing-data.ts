@@ -20,16 +20,18 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 
 import { useStatus } from '@/hooks/use-status'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getPricing } from '../api'
 
 export function usePricingData() {
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { status } = useStatus()
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['pricing'],
+    queryKey: ['pricing', userId],
     queryFn: () => getPricing(),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
   })
 
   // Ensure rates never reach zero to prevent division errors

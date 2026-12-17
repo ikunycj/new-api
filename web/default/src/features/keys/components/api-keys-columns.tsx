@@ -36,6 +36,7 @@ import { getUserGroups } from '@/lib/api'
 import dayjs from '@/lib/dayjs'
 import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { API_KEY_STATUSES } from '../constants'
 import type { ApiKey } from '../types'
@@ -58,8 +59,9 @@ function useGroupCatalog(): {
   ratios: Record<string, number>
   labels: Record<string, string>
 } {
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { data } = useQuery({
-    queryKey: ['user-groups'],
+    queryKey: ['user-groups', userId],
     queryFn: getUserGroups,
     staleTime: 0,
     select: (res) => {
