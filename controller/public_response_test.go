@@ -90,6 +90,32 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 	assert.Equal(t, "auto", response.Data[0].ChannelName)
 	assert.Equal(t, 50, response.Data[0].Quota)
 	assert.Equal(t, 10, response.Data[0].TokenUsed)
+	assert.NotContains(t, w.Body.String(), "balance_usage")
+	t.Run("optional wallet comparison", func(t *testing.T) {
+		require.NoError(t, tx.AutoMigrate(&model.Log{}, &model.UsageEvent{}, &model.UsageIncident{}))
+		require.NoError(t, tx.Exec("ALTER TABLE usage_progress ADD COLUMN snapshot text DEFAULT '10:10:'").Error)
+		require.NoError(t, tx.Create(&model.Log{
+			EventID: "wallet", UserId: 7, CreatedAt: 3601, Type: model.LogTypeConsume, Quota: 50, Other: `{"billing_source":"wallet"}`,
+		}).Error)
+		require.NoError(t, tx.Exec(`INSERT INTO usage_events
+			(event_id, user_id, occurred_at, kind, origin, quota, base_usd, group_ratio, task_id, price_error, ingest_xid)
+			VALUES ('wallet',7,3601,?,'customer',50,0.001,0.1,'','',9)`, model.LogTypeConsume).Error)
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Set("id", 7)
+		ctx.Request = httptest.NewRequest(http.MethodGet, c.Request.URL.String()+"&include_balance_usage=true", nil)
+		GetUserQuotaDates(ctx)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var result struct {
+			Success bool              `json:"success"`
+			Data    []model.QuotaData `json:"data"`
+			Balance map[string]any    `json:"balance_usage"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
+		require.True(t, result.Success, recorder.Body.String())
+		assert.Equal(t, response.Data, result.Data)
+		assert.Equal(t, map[string]any{"wallet_quota": 50.0, "official_usd": 0.001}, result.Balance)
+	})
 	adminData, err := model.GetAllQuotaDates(3600, 7199, "")
 	require.NoError(t, err)
 	require.Len(t, adminData, 2)

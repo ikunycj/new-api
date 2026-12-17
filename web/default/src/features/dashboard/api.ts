@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 
 import type {
+  BalanceUsage,
   FlowQuotaDataItem,
   QuotaDataItem,
   UptimeGroupResult,
@@ -39,6 +40,7 @@ export async function getUserQuotaDates(
     start_timestamp: number
     end_timestamp: number
     default_time?: string
+    include_balance_usage?: boolean
     username?: string
     revision?: number
   },
@@ -50,6 +52,7 @@ export async function getUserQuotaDates(
     code?: string
     message?: string
     data: QuotaDataItem[]
+    balance_usage?: BalanceUsage
   }>(endpoint, { params, skipErrorHandler: true })
   return res.data
 }

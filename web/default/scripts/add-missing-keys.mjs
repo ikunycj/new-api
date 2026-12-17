@@ -5,6 +5,10 @@ const LOCALES_DIR = path.resolve('src/i18n/locales')
 
 const newKeys = {
   en: {
+    'Saved about {{percent}}': 'Saved about {{percent}}',
+    'At official rates ≈ {{price}}': 'At official rates ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.",
     Subdomain: 'Subdomain',
     'Customize theme': 'Customize theme',
     "When disabled, the root account's theme is inherited.":
@@ -221,6 +225,10 @@ const newKeys = {
     'Result not retained; run again': 'Result not retained; run again',
   },
   zh: {
+    'Saved about {{percent}}': '约省 {{percent}}',
+    'At official rates ≈ {{price}}': '按官方价约 {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      '按本站记录的官方参考价估算，今日用余额支付的用量约需 {{official}}，实际扣除 {{spent}}，约节省 {{saved}}。',
     Subdomain: '二级域名',
     'Customize theme': '自定义主题',
     "When disabled, the root account's theme is inherited.":
@@ -432,6 +440,10 @@ const newKeys = {
     'Result not retained; run again': '结果未保留，请重新测试',
   },
   fr: {
+    'Saved about {{percent}}': 'Économie ≈ {{percent}}',
+    'At official rates ≈ {{price}}': 'Tarif officiel ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      'Selon les tarifs officiels enregistrés sur ce site, l’utilisation payée avec votre solde aujourd’hui coûterait environ {{official}}. Vous avez payé {{spent}}, soit environ {{saved}} d’économies.',
     Subdomain: 'Sous-domaine',
     'Customize theme': 'Personnaliser le thème',
     "When disabled, the root account's theme is inherited.":
@@ -646,6 +658,10 @@ const newKeys = {
       'Résultat non conservé ; relancez le test',
   },
   ja: {
+    'Saved about {{percent}}': '約{{percent}}お得',
+    'At official rates ≈ {{price}}': '公式料金で約{{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      '当サイトに登録された公式料金で換算すると、本日残高で支払った利用分は約{{official}}です。実際の引き落としは{{spent}}で、約{{saved}}節約できました。',
     Subdomain: 'サブドメイン',
     'Customize theme': 'テーマをカスタマイズ',
     "When disabled, the root account's theme is inherited.":
@@ -853,6 +869,10 @@ const newKeys = {
       '結果を保持できませんでした。もう一度実行してください',
   },
   ru: {
+    'Saved about {{percent}}': 'Экономия ≈ {{percent}}',
+    'At official rates ≈ {{price}}': 'Офиц. тариф ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      'По официальным тарифам, указанным на сайте, сегодняшнее использование за счёт баланса стоило бы около {{official}}. Списано {{spent}}, экономия — примерно {{saved}}.',
     Subdomain: 'Поддомен',
     'Customize theme': 'Настроить тему',
     "When disabled, the root account's theme is inherited.":
@@ -1063,6 +1083,10 @@ const newKeys = {
       'Результат не сохранён; запустите тест снова',
   },
   vi: {
+    'Saved about {{percent}}': 'Tiết kiệm ≈ {{percent}}',
+    'At official rates ≈ {{price}}': 'Giá niêm yết ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      'Theo giá chính thức được lưu trên trang, mức sử dụng thanh toán từ số dư hôm nay có giá khoảng {{official}}. Bạn đã trả {{spent}}, tiết kiệm khoảng {{saved}}.',
     Subdomain: 'Tên miền phụ',
     'Customize theme': 'Tùy chỉnh giao diện',
     "When disabled, the root account's theme is inherited.":
@@ -1272,6 +1296,10 @@ const newKeys = {
     'Result not retained; run again': 'Kết quả không được lưu; hãy chạy lại',
   },
   'zh-TW': {
+    'Saved about {{percent}}': '約省 {{percent}}',
+    'At official rates ≈ {{price}}': '按官方價約 {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      '按本站記錄的官方參考價估算，今日用餘額支付的用量約需 {{official}}，實際扣除 {{spent}}，約節省 {{saved}}。',
     Subdomain: '子網域',
     'Customize theme': '自訂主題',
     "When disabled, the root account's theme is inherited.":
@@ -4594,6 +4622,7 @@ const retiredKeys = new Set([
   'Compare response times and success rates across groups. Switch the time range to see how stable each group has been.',
   'Compare model capabilities and prices here. Copy a model ID to use in your app.',
   'Choose a client and check the models. Only select One-click import below if you want to open CC Switch and send it this configuration.',
+  "At published API rates, today's usage would cost about {{official}}. Your balance was charged {{spent}}, saving you about {{saved}}.",
   ', original price:',
   'Model ranking source',
   'Ask an administrator to configure the server address before setting a subdomain.',

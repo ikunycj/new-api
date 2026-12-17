@@ -28,6 +28,11 @@ export interface ConsoleChartRange {
   end_timestamp: number
 }
 
+export interface BalanceUsage {
+  wallet_quota: number
+  official_usd?: number
+}
+
 export interface QuotaDataItem {
   id?: number
   user_id?: number

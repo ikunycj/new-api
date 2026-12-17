@@ -2,8 +2,10 @@ package model
 
 import (
 	"context"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -76,9 +78,137 @@ func hourlyUsage(tx *gorm.DB, start, end int64, dims string, ids []int) ([]*Quot
 	return rows, nil
 }
 
-func GetQuotaDataByUserId(userId int, startTime, endTime int64) ([]*QuotaData, error) {
+type BalanceUsage struct {
+	WalletQuota int64    `json:"wallet_quota"`
+	OfficialUSD *float64 `json:"official_usd,omitempty"`
+}
+
+// GetUserQuotaUsage keeps the optional wallet comparison and hourly chart on
+// the same publication, including transactions that committed late.
+func GetUserQuotaUsage(ctx context.Context, userID int, startTime, endTime int64, includeBalance bool) ([]*QuotaData, *BalanceUsage, error) {
 	start, end := completeConsoleBuckets(startTime, endTime+1, consoleSliceSeconds)
-	return hourlyUsage(LOG_DB, start, end, "user_id,model_name", []int{userId})
+	if !includeBalance {
+		rows, err := hourlyUsage(LOG_DB.WithContext(ctx), start, end, "user_id,model_name", []int{userID})
+		return rows, nil, err
+	}
+	var rows []*QuotaData
+	var balance *BalanceUsage
+	err := consoleReadSnapshot(ctx, LOG_DB, func(tx *gorm.DB) error {
+		var state usageProgress
+		if err := tx.First(&state, 1).Error; err != nil {
+			return err
+		}
+		coversStart := start >= state.FromAt
+		start, end = max(start, state.FromAt), min(end, state.UntilAt)
+		if start >= end {
+			rows = []*QuotaData{}
+			return nil
+		}
+		var err error
+		rows, err = hourlyUsage(tx, start, end, "user_id,model_name", []int{userID})
+		if err != nil || !coversStart {
+			return err
+		}
+		balance, err = readBalanceUsage(tx, userID, start, end, state, rows)
+		return err
+	})
+	return rows, balance, err
+}
+
+func readBalanceUsage(tx *gorm.DB, userID int, start, end int64, state usageProgress, rows []*QuotaData) (*BalanceUsage, error) {
+	// Funding is recorded in the log and the immutable price in the event.
+	// Start with the user's indexed logs, then match events by primary key.
+	events := tx.Table("logs AS l").
+		Joins("JOIN usage_events AS e ON e.event_id=l.event_id").
+		Where("l.user_id=? AND l.created_at>=? AND l.created_at<? AND l.type IN ?", userID, start, end, []int{LogTypeConsume, LogTypeRefund}).
+		Where("e.user_id=? AND e.occurred_at>=? AND e.occurred_at<?", userID, start, end).
+		Where("txid_visible_in_snapshot(e.ingest_xid, ?::txid_snapshot)", state.Snapshot).
+		Select(`e.task_id, e.kind=? AS consumed, e.origin=? AND e.quota>0 AS paid,
+			e.quota, e.base_usd, e.price_error, e.group_ratio,
+			COALESCE(NULLIF(l.other,'')::json->>'billing_source','') AS source,
+			NULLIF(l.other,'')::json AS info`, LogTypeConsume, UsageCustomer)
+
+	// Only net a refund against the same task. No task ID or a charge from
+	// another day leaves the wallet movement known but its comparison unknown.
+	var groups []struct {
+		TaskID, Source                       string
+		Paid, Unpriced                       bool
+		Requests, Refunds, Charged, Refunded int64
+		BaseUSD                              decimal.Decimal
+	}
+	err := tx.Table("(?) AS actions", events).
+		Select(`task_id, source, paid, COUNT(*) FILTER (WHERE consumed) AS requests,
+			COUNT(*) FILTER (WHERE NOT consumed) AS refunds,
+			SUM(CASE WHEN consumed THEN quota ELSE 0 END) AS charged,
+			SUM(CASE WHEN consumed THEN 0 ELSE quota END) AS refunded,
+			SUM(CASE WHEN consumed THEN base_usd ELSE 0 END) AS base_usd,
+			bool_or(consumed AND (price_error<>'' OR COALESCE(base_usd,0)<=0
+				OR COALESCE(info->>'violation_fee','')='true'
+				OR info->'admin_info'->'quota_saturation' IS NOT NULL))
+			OR (task_id<>'' AND MIN(group_ratio) FILTER (WHERE consumed)
+				<> MAX(group_ratio) FILTER (WHERE consumed)) AS unpriced`).
+		Group("task_id,source,paid").Scan(&groups).Error
+	if err != nil {
+		return nil, err
+	}
+
+	var balance BalanceUsage
+	var requests, refunds int64
+	var official decimal.Decimal
+	priced := true
+	for _, group := range groups {
+		requests += group.Requests
+		refunds += group.Refunds
+		if !group.Paid || group.Source == "subscription" {
+			continue
+		}
+		// An empty source denotes wallet billing for synchronous calls.
+		// Older async logs did not distinguish subscriptions from wallets.
+		if group.Source != "wallet" && (group.Source != "" || group.TaskID != "") {
+			return nil, nil
+		}
+		net := group.Charged - group.Refunded
+		balance.WalletQuota += net
+		if group.Unpriced || net < 0 || (group.Refunded > 0 && group.TaskID == "") {
+			priced = false
+		} else if group.Refunded == 0 {
+			official = official.Add(group.BaseUSD)
+		} else if net > 0 {
+			// The task's original multiplier applies to its partial refund.
+			official = official.Add(group.BaseUSD.Mul(decimal.NewFromInt(net)).DivRound(decimal.NewFromInt(group.Charged), 18))
+		}
+	}
+	for _, row := range rows {
+		requests -= int64(row.Count)
+	}
+	if requests != 0 {
+		// Diagnostic detail may have expired. Its payment source is unknown.
+		return nil, nil
+	}
+	// Only fully published days are eligible for log cleanup. Refunds are
+	// not counted by the hourly projection, so check those events separately.
+	if start < localDayStart(time.Unix(state.UntilAt, 0)) {
+		var publishedRefunds int64
+		err := tx.Model(&UsageEvent{}).
+			Where("user_id=? AND kind=? AND occurred_at>=? AND occurred_at<?", userID, LogTypeRefund, start, end).
+			Where("txid_visible_in_snapshot(ingest_xid, ?::txid_snapshot)", state.Snapshot).
+			Count(&publishedRefunds).Error
+		if err != nil || publishedRefunds != refunds {
+			return nil, err
+		}
+	}
+	if !priced || balance.WalletQuota <= 0 {
+		return &balance, nil
+	}
+	var gaps int64
+	if err := mainForUsageRead(tx).Model(&UsageIncident{}).Where("resolved_at=0 AND start_at<? AND end_at>?", end, start).Count(&gaps).Error; err != nil {
+		return nil, err
+	}
+	if gaps == 0 {
+		usd := official.InexactFloat64()
+		balance.OfficialUSD = &usd
+	}
+	return &balance, nil
 }
 
 func GetUserQuotaSummary(userId int) (summary UserQuotaSummary, err error) {

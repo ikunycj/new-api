@@ -4094,11 +4094,15 @@
       "get": {
         "summary": "获取个人额度数据",
         "deprecated": false,
-        "description": "🔐 需要登录（User权限）",
+        "description": "🔐 需要登录（User权限）。请求余额统计时，响应可在 data 同级返回 balance_usage。wallet_quota 是钱包净扣额度，official_usd 是按模型基础价估算的美元金额。无法可靠估算时省略 official_usd，无法区分付款来源时省略 balance_usage。",
         "tags": [
           "数据统计"
         ],
-        "parameters": [],
+        "parameters": [
+          { "name": "start_timestamp", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64" }, "description": "起始时间戳（秒）" },
+          { "name": "end_timestamp", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64" }, "description": "结束时间戳（秒，包含）" },
+          { "name": "include_balance_usage", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "同时读取个人余额消耗及官方参考价" }
+        ],
         "responses": {
           "200": {
             "description": "成功",
