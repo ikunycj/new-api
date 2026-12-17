@@ -132,17 +132,7 @@ func TryTieredSettle(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenP
 		return false, 0, nil
 	}
 
-	requestInput := billingexpr.RequestInput{}
-	if relayInfo.BillingRequestInput != nil {
-		requestInput = *relayInfo.BillingRequestInput
-	}
-	if relayInfo.BillingImageCount != nil {
-		requestInput.ImageCount = relayInfo.BillingImageCount
-	} else if snap.EstimatedImageCount != nil {
-		requestInput.ImageCount = snap.EstimatedImageCount
-	}
-
-	tr, err := billingexpr.ComputeTieredQuotaWithRequest(snap, params, requestInput)
+	tr, err := computeTieredQuota(relayInfo, params)
 	if err != nil {
 		quota = relayInfo.FinalPreConsumedQuota
 		if quota <= 0 {
@@ -157,6 +147,25 @@ func TryTieredSettle(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenP
 	noteQuotaClamp(relayInfo, tr.Clamp)
 
 	return true, tr.ActualQuotaAfterGroup, &tr
+}
+
+// computeTieredQuota evaluates the frozen expression with the request context
+// captured during the initial pre-consume. Realtime pre-consume and final
+// settlement must share this calculation so a tiered realtime session cannot
+// bypass incremental quota reservations.
+func computeTieredQuota(relayInfo *relaycommon.RelayInfo, params billingexpr.TokenParams) (billingexpr.TieredResult, error) {
+	snap := relayInfo.TieredBillingSnapshot
+	requestInput := billingexpr.RequestInput{}
+	if relayInfo.BillingRequestInput != nil {
+		requestInput = *relayInfo.BillingRequestInput
+	}
+	if relayInfo.BillingImageCount != nil {
+		requestInput.ImageCount = relayInfo.BillingImageCount
+	} else if snap.EstimatedImageCount != nil {
+		requestInput.ImageCount = snap.EstimatedImageCount
+	}
+
+	return billingexpr.ComputeTieredQuotaWithRequest(snap, params, requestInput)
 }
 
 func isFixedPriceSettlement(info *relaycommon.RelayInfo, result *billingexpr.TieredResult) bool {
