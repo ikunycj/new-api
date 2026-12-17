@@ -1,11 +1,15 @@
 package controller
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -69,9 +73,11 @@ type channelMonitorResponse struct {
 }
 
 type groupStatusResponse struct {
+	LogoType            int                            `json:"logo_type"`
 	Id                  int                            `json:"id"`
 	PricingGroup        string                         `json:"pricing_group"`
 	TestModel           string                         `json:"test_model"`
+	TestModels          []string                       `json:"test_models"`
 	IntervalSeconds     int                            `json:"interval_seconds"`
 	Status              string                         `json:"status"`
 	LatestLatencyMs     *int                           `json:"latest_latency_ms"`
@@ -83,6 +89,7 @@ type groupStatusResponse struct {
 	CanTest             bool                           `json:"can_test"`
 	UserTestAvailableAt *int64                         `json:"user_test_available_at"`
 	RecentResults       []channelMonitorResultResponse `json:"recent_results"`
+	LatestIQTest        *model.ChannelIQTestSummary    `json:"latest_iq_test"`
 }
 
 type groupStatusTestResultResponse struct {
@@ -143,6 +150,7 @@ func channelMonitorViewToResponse(view *service.ChannelMonitorView) channelMonit
 func channelMonitorViewToGroupStatus(view *service.ChannelMonitorView) groupStatusResponse {
 	monitor := view.Monitor
 	response := groupStatusResponse{
+		LogoType:            ratio_setting.GetPricingGroupLogoType(monitor.PricingGroup),
 		Id:                  monitor.Id,
 		PricingGroup:        monitor.PricingGroup,
 		TestModel:           monitor.TestModel,
@@ -351,9 +359,37 @@ func GetGroupStatus(c *gin.Context) {
 		respondChannelMonitorError(c, err)
 		return
 	}
+	groups := make([]string, 0, len(views))
+	for _, view := range views {
+		if view.Monitor.Enabled {
+			groups = append(groups, view.Monitor.PricingGroup)
+		}
+	}
+	models, err := service.UserMonitorTestModels(c.GetInt("id"), groups)
+	if err != nil {
+		respondChannelMonitorError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
 	items := make([]groupStatusResponse, 0, len(views))
 	for _, view := range views {
-		items = append(items, channelMonitorViewToGroupStatus(view))
+		item := channelMonitorViewToGroupStatus(view)
+		item.TestModels = models[item.PricingGroup]
+		if item.TestModels == nil {
+			item.TestModels = []string{}
+		}
+		latestIQTest, err := model.LatestGroupStatusChannelIQTestRun(c.Request.Context(), view.Monitor.Id, false)
+		if err != nil {
+			respondChannelMonitorError(c, err)
+			return
+		}
+		if latestIQTest != nil {
+			item.LatestIQTest = &model.ChannelIQTestSummary{
+				ID: latestIQTest.ID, Engine: latestIQTest.Engine, TestModel: latestIQTest.TestModel,
+				CompletedAt: latestIQTest.CompletedAt, Status: latestIQTest.Status, Analysis: latestIQTest.Analysis, ErrorMessage: groupStatusIQTestErrorMessage(latestIQTest.Status),
+			}
+		}
+		items = append(items, item)
 	}
 	common.ApiSuccess(c, gin.H{"items": items})
 }
@@ -363,8 +399,19 @@ func RunGroupStatusTest(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := service.RunUserChannelMonitorTest(c.Request.Context(), id, ProbePricingGroupChannel)
+	var request struct {
+		TestModel *string `json:"test_model"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &request); err != nil && !errors.Is(err, io.EOF) {
+		common.ApiError(c, err)
+		return
+	}
+	result, err := service.RunUserChannelMonitorTest(c.Request.Context(), c.GetInt("id"), id, request.TestModel, ProbePricingGroupChannel)
 	if err != nil {
+		if errors.Is(err, service.ErrChannelMonitorTestModelUnavailable) {
+			common.ApiErrorI18n(c, i18n.MsgChannelTestModelUnavailable)
+			return
+		}
 		var cooldownErr *service.ChannelMonitorUserTestCooldownError
 		if errors.As(err, &cooldownErr) {
 			retryAfter := cooldownErr.NextTestAt - common.GetTimestamp()
@@ -397,4 +444,140 @@ func RunGroupStatusTest(c *gin.Context) {
 		"cooldown_seconds": service.ChannelMonitorUserTestCooldownSeconds,
 		"next_test_at":     result.NextTestAt,
 	})
+}
+
+type groupStatusIQTestRequest struct {
+	Engine    string  `json:"engine"`
+	TestModel *string `json:"test_model"`
+}
+
+type groupStatusIQTestRunResponse struct {
+	ID           int64           `json:"id"`
+	Engine       string          `json:"engine"`
+	TestModel    string          `json:"model"`
+	CompletedAt  int64           `json:"completed_at"`
+	DurationMs   *int64          `json:"duration_ms,omitempty"`
+	Status       string          `json:"status"`
+	Analysis     model.JSONValue `json:"analysis,omitempty"`
+	HTML         string          `json:"html,omitempty"`
+	ErrorMessage string          `json:"error_message,omitempty"`
+}
+
+func groupStatusIQTestErrorMessage(status string) string {
+	switch status {
+	case model.IQTestFailed:
+		return "智商测试失败"
+	case model.IQTestInconclusive:
+		return "测试完成，未能判断模型表现"
+	default:
+		return ""
+	}
+}
+
+func groupStatusIQTestRunToResponse(run *model.ChannelIQTestRun) groupStatusIQTestRunResponse {
+	return groupStatusIQTestRunResponse{
+		ID: run.ID, Engine: run.Engine, TestModel: run.TestModel,
+		CompletedAt: run.CompletedAt, DurationMs: run.DurationMs,
+		Status: run.Status, Analysis: run.Analysis, HTML: run.HTML, ErrorMessage: groupStatusIQTestErrorMessage(run.Status),
+	}
+}
+
+func RunGroupStatusIQTest(c *gin.Context) {
+	id, ok := parseChannelMonitorId(c)
+	if !ok {
+		return
+	}
+	var request groupStatusIQTestRequest
+	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	engine := normalizeChannelIQTestEngine(request.Engine)
+	if engine == "" {
+		common.ApiErrorMsg(c, "无效的智商测试引擎")
+		return
+	}
+	userID := c.GetInt("id")
+	result, err := service.RunUserChannelMonitorIQTest(c.Request.Context(), userID, id, request.TestModel, func(ctx context.Context, channel *model.Channel, monitor *model.ChannelMonitor) (*model.ChannelIQTestRun, error) {
+		testUserID, err := resolveChannelTestUserID(c)
+		if err != nil {
+			return nil, err
+		}
+		startedAt := time.Now()
+		var test testResult
+		if engine == channelIQTestEngineFingerprint {
+			test = testChannelWithFingerprint(ctx, channel, testUserID, monitor.TestModel, "", model.UsageProbe, monitor.PricingGroup, common.GetPointer(channelProbeLogGroupRatio))
+		} else {
+			test = testChannelWithPromptEngine(ctx, channel, testUserID, monitor.TestModel, "", false, model.UsageProbe, monitor.PricingGroup, channelIQTestPrompt, engine, common.GetPointer(channelProbeLogGroupRatio))
+		}
+		return test.iqTestRun(channel.Id, monitor.TestModel, engine, time.Since(startedAt))
+	})
+	if err != nil {
+		if errors.Is(err, service.ErrChannelMonitorTestModelUnavailable) {
+			common.ApiErrorI18n(c, i18n.MsgChannelTestModelUnavailable)
+			return
+		}
+		var iqTestErr *service.ChannelMonitorIQTestError
+		if errors.As(err, &iqTestErr) {
+			common.ApiErrorMsg(c, "智商测试暂时无法完成")
+			return
+		}
+		var cooldownErr *service.ChannelMonitorUserTestCooldownError
+		if errors.As(err, &cooldownErr) {
+			retryAfter := cooldownErr.NextTestAt - common.GetTimestamp()
+			if retryAfter < 1 {
+				retryAfter = 1
+			}
+			c.JSON(http.StatusTooManyRequests, gin.H{
+				"success": false,
+				"message": "IQ test is cooling down",
+				"data":    gin.H{"retry_after": retryAfter, "next_test_at": cooldownErr.NextTestAt},
+			})
+			return
+		}
+		if errors.Is(err, service.ErrChannelMonitorUserTestUnavailable) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "monitor not found"})
+			return
+		}
+		common.ApiErrorMsg(c, "智商测试暂时无法完成")
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	common.ApiSuccess(c, gin.H{
+		"result":       groupStatusIQTestRunToResponse(result.Run),
+		"next_test_at": result.NextTestAt,
+	})
+}
+
+func GetLatestGroupStatusIQTest(c *gin.Context) {
+	id, ok := parseChannelMonitorId(c)
+	if !ok {
+		return
+	}
+	monitor, err := model.GetChannelMonitorByID(id)
+	if err != nil {
+		respondChannelMonitorError(c, err)
+		return
+	}
+	if !monitor.Visible {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "monitor not found"})
+		return
+	}
+	run, err := model.LatestGroupStatusChannelIQTestRun(c.Request.Context(), monitor.Id, true)
+	if err != nil {
+		respondChannelMonitorError(c, err)
+		return
+	}
+	if run != nil && ((run.Engine != channelIQTestEnginePelican && run.Engine != channelIQTestEngineFingerprint) ||
+		(run.Status != model.IQTestSucceeded && run.Status != model.IQTestFailed && run.Status != model.IQTestInconclusive)) {
+		common.ApiSuccess(c, gin.H{"result": nil})
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	var response *groupStatusIQTestRunResponse
+	if run != nil {
+		result := groupStatusIQTestRunToResponse(run)
+		response = &result
+	}
+	common.ApiSuccess(c, gin.H{"result": response})
 }

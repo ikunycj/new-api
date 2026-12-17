@@ -74,7 +74,7 @@ SESSION_SECRET=replace-with-a-stable-random-secret
 CRYPTO_SECRET=replace-with-another-stable-random-secret
 ```
 
-不要把真实密钥提交到 Git。首次使用空库时，先构建镜像并等待 PostgreSQL 就绪。`/db-init` 只在新库运行一次。已有数据的实例参照[离线切换流程](docs/design/database-usage-design.md)。
+不要把真实密钥提交到 Git。首次使用空库时，先构建镜像并等待 PostgreSQL 就绪。`/db-init` 只在新库运行一次。主节点每次启动会自动补齐当前模型的结构性迁移，历史用量切换仍参照[离线切换流程](docs/design/database-usage-design.md)。
 
 ```bash
 docker compose build new-api

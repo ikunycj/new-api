@@ -251,7 +251,7 @@ export interface ChannelIQTestRun {
   channel_id: number
   model: string
   engine: ChannelIQTestEngine
-  source: 'manual' | 'automatic' | 'snapshot'
+  source: 'manual' | 'automatic' | 'snapshot' | 'group_status'
   completed_at: number
   duration_ms?: number
   status: 'success' | 'error' | 'inconclusive'

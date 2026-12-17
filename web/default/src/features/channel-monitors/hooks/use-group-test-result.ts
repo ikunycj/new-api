@@ -23,6 +23,9 @@ import type { GroupStatusTestResponse } from '../types'
 export const getGroupTestKey = (id: number | undefined) =>
   ['group-status', 'test', id] as const
 
+export const getGroupIQTestKey = (id: number | undefined) =>
+  ['group-status', 'test', id, 'iq'] as const
+
 export function useGroupTestResult(id: number) {
   const results = useMutationState({
     filters: {

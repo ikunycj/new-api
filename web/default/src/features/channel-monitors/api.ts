@@ -28,6 +28,8 @@ import type {
   ChannelMonitorSettingsPayload,
   GroupStatusMonitor,
   GroupStatusTestResponse,
+  GroupIQTestResponse,
+  GroupIQTestResult,
   PricingGroupMetrics,
 } from './types'
 
@@ -108,15 +110,34 @@ export class GroupStatusTestCooldownError extends Error {
   }
 }
 
-export async function runGroupStatusTest(
-  id: number
+export function runGroupStatusTest(
+  id: number,
+  testModel?: string
 ): Promise<GroupStatusTestResponse> {
+  return postGroupTest(`/api/group-status/${id}/test`, {
+    test_model: testModel,
+  })
+}
+
+export function runGroupIQTest(
+  id: number,
+  engine: GroupIQTestResult['engine'],
+  testModel?: string
+): Promise<GroupIQTestResponse> {
+  return postGroupTest(`/api/group-status/${id}/iq-test`, {
+    engine,
+    test_model: testModel,
+  })
+}
+
+async function postGroupTest<T>(
+  url: string,
+  body: { engine?: GroupIQTestResult['engine']; test_model?: string }
+): Promise<T> {
   try {
-    const response = await api.post<ApiResponse<GroupStatusTestResponse>>(
-      `/api/group-status/${id}/test`,
-      undefined,
-      { skipErrorHandler: true }
-    )
+    const response = await api.post<ApiResponse<T>>(url, body, {
+      skipErrorHandler: true,
+    })
     return requireData(response.data)
   } catch (error) {
     if (isAxiosError(error) && error.response?.status === 429) {
@@ -132,4 +153,13 @@ export async function runGroupStatusTest(
     }
     throw error
   }
+}
+
+export async function getLatestGroupIQTest(
+  id: number
+): Promise<GroupIQTestResult | null> {
+  const response = await api.get<
+    ApiResponse<{ result: GroupIQTestResult | null }>
+  >(`/api/group-status/${id}/iq-test/latest`, { skipErrorHandler: true })
+  return requireData(response.data).result
 }

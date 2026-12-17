@@ -2,6 +2,7 @@ package ratio_setting
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -142,6 +144,7 @@ func DefaultPricingGroupRoutingStrategies() map[string]PricingGroupRoutingStrate
 }
 
 type PricingGroupConfiguration struct {
+	GroupLogoTypes          map[string]int
 	GroupRatios             map[string]float64
 	GroupEnabled            map[string]bool
 	GroupDisplayNames       map[string]string
@@ -154,6 +157,7 @@ type PricingGroupConfiguration struct {
 }
 
 type pricingGroupSnapshot struct {
+	groupLogoTypes          map[string]int
 	groupRatios             map[string]float64
 	groupEnabled            map[string]bool
 	groupRemarks            map[string]string
@@ -185,6 +189,7 @@ var groupRatioSetting GroupRatioSetting
 func init() {
 	pricingGroupDisplayNamesValue.Store(map[string]string{})
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		nil,
 		defaultGroupRatio,
 		defaultPricingGroupEnabled(defaultGroupRatio),
 		map[string]string{},
@@ -209,6 +214,7 @@ func init() {
 }
 
 func newPricingGroupSnapshot(
+	logoTypes map[string]int,
 	ratios map[string]float64,
 	enabled map[string]bool,
 	remarks map[string]string,
@@ -219,7 +225,12 @@ func newPricingGroupSnapshot(
 	modelAllowlist map[string][]string,
 ) *pricingGroupSnapshot {
 	ratioCopy := make(map[string]float64, len(ratios))
+	groupLogoTypes := make(map[string]int, len(ratios))
 	for group, ratio := range ratios {
+		groupLogoTypes[group] = logoTypes[group]
+		if groupLogoTypes[group] == 0 {
+			groupLogoTypes[group] = constant.ChannelTypeAdvancedCustom
+		}
 		ratioCopy[group] = ratio
 	}
 	enabledCopy := make(map[string]bool, len(enabled))
@@ -279,6 +290,7 @@ func newPricingGroupSnapshot(
 	ordered = append(ordered, remaining...)
 
 	return &pricingGroupSnapshot{
+		groupLogoTypes:          groupLogoTypes,
 		groupRatios:             ratioCopy,
 		groupEnabled:            enabledCopy,
 		groupRemarks:            remarksCopy,
@@ -337,6 +349,14 @@ func GetGroupRatioCopy() map[string]float64 {
 		result[group] = ratio
 	}
 	return result
+}
+
+func GetPricingGroupLogoType(name string) int {
+	return currentPricingGroupSnapshot().groupLogoTypes[name]
+}
+
+func GetPricingGroupLogoTypesCopy() map[string]int {
+	return maps.Clone(currentPricingGroupSnapshot().groupLogoTypes)
 }
 
 func ContainsGroupRatio(name string) bool {
@@ -436,6 +456,7 @@ func UpdatePricingGroupRemarkByJSONString(jsonStr string) error {
 		return err
 	}
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		remarks,
@@ -478,6 +499,7 @@ func UpdatePricingGroupEnabledByJSONString(jsonStr string) error {
 		return err
 	}
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		enabled,
 		snapshot.groupRemarks,
@@ -522,6 +544,7 @@ func UpdateGroupRatioByJSONString(jsonStr string) error {
 		return err
 	}
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupLogoTypes,
 		ratios,
 		enabled,
 		snapshot.groupRemarks,
@@ -641,6 +664,7 @@ func UpdatePricingGroupRoutingStrategyByJSONString(jsonStr string) error {
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	snapshot := currentPricingGroupSnapshot()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		snapshot.groupRemarks,
@@ -670,6 +694,7 @@ func UpdatePricingGroupRetryPolicyByJSONString(jsonStr string) error {
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	snapshot := currentPricingGroupSnapshot()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		snapshot.groupRemarks,
@@ -689,6 +714,7 @@ func ApplyPricingGroupConfiguration(configuration *PricingGroupConfiguration) {
 	pricingGroupSnapshotUpdateMutex.Lock()
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		configuration.GroupLogoTypes,
 		configuration.GroupRatios,
 		configuration.GroupEnabled,
 		configuration.GroupRemarks,
@@ -755,14 +781,29 @@ func ParsePricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, groupOrder
 		return nil, err
 	}
 	var modelAllowlist map[string][]string
-	if len(optionalJSON) > 2 {
+	if len(optionalJSON) > 2 && optionalJSON[2] != "" {
 		modelAllowlist, err = ParsePricingGroupModelAllowlist(optionalJSON[2], ratioMap)
 		if err != nil {
 			return nil, err
 		}
 	}
 
+	var groupLogoTypes map[string]int
+	if len(optionalJSON) > 3 {
+		if err := common.UnmarshalJsonStr(optionalJSON[3], &groupLogoTypes); err != nil || groupLogoTypes == nil {
+			return nil, errors.New("分组图标必须是渠道类型编号组成的 JSON 对象")
+		}
+		if err := validatePricingGroupMapCoverage("分组图标", ratioMap, groupLogoTypes); err != nil {
+			return nil, err
+		}
+		for name, logoType := range groupLogoTypes {
+			if _, ok := constant.ChannelTypeNames[logoType]; !ok || logoType == constant.ChannelTypeUnknown {
+				return nil, errors.New("分组 " + name + " 的图标类型无效")
+			}
+		}
+	}
 	return &PricingGroupConfiguration{
+		GroupLogoTypes:          groupLogoTypes,
 		GroupRatios:             ratioMap,
 		GroupEnabled:            enabledMap,
 		GroupDisplayNames:       displayNames,
@@ -836,7 +877,15 @@ func ParsePersistedPricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, g
 		}
 	}
 
+	var groupLogoTypes map[string]int
+	if len(optionalJSON) > 3 {
+		if err := common.UnmarshalJsonStr(optionalJSON[3], &groupLogoTypes); err != nil {
+			return nil, err
+		}
+	}
+
 	snapshot := newPricingGroupSnapshot(
+		groupLogoTypes,
 		ratioMap,
 		enabledMap,
 		remarks,
@@ -848,6 +897,7 @@ func ParsePersistedPricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, g
 	)
 
 	return &PricingGroupConfiguration{
+		GroupLogoTypes:          snapshot.groupLogoTypes,
 		GroupRatios:             snapshot.groupRatios,
 		GroupEnabled:            snapshot.groupEnabled,
 		GroupDisplayNames:       displayNames,
@@ -1158,6 +1208,7 @@ func UpdatePricingGroupOrderByJSONString(jsonStr string) error {
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	snapshot := currentPricingGroupSnapshot()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		snapshot.groupRemarks,

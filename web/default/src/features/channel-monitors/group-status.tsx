@@ -55,6 +55,7 @@ import { getPricingGroups } from '@/features/channels/api'
 import { useIsAdmin } from '@/hooks/use-admin'
 import { getUserGroups } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getGroupStatus } from './api'
 import { GroupTestButton } from './components/group-test-button'
@@ -72,9 +73,10 @@ type GroupStatusPanelProps = {
 
 export function GroupStatusPanel(props: GroupStatusPanelProps) {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const isAdmin = useIsAdmin()
   const userGroupsQuery = useQuery({
-    queryKey: ['user-groups'],
+    queryKey: ['user-groups', userId],
     queryFn: getUserGroups,
     enabled: !isAdmin,
     staleTime: 0,
@@ -87,7 +89,7 @@ export function GroupStatusPanel(props: GroupStatusPanelProps) {
   })
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000))
   const statusQuery = useQuery({
-    queryKey: ['group-status'],
+    queryKey: ['group-status', userId],
     queryFn: getGroupStatus,
     staleTime: Infinity,
     gcTime: 0,

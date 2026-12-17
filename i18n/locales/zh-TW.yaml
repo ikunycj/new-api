@@ -163,6 +163,8 @@ channel.no_valid_upstream: "無有效上游管道"
 channel.upstream_saturated: "當前分組上游負載已飽和，請稍後再試"
 channel.get_available_failed: "獲取分組 {{.Group}} 下模型 {{.Model}} 的可用管道失敗"
 
+channel.test_model_unavailable: "所選模型無法用於本次測試，請重新選擇"
+
 # Model messages
 model.name_empty: "模型名稱不能為空"
 model.name_exists: "模型名稱已存在"

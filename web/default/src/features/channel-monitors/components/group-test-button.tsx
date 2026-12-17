@@ -33,6 +33,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { GroupStatusTestCooldownError, runGroupStatusTest } from '../api'
 import { getGroupTestKey } from '../hooks/use-group-test-result'
 import type { GroupStatusMonitor, GroupStatusTestResponse } from '../types'
+import { GroupTestModelDialog } from './group-test-model-dialog'
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
@@ -42,6 +43,7 @@ type GroupTestButtonProps = Pick<
 > & {
   monitor?: GroupStatusMonitor
   label?: string
+  groupName?: string
 }
 
 export function GroupTestButton(props: GroupTestButtonProps) {
@@ -50,15 +52,25 @@ export function GroupTestButton(props: GroupTestButtonProps) {
   const monitorId = props.monitor?.id
   const mutationKey = getGroupTestKey(monitorId)
   const [now, setNow] = useState(nowSeconds)
+  const [choosingModel, setChoosingModel] = useState(false)
   const testMutation = useMutation({
     mutationKey,
-    mutationFn: runGroupStatusTest,
-    onSuccess: async (response) => {
+    mutationFn: ({ id, testModel }: { id: number; testModel?: string }) =>
+      runGroupStatusTest(id, testModel),
+    onSuccess: async (response, { testModel }) => {
       await queryClient.invalidateQueries({ queryKey: ['group-status'] })
+      const description =
+        testModel &&
+        [
+          testModel,
+          response.result.latency_ms > 0 && `${response.result.latency_ms} ms`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       if (response.result.success) {
-        toast.success(t('Availability test succeeded'))
+        toast.success(t('Availability test succeeded'), { description })
       } else {
-        toast.error(t('Availability test failed'))
+        toast.error(t('Availability test failed'), { description })
       }
     },
     onError: (error) => {
@@ -74,7 +86,7 @@ export function GroupTestButton(props: GroupTestButtonProps) {
     },
   })
   const tests = useMutationState({
-    filters: { mutationKey, exact: true },
+    filters: { mutationKey, exact: false },
     select: (mutation) => {
       const error = mutation.state.error
       const response = mutation.state.data as
@@ -82,6 +94,7 @@ export function GroupTestButton(props: GroupTestButtonProps) {
         | undefined
       return {
         pending: mutation.state.status === 'pending',
+        isIQTest: mutation.options.mutationKey?.includes('iq') ?? false,
         nextTestAt:
           error instanceof GroupStatusTestCooldownError
             ? error.nextTestAt
@@ -90,6 +103,9 @@ export function GroupTestButton(props: GroupTestButtonProps) {
     },
   })
   const isPending = tests.some((test) => test.pending)
+  const isAvailabilityPending = tests.some(
+    (test) => test.pending && !test.isIQTest
+  )
   const nextTestAt = Math.max(
     props.monitor?.user_test_available_at ?? 0,
     ...tests.map((test) => test.nextTestAt)
@@ -109,38 +125,52 @@ export function GroupTestButton(props: GroupTestButtonProps) {
     label = t('Test again in {{seconds}}s', { seconds: retrySeconds })
     icon = <HugeiconsIcon icon={ClockIcon} data-icon='inline-start' />
   }
-  if (isPending) {
+  if (isAvailabilityPending) {
     label = t('Testing...')
     icon = <Spinner data-icon='inline-start' />
   }
 
+  const disabled = !props.monitor?.can_test || isPending || retrySeconds > 0
   return (
-    <Button
-      type='button'
-      variant='outline'
-      size={props.size}
-      className={props.className}
-      disabled={!props.monitor?.can_test || isPending || retrySeconds > 0}
-      onClick={() => {
-        if (
-          monitorId !== undefined &&
-          !queryClient.isMutating({ mutationKey, exact: true })
-        ) {
-          testMutation.mutate(monitorId)
-        }
-      }}
-    >
-      {icon}
-      {props.size === 'xs' && retrySeconds > 0 && !isPending ? (
-        <>
-          <span aria-hidden='true'>
-            {t('{{value}}s', { value: retrySeconds })}
-          </span>
-          <span className='sr-only'>{label}</span>
-        </>
-      ) : (
-        label
+    <>
+      <Button
+        type='button'
+        variant='outline'
+        size={props.size}
+        className={props.className}
+        aria-haspopup='dialog'
+        disabled={disabled}
+        onClick={() => setChoosingModel(true)}
+      >
+        {icon}
+        {props.size === 'xs' && retrySeconds > 0 && !isPending ? (
+          <>
+            <span aria-hidden='true'>
+              {t('{{value}}s', { value: retrySeconds })}
+            </span>
+            <span className='sr-only'>{label}</span>
+          </>
+        ) : (
+          label
+        )}
+      </Button>
+      {choosingModel && props.monitor && (
+        <GroupTestModelDialog
+          monitor={props.monitor}
+          groupName={props.groupName}
+          title={t('Availability test')}
+          disabled={disabled}
+          onClose={() => setChoosingModel(false)}
+          onStart={(testModel) => {
+            if (
+              monitorId !== undefined &&
+              !queryClient.isMutating({ mutationKey, exact: false })
+            ) {
+              testMutation.mutate({ id: monitorId, testModel })
+            }
+          }}
+        />
       )}
-    </Button>
+    </>
   )
 }

@@ -21,6 +21,7 @@ import { ArrowRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { useOnboardingStore } from '@/stores/onboarding-store'
@@ -39,7 +40,10 @@ export default function IntroTour(props: IntroTourProps) {
   const { t } = useTranslation()
   const showPlayground = useIsSidebarModuleVisible('/playground')
   const showKeys = useIsSidebarModuleVisible('/keys')
-  const showPricing = useTopNavLinks().some((link) => link.href === '/pricing')
+  const topNavVisible = useMediaQuery('(min-width: 64rem)')
+  const links = useTopNavLinks()
+  const showPricing =
+    topNavVisible && links.some((link) => link.href === '/pricing')
   const { progress, advance } = useOnboardingStore()
   const navigate = useNavigate()
   const stage = props.playground ? 'navigate' : progress?.overview
@@ -79,7 +83,7 @@ export default function IntroTour(props: IntroTourProps) {
       />
     )
   }
-  if (stage === 'pricing') {
+  if (stage === 'pricing' && showPricing) {
     return (
       <TourTip
         step={3}

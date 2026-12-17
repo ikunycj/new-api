@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -61,6 +62,7 @@ const (
 )
 
 var pricingGroupOptionKeys = []string{
+	"PricingGroupLogoType",
 	"GroupRatio",
 	"PricingGroupEnabled",
 	pricingGroupDisplayNameOptionKey,
@@ -116,7 +118,19 @@ func pricingGroupOptionValues(configuration *ratio_setting.PricingGroupConfigura
 	if err != nil {
 		return nil, err
 	}
+	logos := make(map[string]int, len(configuration.GroupRatios))
+	for group := range configuration.GroupRatios {
+		logos[group] = configuration.GroupLogoTypes[group]
+		if logos[group] == 0 {
+			logos[group] = constant.ChannelTypeAdvancedCustom
+		}
+	}
+	logoData, err := common.Marshal(logos)
+	if err != nil {
+		return nil, err
+	}
 	values := map[string]string{
+		"PricingGroupLogoType":              string(logoData),
 		"GroupRatio":                        string(ratioData),
 		"PricingGroupEnabled":               string(enabledData),
 		pricingGroupDisplayNameOptionKey:    string(displayNameData),
@@ -359,6 +373,7 @@ func loadOptionsFromDatabase() {
 		return
 	}
 	pricingGroupValues := map[string]string{
+		"PricingGroupLogoType":              "{}",
 		"GroupRatio":                        ratio_setting.GroupRatio2JSONString(),
 		"PricingGroupEnabled":               "",
 		pricingGroupDisplayNameOptionKey:    "{}",
@@ -397,6 +412,7 @@ func loadOptionsFromDatabase() {
 		pricingGroupValues[pricingGroupRemarkOptionKey],
 		pricingGroupValues[pricingGroupDisplayNameOptionKey],
 		pricingGroupValues[pricingGroupModelAllowlistOptionKey],
+		pricingGroupValues["PricingGroupLogoType"],
 	)
 	if err != nil {
 		common.SysLog("failed to load pricing group configuration: " + err.Error())
@@ -471,7 +487,7 @@ func UpdatePricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, groupOrde
 	}
 	pricingGroupJSON := []string{remarkJSON, displayNameJSON}
 	if len(optionalJSON) > 2 {
-		pricingGroupJSON = append(pricingGroupJSON, optionalJSON[2])
+		pricingGroupJSON = append(pricingGroupJSON, optionalJSON[2:]...)
 	}
 	configuration, err := ratio_setting.ParsePricingGroupConfiguration(
 		groupRatioJSON,
@@ -503,6 +519,25 @@ func UpdatePricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, groupOrde
 			var option Option
 			if err := lockForUpdate(tx).Where(commonKeyCol+" = ?", key).First(&option).Error; err != nil {
 				return err
+			}
+			if key == "PricingGroupLogoType" && configuration.GroupLogoTypes == nil {
+				var saved map[string]int
+				if err := common.UnmarshalJsonStr(option.Value, &saved); err != nil {
+					return err
+				}
+				configuration.GroupLogoTypes = make(map[string]int, len(configuration.GroupRatios))
+				for group := range configuration.GroupRatios {
+					logo := saved[group]
+					if logo == 0 {
+						logo = constant.ChannelTypeAdvancedCustom
+					}
+					configuration.GroupLogoTypes[group] = logo
+				}
+				data, err := common.Marshal(configuration.GroupLogoTypes)
+				if err != nil {
+					return err
+				}
+				values[key] = string(data)
 			}
 			if key == pricingGroupModelAllowlistOptionKey && configuration.GroupModelAllowlist == nil {
 				// Read the locked row so an update from another node survives

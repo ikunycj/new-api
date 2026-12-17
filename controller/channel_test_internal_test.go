@@ -106,7 +106,8 @@ func setupChannelRecoveryControllerDB(t *testing.T) (*gorm.DB, *model.Channel, i
 		common.ChannelDisableThreshold = previousThreshold
 		constant.NotifyLimitCount = previousNotifyLimit
 	})
-	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.BillingGroupRoute{}, &model.BillingGroupChannel{}, &model.User{}, &model.ChannelProbeState{}, &model.ChannelProbeHistory{}, &model.ChannelIQTestRun{}, &model.Log{}, &model.UsageEvent{}, &model.UsageIncident{}))
+	require.NoError(t, model.CreateLogSchema(db, time.Now().Add(-time.Hour)))
+	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.BillingGroupRoute{}, &model.BillingGroupChannel{}, &model.User{}, &model.ChannelProbeState{}, &model.ChannelProbeHistory{}, &model.ChannelIQTestRun{}, &model.UsageIncident{}))
 	if service.GetHttpClient() == nil {
 		service.InitHttpClient()
 	}

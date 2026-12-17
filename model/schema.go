@@ -2,9 +2,10 @@ package model
 
 import "gorm.io/gorm"
 
-// CreateMainSchema installs the current business tables in an empty schema.
-func CreateMainSchema(db *gorm.DB) error {
-	return db.Migrator().CreateTable(
+// mainSchemaModels is the single model list shared by fresh-database setup and
+// additive upgrades of an existing PostgreSQL database.
+func mainSchemaModels() []any {
+	return []any{
 		&Channel{},
 		&Token{},
 		&UserGroup{},
@@ -62,7 +63,22 @@ func CreateMainSchema(db *gorm.DB) error {
 		&AffiliateCashLedger{},
 		&AffiliateCashTransfer{},
 		&AffiliateQuotaGrant{},
-	)
+	}
+}
+
+// CreateMainSchema installs the current business tables in an empty schema.
+func CreateMainSchema(db *gorm.DB) error {
+	return db.Migrator().CreateTable(mainSchemaModels()...)
+}
+
+// MigrateMainSchema reconciles the current tables, columns, constraints and
+// indexes in an existing PostgreSQL database. It deliberately does not seed data or
+// convert legacy configuration, because those operations need their own
+// deployment-level review.
+func MigrateMainSchema(db *gorm.DB) error {
+	return migrateSchema(db, "new_api_main_schema_migration", func(tx *gorm.DB) error {
+		return tx.AutoMigrate(mainSchemaModels()...)
+	})
 }
 
 // SeedMainDatabase installs the defaults that belong to a new site.

@@ -81,7 +81,14 @@ import type {
   ChannelMonitorSettingsPayload,
   PricingGroupMetrics,
 } from '@/features/channel-monitors/types'
+import { CHANNEL_TYPE_OPTIONS } from '@/features/channels/constants'
+import { CHANNEL_TYPE_ADVANCED_CUSTOM } from '@/features/channels/lib/advanced-custom'
+import {
+  getChannelTypeIcon,
+  getChannelTypeLabel,
+} from '@/features/channels/lib/channel-utils'
 import { formatQuota } from '@/lib/format'
+import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { safeJsonParse, tryJsonParse } from '../utils/json-parser'
 import { PricingGroupModelAllowlistField } from './pricing-group-model-allowlist-field'
@@ -93,6 +100,7 @@ import {
 
 type GroupRatioVisualEditorProps = {
   groupRatio: string
+  pricingGroupLogoType: string
   pricingGroupEnabled: string
   pricingGroupDisplayName: string
   pricingGroupRemark: string
@@ -114,6 +122,7 @@ type GroupPricingRow = {
   // Existing group keys are the persisted identity used by channels, tokens,
   // abilities, and historical logs. New rows keep this empty until saved.
   identityName: string
+  logoType: number
   name: string
   displayName: string
   remark: string
@@ -468,8 +477,25 @@ function getOrderedGroupNames(
   ]
 }
 
+function parseGroupLogoTypes(
+  value: string,
+  names: string[]
+): Record<string, number> {
+  const configured = safeJsonParse<Record<string, number>>(value, {
+    fallback: {},
+    silent: true,
+  })
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      configured[name] ?? CHANNEL_TYPE_ADVANCED_CUSTOM,
+    ])
+  )
+}
+
 function buildGroupPricingRows(
   groupRatio: string,
+  pricingGroupLogoType: string,
   pricingGroupEnabled: string,
   pricingGroupDisplayName: string,
   pricingGroupRemark: string,
@@ -480,6 +506,7 @@ function buildGroupPricingRows(
 ): GroupPricingRow[] {
   const ratioMap = parseRatioMap(groupRatio)
   const orderedNames = getOrderedGroupNames(groupRatio, pricingGroupOrder)
+  const logoTypes = parseGroupLogoTypes(pricingGroupLogoType, orderedNames)
   const enabledByName = parsePricingGroupEnabled(
     pricingGroupEnabled,
     orderedNames
@@ -505,6 +532,7 @@ function buildGroupPricingRows(
     return {
       _id: createGroupPricingId(),
       identityName: name,
+      logoType: logoTypes[name],
       name,
       displayName: displayNamesByName[name] ?? '',
       remark: remarksByName[name] ?? '',
@@ -525,6 +553,7 @@ function serializeGroupPricingState(
   strategies: StrategyDraft[]
 ) {
   const groupRatio: Record<string, number> = {}
+  const pricingGroupLogoType: Record<string, number> = {}
   const pricingGroupEnabled: Record<string, boolean> = {}
   const pricingGroupDisplayName: Record<string, string> = {}
   const pricingGroupRemark: Record<string, string> = {}
@@ -554,6 +583,7 @@ function serializeGroupPricingState(
     if (!name) continue
     if (!(name in groupRatio)) pricingGroupOrder.push(name)
     groupRatio[name] = normalizeRatio(row.ratio)
+    pricingGroupLogoType[name] = row.logoType
     pricingGroupEnabled[name] = row.enabled
     const displayName = row.displayName.trim()
     if (displayName) pricingGroupDisplayName[name] = displayName
@@ -572,6 +602,7 @@ function serializeGroupPricingState(
 
   return {
     GroupRatio: JSON.stringify(groupRatio, null, 2),
+    PricingGroupLogoType: JSON.stringify(pricingGroupLogoType, null, 2),
     PricingGroupEnabled: JSON.stringify(pricingGroupEnabled, null, 2),
     PricingGroupDisplayName: JSON.stringify(pricingGroupDisplayName, null, 2),
     PricingGroupRemark: JSON.stringify(pricingGroupRemark, null, 2),
@@ -602,12 +633,14 @@ function groupPricingSignature(
   strategies: StrategyDraft[]
 ): string {
   const serialized = serializeGroupPricingState(rows, strategies)
+  const names = parsePricingGroupOrder(serialized.PricingGroupOrder)
   const routing = parsePricingGroupRoutingConfiguration(
     serialized.PricingGroupRoutingStrategy,
     rows.map((row) => row.name.trim()).filter(Boolean)
   )
   return JSON.stringify({
     ratios: parseRatioMap(serialized.GroupRatio),
+    logoTypes: parseGroupLogoTypes(serialized.PricingGroupLogoType, names),
     enabled: parsePricingGroupEnabled(
       serialized.PricingGroupEnabled,
       rows.map((row) => row.name.trim()).filter(Boolean)
@@ -623,7 +656,7 @@ function groupPricingSignature(
     modelAllowlist: parsePricingGroupModelAllowlist(
       serialized.PricingGroupModelAllowlist
     ),
-    order: parsePricingGroupOrder(serialized.PricingGroupOrder),
+    order: names,
     retryPolicies: parsePricingGroupRetryPolicy(
       serialized.PricingGroupRetryPolicy
     ),
@@ -633,6 +666,7 @@ function groupPricingSignature(
 
 function sourceGroupPricingSignature(
   groupRatio: string,
+  pricingGroupLogoType: string,
   pricingGroupEnabled: string,
   pricingGroupDisplayName: string,
   pricingGroupRemark: string,
@@ -658,6 +692,7 @@ function sourceGroupPricingSignature(
   }
   return JSON.stringify({
     ratios: parseRatioMap(groupRatio),
+    logoTypes: parseGroupLogoTypes(pricingGroupLogoType, names),
     enabled: parsePricingGroupEnabled(pricingGroupEnabled, names),
     displayNames: parsePricingGroupDisplayName(pricingGroupDisplayName, names),
     remarks: parsePricingGroupRemark(pricingGroupRemark, names),
@@ -677,6 +712,7 @@ function findPricingGroupMonitor(
 
 export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   groupRatio,
+  pricingGroupLogoType,
   pricingGroupEnabled,
   pricingGroupDisplayName,
   pricingGroupRemark,
@@ -695,6 +731,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   return (
     <GroupPricingTable
       groupRatio={groupRatio}
+      pricingGroupLogoType={pricingGroupLogoType}
       pricingGroupEnabled={pricingGroupEnabled}
       pricingGroupDisplayName={pricingGroupDisplayName}
       pricingGroupRemark={pricingGroupRemark}
@@ -715,6 +752,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
 
 function GroupPricingTable({
   groupRatio,
+  pricingGroupLogoType,
   pricingGroupEnabled,
   pricingGroupDisplayName,
   pricingGroupRemark,
@@ -742,6 +780,7 @@ function GroupPricingTable({
       return {
         rows: buildGroupPricingRows(
           groupRatio,
+          pricingGroupLogoType,
           pricingGroupEnabled,
           pricingGroupDisplayName,
           pricingGroupRemark,
@@ -766,6 +805,7 @@ function GroupPricingTable({
   )
   const incomingSignature = sourceGroupPricingSignature(
     groupRatio,
+    pricingGroupLogoType,
     pricingGroupEnabled,
     pricingGroupDisplayName,
     pricingGroupRemark,
@@ -783,6 +823,7 @@ function GroupPricingTable({
     return {
       rows: buildGroupPricingRows(
         groupRatio,
+        pricingGroupLogoType,
         pricingGroupEnabled,
         pricingGroupDisplayName,
         pricingGroupRemark,
@@ -795,6 +836,7 @@ function GroupPricingTable({
     }
   }, [
     groupRatio,
+    pricingGroupLogoType,
     pricingGroupEnabled,
     pricingGroupDisplayName,
     pricingGroupRemark,
@@ -894,6 +936,7 @@ function GroupPricingTable({
       setPositionDrafts({})
       const serialized = serializeGroupPricingState(nextRows, nextStrategies)
       onChange('GroupRatio', serialized.GroupRatio)
+      onChange('PricingGroupLogoType', serialized.PricingGroupLogoType)
       onChange('PricingGroupEnabled', serialized.PricingGroupEnabled)
       onChange('PricingGroupDisplayName', serialized.PricingGroupDisplayName)
       onChange('PricingGroupRemark', serialized.PricingGroupRemark)
@@ -942,6 +985,7 @@ function GroupPricingTable({
         {
           _id: createGroupPricingId(),
           identityName: '',
+          logoType: CHANNEL_TYPE_ADVANCED_CUSTOM,
           name,
           displayName: '',
           remark: '',
@@ -1216,6 +1260,22 @@ function GroupPricingTable({
                       />
                     )
                   },
+                },
+                {
+                  id: 'logoType',
+                  header: '分组类型',
+                  className: 'w-24',
+                  cellClassName: 'w-24',
+                  cell: (row) => (
+                    <GroupLogoSelect
+                      compact
+                      name={row.name}
+                      value={row.logoType}
+                      onChange={(value) =>
+                        updateRow(row._id, 'logoType', value)
+                      }
+                    />
+                  ),
                 },
                 {
                   id: 'displayName',
@@ -1785,6 +1845,51 @@ function GroupActivityCell(props: GroupMetricCellProps) {
   )
 }
 
+const GroupLogoSelect = memo(function GroupLogoSelect(props: {
+  name: string
+  value: number
+  compact?: boolean
+  onChange: (value: number) => void
+}) {
+  const { t } = useTranslation()
+  const label = t(getChannelTypeLabel(props.value))
+  return (
+    <Select
+      items={CHANNEL_TYPE_OPTIONS}
+      value={props.value}
+      onValueChange={(value) => {
+        if (value !== null) props.onChange(value)
+      }}
+    >
+      <SelectTrigger
+        id={props.compact ? undefined : 'group-detail-logo'}
+        className={props.compact ? 'w-16' : 'w-full'}
+        aria-label={`${props.name || '未命名分组'} 分组类型（Logo） ${label}`}
+        title={label}
+      >
+        <SelectValue>
+          {getLobeIcon(`${getChannelTypeIcon(props.value)}.Color`, 16)}
+          {!props.compact && label}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent
+        align='start'
+        alignItemWithTrigger={false}
+        className='max-h-80 min-w-64'
+      >
+        <SelectGroup>
+          {CHANNEL_TYPE_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {getLobeIcon(`${getChannelTypeIcon(option.value)}.Color`, 16)}
+              {t(option.label)}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  )
+})
+
 type GroupDetailSheetProps = {
   row: GroupPricingRow | null
   monitor: ChannelMonitor | null
@@ -1792,13 +1897,14 @@ type GroupDetailSheetProps = {
   onChange: (
     field:
       | 'name'
+      | 'logoType'
       | 'displayName'
       | 'remark'
       | 'enabled'
       | 'ratio'
       | 'retryMode'
       | 'retryTimes',
-    value: string | boolean
+    value: string | boolean | number
   ) => void
   onModelAllowlistChange: (models: string[] | null) => void
   isPersisted: boolean
@@ -1844,6 +1950,17 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
                   props.onChange('enabled', checked)
                 }
               />
+            </div>
+            <div className='space-y-2'>
+              <Label htmlFor='group-detail-logo'>分组类型（Logo）</Label>
+              <GroupLogoSelect
+                name={name}
+                value={props.row.logoType}
+                onChange={(value) => props.onChange('logoType', value)}
+              />
+              <p className='text-muted-foreground text-xs'>
+                仅用于控制台的分组图标，不影响渠道路由和计费。
+              </p>
             </div>
             <div className='space-y-2'>
               <Label htmlFor='group-detail-name'>{t('Group name')}</Label>

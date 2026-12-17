@@ -44,6 +44,7 @@ export const defaultBillingSettings: BillingSettings = {
   'billing_setting.billing_expr': '{}',
   'tool_price_setting.prices': '{}',
   GroupRatio: '',
+  PricingGroupLogoType: '{}',
   PricingGroupEnabled: '{}',
   PricingGroupDisplayName: '{}',
   PricingGroupRemark: '{}',
@@ -129,6 +130,7 @@ export const getModelDefaults = (settings: BillingSettings) => ({
 
 export const getGroupDefaults = (settings: BillingSettings) => ({
   GroupRatio: settings.GroupRatio,
+  PricingGroupLogoType: settings.PricingGroupLogoType,
   PricingGroupEnabled: settings.PricingGroupEnabled,
   PricingGroupDisplayName: settings.PricingGroupDisplayName,
   PricingGroupRemark: settings.PricingGroupRemark,

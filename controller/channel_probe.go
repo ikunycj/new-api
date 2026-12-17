@@ -430,7 +430,7 @@ func runChannelIQProbe(ctx context.Context, channelID, testUserID int) channelPr
 	probeCtx, cancel := context.WithTimeout(ctx, channelProbeTimeout)
 	defer cancel()
 	started := time.Now()
-	result := testChannelWithFingerprint(probeCtx, channel, testUserID, channel.GetTestModel(), "", model.UsageProbe, common.GetPointer(channelProbeLogGroupRatio))
+	result := testChannelWithFingerprint(probeCtx, channel, testUserID, channel.GetTestModel(), "", model.UsageProbe, "", common.GetPointer(channelProbeLogGroupRatio))
 	if ctx.Err() != nil {
 		return channelProbeResult{}
 	}

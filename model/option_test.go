@@ -51,6 +51,7 @@ func TestSiteThemeOptionPersistsAndReloadsPostgres(t *testing.T) {
 func preservePricingGroupConfiguration(t *testing.T) {
 	t.Helper()
 	var configuration ratio_setting.PricingGroupConfiguration
+	configuration.GroupLogoTypes = ratio_setting.GetPricingGroupLogoTypesCopy()
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.GroupRatio2JSONString(), &configuration.GroupRatios))
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupEnabled2JSONString(), &configuration.GroupEnabled))
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupDisplayName2JSONString(), &configuration.GroupDisplayNames))
@@ -210,6 +211,28 @@ func TestUpdatePricingGroupConfigurationPersistsAllSettings(t *testing.T) {
 		Mode:       ratio_setting.PricingGroupRetryModeFollowChannels,
 		RetryTimes: 0,
 	}, persisted["beta"])
+}
+
+func TestPricingGroupLogoTypePersistsAndSurvivesOmittedUpdatePostgres(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &Option{}, &ChannelMonitor{}, &ChannelMonitorHistory{})
+	preservePricingGroupConfiguration(t)
+	const (
+		ratios  = `{"alpha":1}`
+		enabled = `{"alpha":true}`
+		order   = `["alpha"]`
+		retry   = `{"alpha":{"mode":"follow_channels"}}`
+	)
+	require.NoError(t, UpdatePricingGroupConfiguration(ratios, enabled, order, retry, `{}`, `{}`, `{}`, `{}`, `{"alpha":14}`))
+	assert.Equal(t, 14, ratio_setting.GetPricingGroupLogoType("alpha"))
+	require.NoError(t, UpdatePricingGroupConfiguration(
+		`{"alpha":1,"beta":2}`, `{"alpha":true,"beta":true}`, `["beta","alpha"]`,
+		`{"alpha":{"mode":"follow_channels"},"beta":{"mode":"follow_channels"}}`, `{}`,
+	))
+	loadOptionsFromDatabase()
+	assert.JSONEq(t, `{"alpha":14,"beta":58}`, common.OptionMap["PricingGroupLogoType"])
+	assert.Equal(t, 14, ratio_setting.GetPricingGroupLogoType("alpha"))
+	assert.Equal(t, 58, ratio_setting.GetPricingGroupLogoType("beta"))
+	require.ErrorIs(t, UpdateOption("PricingGroupLogoType", `{}`), errPricingGroupOptionRequiresAtomicUpdate)
 }
 
 func TestUpdatePricingGroupConfigurationPersistsDisplayNames(t *testing.T) {

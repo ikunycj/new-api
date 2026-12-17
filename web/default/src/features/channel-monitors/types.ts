@@ -17,6 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import type { ChannelIQTestRun } from '@/features/channels/types'
+
 export type ChannelMonitorStatus = 'success' | 'failed' | 'unknown'
 
 export type ChannelMonitorResult = {
@@ -92,9 +94,30 @@ export type GroupStatusMonitor = Pick<
   | 'availability_30d'
   | 'recent_results'
 > & {
+  logo_type: number
+  test_models: string[]
   can_test: boolean
   user_test_available_at: number | null
+  latest_iq_test: Pick<
+    GroupIQTestResult,
+    'id' | 'engine' | 'model' | 'completed_at' | 'status' | 'analysis'
+  > | null
 }
+
+export type GroupIQTestResult = Pick<
+  ChannelIQTestRun,
+  | 'id'
+  | 'model'
+  | 'engine'
+  | 'completed_at'
+  | 'duration_ms'
+  | 'status'
+  | 'analysis'
+  | 'html'
+  | 'error_message'
+>
+
+export type GroupIQTestEngine = GroupIQTestResult['engine']
 
 export type ChannelMonitorSettingsPayload = {
   test_model: string
@@ -123,5 +146,10 @@ export type GroupStatusTestResult = {
 export type GroupStatusTestResponse = {
   result: GroupStatusTestResult
   cooldown_seconds: number
+  next_test_at: number
+}
+
+export type GroupIQTestResponse = {
+  result: GroupIQTestResult
   next_test_at: number
 }

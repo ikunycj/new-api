@@ -43,6 +43,7 @@ export type UpdateOptionResponse = {
 
 export type PricingGroupConfigurationRequest = {
   group_ratio: string
+  pricing_group_logo_type: string
   pricing_group_enabled: string
   pricing_group_display_name: string
   pricing_group_order: string
@@ -277,6 +278,7 @@ export type BillingSettings = {
   'billing_setting.billing_expr': string
   'tool_price_setting.prices': string
   GroupRatio: string
+  PricingGroupLogoType: string
   PricingGroupEnabled: string
   PricingGroupDisplayName: string
   PricingGroupRemark: string

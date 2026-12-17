@@ -124,6 +124,18 @@ const createModelSchema = (t: Translate) =>
 const createGroupSchema = (t: Translate) =>
   z.object({
     GroupRatio: createJsonStringField(t),
+    PricingGroupLogoType: createJsonStringField(t, {
+      predicate: (value) =>
+        typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        Object.values(value).every(
+          (logoType) =>
+            typeof logoType === 'number' &&
+            Number.isInteger(logoType) &&
+            logoType > 0
+        ),
+    }),
     PricingGroupEnabled: createJsonStringField(t, {
       predicate: (value) =>
         typeof value === 'object' &&
@@ -243,6 +255,9 @@ export function RatioSettingsCard({
 
   const initialGroupValues = {
     GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
+    PricingGroupLogoType: normalizeJsonString(
+      groupDefaults.PricingGroupLogoType
+    ),
     PricingGroupEnabled: normalizeJsonString(groupDefaults.PricingGroupEnabled),
     PricingGroupDisplayName: normalizeJsonString(
       groupDefaults.PricingGroupDisplayName
@@ -289,6 +304,9 @@ export function RatioSettingsCard({
     mode: 'onChange',
     defaultValues: {
       GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
+      PricingGroupLogoType: formatJsonForTextarea(
+        groupDefaults.PricingGroupLogoType
+      ),
       PricingGroupEnabled: formatJsonForTextarea(
         groupDefaults.PricingGroupEnabled
       ),
@@ -349,6 +367,9 @@ export function RatioSettingsCard({
   useEffect(() => {
     groupNormalizedDefaults.current = {
       GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
+      PricingGroupLogoType: normalizeJsonString(
+        groupDefaults.PricingGroupLogoType
+      ),
       PricingGroupEnabled: normalizeJsonString(
         groupDefaults.PricingGroupEnabled
       ),
@@ -371,6 +392,9 @@ export function RatioSettingsCard({
 
     groupForm.reset({
       GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
+      PricingGroupLogoType: formatJsonForTextarea(
+        groupDefaults.PricingGroupLogoType
+      ),
       PricingGroupEnabled: formatJsonForTextarea(
         groupDefaults.PricingGroupEnabled
       ),
@@ -440,6 +464,7 @@ export function RatioSettingsCard({
     async (values: GroupFormValues) => {
       const normalized = {
         GroupRatio: normalizeJsonString(values.GroupRatio),
+        PricingGroupLogoType: normalizeJsonString(values.PricingGroupLogoType),
         PricingGroupEnabled: normalizeJsonString(values.PricingGroupEnabled),
         PricingGroupDisplayName: normalizeJsonString(
           values.PricingGroupDisplayName
@@ -468,6 +493,7 @@ export function RatioSettingsCard({
       try {
         const result = await savePricingGroupConfiguration({
           group_ratio: normalized.GroupRatio,
+          pricing_group_logo_type: normalized.PricingGroupLogoType,
           pricing_group_enabled: normalized.PricingGroupEnabled,
           pricing_group_display_name: normalized.PricingGroupDisplayName,
           pricing_group_remark: normalized.PricingGroupRemark,

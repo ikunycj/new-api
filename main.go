@@ -324,6 +324,13 @@ func InitResources() error {
 		common.FatalLog("failed to initialize database: " + err.Error())
 		return err
 	}
+	if common.IsMasterNode {
+		common.SysLog("database migration started")
+		if err := model.MigrateMainSchema(model.DB); err != nil {
+			return fmt.Errorf("failed to migrate main database: %w", err)
+		}
+		common.SysLog("main database migrated")
+	}
 	if err = authz.Init(model.DB); err != nil {
 		common.FatalLog("failed to initialize authorization: " + err.Error())
 		return err
@@ -343,6 +350,12 @@ func InitResources() error {
 	err = model.InitLogDB()
 	if err != nil {
 		return err
+	}
+	if common.IsMasterNode {
+		if err := model.MigrateLogSchema(model.LOG_DB); err != nil {
+			return fmt.Errorf("failed to migrate log database: %w", err)
+		}
+		common.SysLog("log database migrated")
 	}
 	// Initialize Redis
 	err = common.InitRedisClient()
