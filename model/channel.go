@@ -71,6 +71,7 @@ type Channel struct {
 	PriceMultiplierCheckedAt int64                 `json:"price_multiplier_checked_at" gorm:"not null;default:0"`
 	PriceMultiplierSyncError string                `json:"price_multiplier_sync_error" gorm:"not null;default:''"`
 	PriceMultiplierMode      string                `json:"price_multiplier_mode" gorm:"type:varchar(16)"`
+	PricePerRequestCNY       float64               `json:"price_per_request_cny" gorm:"not null;default:0"`
 	UsageCoverage            *ChannelUsageCoverage `json:"usage_coverage,omitempty" gorm:"-"`
 	DailyTokens              *int64                `json:"daily_tokens" gorm:"-"`
 	DailyCacheInputTokens    *int64                `json:"daily_cache_input_tokens" gorm:"-"`
@@ -114,6 +115,7 @@ const (
 	MaxChannelPriceMultiplier           = 1000
 	ChannelPriceMultiplierModeUSD       = "usd"
 	ChannelPriceMultiplierModeCNY       = "cny"
+	ChannelPriceMultiplierModeCount     = "count"
 	ChannelForcePriorityScopeGroup      = "group"
 	ChannelForcePriorityScopeCrossGroup = "cross_group"
 )
@@ -636,17 +638,30 @@ func (channel *Channel) GetPriceMultiplierMode() string {
 	switch strings.ToLower(strings.TrimSpace(channel.PriceMultiplierMode)) {
 	case ChannelPriceMultiplierModeCNY:
 		return ChannelPriceMultiplierModeCNY
+	case ChannelPriceMultiplierModeCount:
+		return ChannelPriceMultiplierModeCount
 	default:
 		return ChannelPriceMultiplierModeUSD
 	}
 }
 
-// EstimateCostCNY prices model usage before the customer group discount.
-// USD mode buys $1 of upstream credit for ¥1; CNY mode buys ¥1 for ¥1.
-// Both return actual CNY, independent of the wallet display currency.
-func (channel *Channel) EstimateCostCNY(baseUSD, baseCNY float64) *float64 {
+// EstimateCostCNY prices upstream usage before the customer group discount.
+// USD and CNY modes apply the channel multiplier to their respective pricing bases.
+// Count mode uses the configured per-request CNY price and ignores the multiplier.
+// The returned cost is always in CNY, independent of the wallet display currency.
+func (channel *Channel) EstimateCostCNY(baseUSD, baseCNY float64, requestCount int64) *float64 {
 	if channel == nil {
 		return nil
+	}
+	if channel.GetPriceMultiplierMode() == ChannelPriceMultiplierModeCount {
+		if requestCount < 0 || channel.PricePerRequestCNY <= 0 || math.IsNaN(channel.PricePerRequestCNY) || math.IsInf(channel.PricePerRequestCNY, 0) {
+			return nil
+		}
+		cost := channel.PricePerRequestCNY * float64(requestCount)
+		if cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
+			return nil
+		}
+		return &cost
 	}
 	base := baseUSD
 	if channel.GetPriceMultiplierMode() == ChannelPriceMultiplierModeCNY {

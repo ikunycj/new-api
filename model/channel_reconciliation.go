@@ -276,14 +276,16 @@ func aggregateChannelEvent(e UsageEvent, ch *Channel, summary *ChannelReconcilia
 	var unpriced int64
 	var requests int64
 	if e.Kind == LogTypeConsume {
-		requests = 1
-		cost := ch.EstimateCostCNY(e.BaseUSD.InexactFloat64(), e.BaseCNY.InexactFloat64())
-		if e.PriceError != "" || cost == nil || !(operation_setting.USDExchangeRate > 0) {
+		if !strings.HasPrefix(e.EventID, TaskSettlementEventPrefix) && !strings.HasPrefix(e.EventID, violationFeeEventPrefix) {
+			requests = 1
+		}
+		cost := ch.EstimateCostCNY(e.BaseUSD.InexactFloat64(), e.BaseCNY.InexactFloat64(), requests)
+		if (e.PriceError != "" && ch.GetPriceMultiplierMode() != ChannelPriceMultiplierModeCount) || cost == nil || !(operation_setting.USDExchangeRate > 0) {
 			unpriced = 1
 		} else {
 			estimatedCost = *cost / operation_setting.USDExchangeRate
 		}
-		if e.StartedAt != nil {
+		if requests > 0 && e.StartedAt != nil {
 			summary.latencySamples++
 			summary.latencyTotal += float64(e.OccurredAt-*e.StartedAt) * 1000
 		}

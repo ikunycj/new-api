@@ -5,9 +5,33 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestChannelReconciliationCountModeUsesRequestCostWithoutPriceBase(t *testing.T) {
+	oldRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7
+	t.Cleanup(func() { operation_setting.USDExchangeRate = oldRate })
+
+	channel := &Channel{
+		PriceMultiplier:     100,
+		PriceMultiplierMode: ChannelPriceMultiplierModeCount,
+		PricePerRequestCNY:  0.005,
+	}
+	var summary ChannelReconciliationSummary
+	aggregateChannelEvent(UsageEvent{
+		Kind:       LogTypeConsume,
+		Origin:     UsageManual,
+		PriceError: "group_ratio",
+	}, channel, &summary)
+
+	assert.EqualValues(t, 1, summary.Requests)
+	assert.Zero(t, summary.Unpriced)
+	require.NotNil(t, summary.EstimatedCostUSD)
+	assert.InDelta(t, 0.005/7, *summary.EstimatedCostUSD, 1e-9)
+}
 
 func TestValidateChannelCostEntry(t *testing.T) {
 	entry := &ChannelCostEntry{ChannelId: 1, StartAt: 100, EndAt: 200, AmountUSD: 2}

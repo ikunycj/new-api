@@ -135,7 +135,7 @@ func rebuildUsageBucket(tx *gorm.DB, b int64) error {
 	if err := tx.Exec(`WITH e AS (SELECT *,kind=? AS consumed FROM usage_events WHERE occurred_at>=? AND occurred_at<?)
  INSERT INTO usage_channel_15m (bucket_start,channel_id,success,failed,prompt_tokens,completion_tokens,quota,charged,refunded,
  cache_input,cache_read,cache_write,base_usd,base_cny,unpriced,ttft_sum,ttft_count)
- SELECT ?,channel_id,COUNT(*) FILTER (WHERE consumed),COUNT(*) FILTER (WHERE kind=?),
+ SELECT ?,channel_id,COUNT(*) FILTER (WHERE consumed AND event_id NOT LIKE ? AND event_id NOT LIKE ?),COUNT(*) FILTER (WHERE kind=?),
  SUM(CASE WHEN consumed THEN prompt_tokens ELSE 0 END),SUM(CASE WHEN consumed THEN completion_tokens ELSE 0 END),
  SUM(CASE WHEN consumed THEN quota ELSE 0 END),SUM(CASE WHEN consumed AND origin='customer' THEN quota ELSE 0 END),
  SUM(CASE WHEN kind=? AND origin='customer' THEN quota ELSE 0 END),
@@ -143,7 +143,7 @@ func rebuildUsageBucket(tx *gorm.DB, b int64) error {
  SUM(CASE WHEN consumed AND cache_available THEN cache_read ELSE 0 END),SUM(CASE WHEN consumed AND cache_available THEN cache_write ELSE 0 END),
  SUM(base_usd),SUM(base_cny),COUNT(*) FILTER (WHERE consumed AND price_error<>''),
  COALESCE(SUM(ttft_ms) FILTER (WHERE consumed AND is_stream),0),COUNT(ttft_ms) FILTER (WHERE consumed AND is_stream)
- FROM e GROUP BY channel_id`, LogTypeConsume, b, end, b, LogTypeError, LogTypeRefund).Error; err != nil {
+ FROM e GROUP BY channel_id`, LogTypeConsume, b, end, b, TaskSettlementEventPrefix+"%", violationFeeEventPrefix+"%", LogTypeError, LogTypeRefund).Error; err != nil {
 		return err
 	}
 	if err := tx.Exec(`INSERT INTO usage_flow_15m (bucket,user_id,token_id,model_name,use_group,channel_id,node_name,count,prompt_tokens,completion_tokens,quota)

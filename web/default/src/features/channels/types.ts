@@ -78,11 +78,12 @@ export const channelSchema = z.object({
   max_concurrency: z.number().nullish(),
   current_concurrency: z.number().default(0),
   price_multiplier: z.number().default(1),
+  price_per_request_cny: z.number().nullish(),
   price_multiplier_auto_sync: z.boolean().default(false),
   price_multiplier_checked_at: z.number().default(0),
   price_multiplier_sync_error: z.string().default(''),
   price_multiplier_mode: z
-    .enum(['usd', 'cny'])
+    .enum(['usd', 'cny', 'count'])
     .or(z.literal(''))
     .default('usd'),
   usage_coverage: z
@@ -526,7 +527,8 @@ export interface ChannelFormData {
   max_concurrency?: number | null
   price_multiplier?: number
   price_multiplier_auto_sync?: boolean
-  price_multiplier_mode?: 'usd' | 'cny'
+  price_multiplier_mode?: 'usd' | 'cny' | 'count'
+  price_per_request_cny?: number | null
   force_priority?: boolean
   force_priority_scope?: 'group' | 'cross_group'
   status: number

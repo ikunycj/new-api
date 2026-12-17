@@ -351,6 +351,7 @@ function hasAdvancedSettingsValues(values: ChannelFormValues): boolean {
     values.upstream_max_retries !== 0 ||
     values.max_concurrency !== CHANNEL_FORM_DEFAULT_VALUES.max_concurrency ||
     values.price_multiplier !== 1 ||
+    values.price_per_request_cny !== null ||
     values.price_multiplier_auto_sync !==
       CHANNEL_FORM_DEFAULT_VALUES.price_multiplier_auto_sync ||
     values.price_multiplier_mode !== 'usd' ||
@@ -423,6 +424,25 @@ function SubHeading(props: {
         {props.title}
       </h4>
     </div>
+  )
+}
+
+function PriceMultiplierModeLabel(props: { mode: 'usd' | 'cny' | 'count' }) {
+  let title = '次数'
+  let description = '（按照次数扣费）'
+  if (props.mode === 'usd') {
+    title = '汇率'
+    description = '（美元兑人民币汇率）'
+  } else if (props.mode === 'cny') {
+    title = '折扣'
+    description = '（人民币额度）'
+  }
+
+  return (
+    <>
+      <span>{title}</span>
+      <span className='text-muted-foreground text-xs'>{description}</span>
+    </>
   )
 }
 
@@ -804,6 +824,7 @@ export function ChannelMutateDrawer({
   const currentUpstreamMaxRetries = form.watch('upstream_max_retries')
   const currentMaxConcurrency = form.watch('max_concurrency')
   const currentPriceMultiplier = form.watch('price_multiplier')
+  const currentPricePerRequestCNY = form.watch('price_per_request_cny')
   const autoSyncMultiplier = form.watch('price_multiplier_auto_sync')
   const currentPriceMultiplierMode = form.watch('price_multiplier_mode')
   const currentForcePriority = form.watch('force_priority')
@@ -1094,7 +1115,9 @@ export function ChannelMutateDrawer({
     currentUpstreamMaxRetries !== 0 ||
     currentMaxConcurrency !== CHANNEL_FORM_DEFAULT_VALUES.max_concurrency ||
     currentPriceMultiplier !== 1 ||
-    autoSyncMultiplier !== CHANNEL_FORM_DEFAULT_VALUES.price_multiplier_auto_sync ||
+    currentPricePerRequestCNY != null ||
+    autoSyncMultiplier !==
+      CHANNEL_FORM_DEFAULT_VALUES.price_multiplier_auto_sync ||
     currentPriceMultiplierMode !== 'usd' ||
     currentForcePriority ||
     currentForcePriorityScope === 'cross_group'
@@ -3838,48 +3861,98 @@ export function ChannelMutateDrawer({
                                   </FormItem>
                                 )}
                               />
-                              <FormField
-                                control={form.control}
-                                name='price_multiplier_mode'
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel>上游充值方式</FormLabel>
-                                    <Select
-                                      items={[
-                                        {
-                                          value: 'usd',
-                                          label: '¥1 充 $1 额度',
-                                        },
-                                        {
-                                          value: 'cny',
-                                          label: '¥1 充 ¥1 额度',
-                                        },
-                                      ]}
-                                      value={field.value}
-                                      onValueChange={field.onChange}
-                                    >
-                                      <FormControl>
-                                        <SelectTrigger>
-                                          <SelectValue />
-                                        </SelectTrigger>
-                                      </FormControl>
-                                      <SelectContent
-                                        alignItemWithTrigger={false}
+                              <div className='col-span-2 grid gap-4 sm:grid-cols-2'>
+                                <FormField
+                                  control={form.control}
+                                  name='price_multiplier_mode'
+                                  render={({ field }) => (
+                                    <FormItem>
+                                      <FormLabel>上游充值方式</FormLabel>
+                                      <Select
+                                        items={[
+                                          {
+                                            value: 'usd',
+                                            label: '汇率（美元兑人民币汇率）',
+                                          },
+                                          {
+                                            value: 'cny',
+                                            label: '折扣（人民币额度）',
+                                          },
+                                          {
+                                            value: 'count',
+                                            label: '次数（按照次数扣费）',
+                                          },
+                                        ]}
+                                        value={field.value}
+                                        onValueChange={field.onChange}
                                       >
-                                        <SelectGroup>
-                                          <SelectItem value='usd'>
-                                            ¥1 充 $1 额度
-                                          </SelectItem>
-                                          <SelectItem value='cny'>
-                                            ¥1 充 ¥1 额度
-                                          </SelectItem>
-                                        </SelectGroup>
-                                      </SelectContent>
-                                    </Select>
-                                    <FormMessage />
-                                  </FormItem>
+                                        <FormControl>
+                                          <SelectTrigger className='w-full'>
+                                            <SelectValue>
+                                              <PriceMultiplierModeLabel
+                                                mode={field.value}
+                                              />
+                                            </SelectValue>
+                                          </SelectTrigger>
+                                        </FormControl>
+                                        <SelectContent
+                                          alignItemWithTrigger={false}
+                                        >
+                                          <SelectGroup>
+                                            <SelectItem value='usd'>
+                                              <span>汇率</span>
+                                              <span className='text-muted-foreground text-xs'>
+                                                （美元兑人民币汇率）
+                                              </span>
+                                            </SelectItem>
+                                            <SelectItem value='cny'>
+                                              <span>折扣</span>
+                                              <span className='text-muted-foreground text-xs'>
+                                                （人民币额度）
+                                              </span>
+                                            </SelectItem>
+                                            <SelectItem value='count'>
+                                              <span>次数</span>
+                                              <span className='text-muted-foreground text-xs'>
+                                                （按照次数扣费）
+                                              </span>
+                                            </SelectItem>
+                                          </SelectGroup>
+                                        </SelectContent>
+                                      </Select>
+                                      <FormMessage />
+                                    </FormItem>
+                                  )}
+                                />
+                                {currentPriceMultiplierMode === 'count' && (
+                                  <FormField
+                                    control={form.control}
+                                    name='price_per_request_cny'
+                                    render={({ field }) => (
+                                      <FormItem>
+                                        <FormLabel>单次扣费/¥</FormLabel>
+                                        <FormControl>
+                                          <Input
+                                            type='number'
+                                            min={0}
+                                            step='any'
+                                            placeholder='0.005'
+                                            value={field.value ?? ''}
+                                            onChange={(event) =>
+                                              field.onChange(
+                                                event.target.value === ''
+                                                  ? null
+                                                  : Number(event.target.value)
+                                              )
+                                            }
+                                          />
+                                        </FormControl>
+                                        <FormMessage />
+                                      </FormItem>
+                                    )}
+                                  />
                                 )}
-                              />
+                              </div>
                               <FormField
                                 control={form.control}
                                 name='force_priority'

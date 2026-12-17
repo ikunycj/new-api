@@ -20,7 +20,7 @@ func GetChannelPageMetrics(c *gin.Context) {
 		return
 	}
 	var page []*model.Channel
-	if err := model.DB.WithContext(c.Request.Context()).Select("id", "price_multiplier", "price_multiplier_mode").Where("id IN ?", input.IDs).Find(&page).Error; err != nil {
+	if err := model.DB.WithContext(c.Request.Context()).Select("id", "price_multiplier", "price_multiplier_mode", "price_per_request_cny").Where("id IN ?", input.IDs).Find(&page).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}

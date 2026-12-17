@@ -23,6 +23,12 @@ const (
 	UsageProbe    UsageOrigin = "probe"
 )
 
+// These charges affect revenue without an additional successful API call.
+const (
+	TaskSettlementEventPrefix = "task:settle:"
+	violationFeeEventPrefix   = "fee:violation:"
+)
+
 // RequestID correlates retries and refunds. Only EventID identifies a single action.
 type UsageEvent struct {
 	EventID          string `gorm:"primaryKey"`
@@ -134,6 +140,9 @@ func recordUsage(log *Log, origin UsageOrigin, node string, other map[string]any
 	ensureLogRequestId(log)
 	if log.EventID == "" {
 		log.EventID = common.NewRequestId()
+		if other["violation_fee"] == true {
+			log.EventID = violationFeeEventPrefix + log.EventID
+		}
 	}
 	rate := operation_setting.USDExchangeRate
 	if log.Type == LogTypeConsume || log.Type == LogTypeRefund {

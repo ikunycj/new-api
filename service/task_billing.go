@@ -256,7 +256,7 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		attachQuotaSaturationToOther(other, clamp)
 	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		EventID: fmt.Sprintf("task:settle:%s:%d:%d", task.TaskID, preConsumedQuota, actualQuota),
+		EventID: fmt.Sprintf(model.TaskSettlementEventPrefix+"%s:%d:%d", task.TaskID, preConsumedQuota, actualQuota),
 		UserId:  task.UserId, LogType: logType,
 		Content:   reason,
 		ChannelId: task.ChannelId,

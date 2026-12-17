@@ -14,10 +14,11 @@ type ChannelUsageCoverage struct {
 }
 
 // ChannelUsage separates model base charges from customer pricing. The caller
-// applies the channel's current upstream multiplier to these historical bases.
+// applies current channel pricing to the historical bases or successful request count.
 type ChannelUsage struct {
 	Coverage              ChannelUsageCoverage
 	DailyUnavailable      bool
+	DailyRequests         int64
 	DailyTokens           int64
 	DailyCacheInputTokens int64
 	DailyCacheReadTokens  int64
@@ -45,12 +46,13 @@ func GetChannelUsageAt(channelIDs []int, now time.Time) (map[int]ChannelUsage, e
 			}
 		}
 		var days []usageChannelDay
-		if err := tx.Select("channel_id,prompt_tokens,completion_tokens,cache_input,cache_read,base_usd,base_cny,unpriced").
+		if err := tx.Select("channel_id,success,prompt_tokens,completion_tokens,cache_input,cache_read,base_usd,base_cny,unpriced").
 			Where("bucket_start=? AND channel_id IN ?", today, channelIDs).Find(&days).Error; err != nil {
 			return err
 		}
 		for _, d := range days {
 			u := result[d.ChannelID]
+			u.DailyRequests = d.Success
 			u.DailyTokens = d.PromptTokens + d.CompletionTokens
 			u.DailyCacheInputTokens = d.CacheInput
 			u.DailyCacheReadTokens = d.CacheRead

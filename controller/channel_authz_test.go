@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -195,6 +196,7 @@ func TestChannelUpdateColumnsIncludeExplicitZeroFields(t *testing.T) {
 		"notify_on_status_change":    false,
 		"price_multiplier":           0,
 		"price_multiplier_mode":      "",
+		"price_per_request_cny":      0,
 		"multi_key_mode":             "single",
 		"name":                       "updated",
 		"balance":                    0,
@@ -210,9 +212,78 @@ func TestChannelUpdateColumnsIncludeExplicitZeroFields(t *testing.T) {
 		"notify_on_status_change",
 		"price_multiplier",
 		"price_multiplier_mode",
+		"price_per_request_cny",
 		"channel_info",
 		"name",
 	}, columns)
+}
+
+func TestValidateChannelRequiresPositivePerRequestPriceInCountMode(t *testing.T) {
+	base := model.Channel{Key: "test-key", Models: "gpt-4o", TestModel: common.GetPointer("gpt-4o"), Group: "default"}
+	for _, tc := range []struct {
+		name    string
+		price   float64
+		wantErr bool
+	}{
+		{name: "positive unit cost", price: 0.005},
+		{name: "zero unit cost", price: 0, wantErr: true},
+		{name: "negative unit cost", price: -0.005, wantErr: true},
+		{name: "non-finite unit cost", price: math.Inf(1), wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			channel := base
+			channel.PriceMultiplierMode = model.ChannelPriceMultiplierModeCount
+			channel.PricePerRequestCNY = tc.price
+			err := validateChannel(&channel, true)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestChannelPatchValidationUsesPersistedPerRequestPricing(t *testing.T) {
+	testModel := "gpt-4o"
+	origin := &model.Channel{
+		Group:               "default",
+		Models:              "gpt-4o",
+		TestModel:           &testModel,
+		PriceMultiplierMode: model.ChannelPriceMultiplierModeCount,
+		PricePerRequestCNY:  0.005,
+	}
+
+	t.Run("omitted pricing keeps existing count configuration", func(t *testing.T) {
+		patch := &PatchChannel{}
+		completeChannelPatchForValidation(patch, origin, map[string]any{"id": 1})
+
+		require.NoError(t, validateChannel(&patch.Channel, false))
+		assert.Equal(t, model.ChannelPriceMultiplierModeCount, patch.PriceMultiplierMode)
+		assert.Equal(t, 0.005, patch.PricePerRequestCNY)
+	})
+
+	t.Run("zero cost is rejected under existing count mode", func(t *testing.T) {
+		patch := &PatchChannel{Channel: model.Channel{PricePerRequestCNY: 0}}
+		completeChannelPatchForValidation(patch, origin, map[string]any{"id": 1, "price_per_request_cny": 0})
+
+		require.ErrorContains(t, validateChannel(&patch.Channel, false), "greater than zero")
+	})
+}
+
+func TestApplyChannelRuntimeMetricsUsesPerRequestCost(t *testing.T) {
+	channel := &model.Channel{
+		Id:                  1,
+		PriceMultiplier:     100,
+		PriceMultiplierMode: model.ChannelPriceMultiplierModeCount,
+		PricePerRequestCNY:  0.005,
+	}
+	applyChannelRuntimeMetrics([]*model.Channel{channel}, map[int]model.ChannelRuntimeMetrics{
+		1: {Usage: model.ChannelUsage{DailyRequests: 2, DailyCostIncomplete: true}},
+	})
+
+	require.NotNil(t, channel.DailyCostCNY)
+	assert.InDelta(t, 0.01, *channel.DailyCostCNY, 1e-9)
 }
 
 func TestChannelUpdateColumnsPersistMultiKeyMetadataForKeyOperations(t *testing.T) {
