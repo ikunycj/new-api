@@ -415,3 +415,30 @@ func TestGetPricingGroupRoutingStrategyResolvesGroupBinding(t *testing.T) {
 	assert.Equal(t, "shared", alpha.Strategy)
 	assert.Equal(t, alpha, beta)
 }
+
+func TestRoutingPriceMultiplierLimits(t *testing.T) {
+	for _, tc := range []struct {
+		bounds  string
+		valid   bool
+		allowed bool
+	}{
+		{`"min_price_multiplier":null,"max_price_multiplier":null`, true, true},
+		{`"min_price_multiplier":1,"max_price_multiplier":1`, true, true},
+		{`"min_price_multiplier":1.01`, true, false},
+		{`"max_price_multiplier":0`, true, false},
+		{`"max_price_multiplier":-1`, false, false},
+		{`"min_price_multiplier":1,"max_price_multiplier":0.9`, false, false},
+		{`"min_price_multiplier":1e400`, false, false},
+	} {
+		t.Run(tc.bounds, func(t *testing.T) {
+			config, err := ParsePricingGroupRoutingConfiguration(
+				`{"strategies":{"a":{"name":"限定倍率","price_weight":200,"availability_weight":0,"load_weight":0,`+tc.bounds+`}},"group_bindings":{"test":"a"}}`, nil)
+			if !tc.valid {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.allowed, config.Strategies["a"].AllowsPriceMultiplier(1))
+		})
+	}
+}

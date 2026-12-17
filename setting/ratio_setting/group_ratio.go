@@ -53,14 +53,33 @@ type PricingGroupRetryPolicy struct {
 // from JSON; the ID is the key in PricingGroupRoutingConfiguration.Strategies.
 // Weights are relative values and are stored as entered.
 type PricingGroupRoutingStrategy struct {
-	Strategy               string  `json:"-"`
-	Name                   string  `json:"name"`
-	PriceWeight            float64 `json:"price_weight"`
-	AvailabilityWeight     float64 `json:"availability_weight"`
-	LoadWeight             float64 `json:"load_weight"`
-	TTFTWeight             float64 `json:"ttft_weight"`
-	RecentTestTTFTWeight   float64 `json:"recent_test_ttft_weight"`
-	IQTestConfidenceWeight float64 `json:"iq_test_confidence_weight"`
+	Strategy               string   `json:"-"`
+	Name                   string   `json:"name"`
+	MinPriceMultiplier     *float64 `json:"min_price_multiplier,omitempty"`
+	MaxPriceMultiplier     *float64 `json:"max_price_multiplier,omitempty"`
+	PriceWeight            float64  `json:"price_weight"`
+	AvailabilityWeight     float64  `json:"availability_weight"`
+	LoadWeight             float64  `json:"load_weight"`
+	TTFTWeight             float64  `json:"ttft_weight"`
+	RecentTestTTFTWeight   float64  `json:"recent_test_ttft_weight"`
+	IQTestConfidenceWeight float64  `json:"iq_test_confidence_weight"`
+}
+
+func (s PricingGroupRoutingStrategy) AllowsPriceMultiplier(price float64) bool {
+	return (s.MinPriceMultiplier == nil || price >= *s.MinPriceMultiplier) &&
+		(s.MaxPriceMultiplier == nil || price <= *s.MaxPriceMultiplier)
+}
+
+func (s PricingGroupRoutingStrategy) clone() PricingGroupRoutingStrategy {
+	if s.MinPriceMultiplier != nil {
+		v := *s.MinPriceMultiplier
+		s.MinPriceMultiplier = &v
+	}
+	if s.MaxPriceMultiplier != nil {
+		v := *s.MaxPriceMultiplier
+		s.MaxPriceMultiplier = &v
+	}
+	return s
 }
 
 // WithNormalizedWeights returns a copy on the 100-point scale used for routing scores.
@@ -270,7 +289,7 @@ func newPricingGroupSnapshot(
 		// The map key is the only persisted identity. Ignore any stale value
 		// supplied in the in-memory struct and keep runtime IDs coherent.
 		strategy.Strategy = group
-		strategyCopy[group] = strategy
+		strategyCopy[group] = strategy.clone()
 	}
 	bindingCopy := make(map[string]string)
 	for group, strategyID := range routingStrategyBindings {
@@ -625,7 +644,7 @@ func GetPricingGroupRoutingStrategy(group string) (PricingGroupRoutingStrategy, 
 			// Name is catalog metadata for the admin UI. Runtime scoring only
 			// consumes the ID and weights.
 			strategy.Name = ""
-			return strategy, true
+			return strategy.clone(), true
 		}
 	}
 	if _, exists := snapshot.groupRatios[group]; !exists {
@@ -645,7 +664,7 @@ func GetPricingGroupRoutingStrategyCopy() map[string]PricingGroupRoutingStrategy
 		if strategy.Strategy == "" {
 			strategy.Strategy = strategyID
 		}
-		result[strategyID] = strategy
+		result[strategyID] = strategy.clone()
 	}
 	return result
 }
@@ -670,7 +689,7 @@ func GetPricingGroupRoutingConfiguration() PricingGroupRoutingConfiguration {
 		if strategy.Strategy == "" {
 			strategy.Strategy = strategyID
 		}
-		strategies[strategyID] = strategy
+		strategies[strategyID] = strategy.clone()
 	}
 	bindings := make(map[string]string, len(snapshot.routingStrategyBindings))
 	for group, strategyID := range snapshot.routingStrategyBindings {
@@ -1120,6 +1139,8 @@ func ParsePricingGroupRoutingConfiguration(
 	groupRatios map[string]float64,
 ) (PricingGroupRoutingConfiguration, error) {
 	type rawRoutingStrategy struct {
+		MinPriceMultiplier     *float64 `json:"min_price_multiplier"`
+		MaxPriceMultiplier     *float64 `json:"max_price_multiplier"`
 		Name                   *string  `json:"name"`
 		PriceWeight            *float64 `json:"price_weight"`
 		AvailabilityWeight     *float64 `json:"availability_weight"`
@@ -1180,7 +1201,17 @@ func ParsePricingGroupRoutingConfiguration(
 		if definition.IQTestConfidenceWeight != nil {
 			iqTestConfidenceWeight = *definition.IQTestConfidenceWeight
 		}
+		for _, bound := range []*float64{definition.MinPriceMultiplier, definition.MaxPriceMultiplier} {
+			if bound != nil && (*bound < 0 || math.IsNaN(*bound) || math.IsInf(*bound, 0)) {
+				return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的倍率上下限必须是有限的非负数")
+			}
+		}
+		if definition.MinPriceMultiplier != nil && definition.MaxPriceMultiplier != nil && *definition.MinPriceMultiplier > *definition.MaxPriceMultiplier {
+			return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的最低倍率不能高于最高倍率")
+		}
 		strategy := PricingGroupRoutingStrategy{
+			MinPriceMultiplier:     definition.MinPriceMultiplier,
+			MaxPriceMultiplier:     definition.MaxPriceMultiplier,
 			Strategy:               strategyID,
 			Name:                   name,
 			PriceWeight:            *definition.PriceWeight,

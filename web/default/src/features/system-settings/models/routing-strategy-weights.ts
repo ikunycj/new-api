@@ -45,3 +45,14 @@ export function strategyWeightPercentages(
   const total = scaled.reduce((sum, weight) => sum + weight, 0)
   return scaled.map((weight) => (weight / total) * 100)
 }
+
+export function validMultiplierBounds(min: string, max: string): boolean {
+  const lower = min === '' ? 0 : Number(min)
+  const upper = max === '' ? Number.POSITIVE_INFINITY : Number(max)
+  return (
+    Number.isFinite(lower) &&
+    lower >= 0 &&
+    (max === '' || Number.isFinite(upper)) &&
+    lower <= upper
+  )
+}

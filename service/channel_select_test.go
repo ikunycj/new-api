@@ -163,6 +163,64 @@ func TestRuntimeRoutingRejectsDisabledPricingGroup(t *testing.T) {
 	assert.Equal(t, "active", group)
 }
 
+func TestRuntimeRoutingAllowsEntitledDisabledSubscriptionGroup(t *testing.T) {
+	channels := setupChannelRoute(t)
+	original := ratio_setting.PricingGroupConfiguration{
+		GroupRatios: ratio_setting.GetGroupRatioCopy(), GroupTypes: ratio_setting.GetPricingGroupTypesCopy(), GroupIDs: ratio_setting.GetPricingGroupIDsCopy(),
+		GroupEnabled: ratio_setting.GetPricingGroupEnabledCopy(), GroupOrder: ratio_setting.GetPricingGroupOrder(),
+		GroupRemarks: ratio_setting.GetPricingGroupRemarkCopy(), GroupDisplayNames: ratio_setting.GetPricingGroupDisplayNameCopy(),
+		RoutingStrategies: ratio_setting.GetPricingGroupRoutingStrategyCopy(), RoutingStrategyBindings: ratio_setting.GetPricingGroupRoutingStrategyBindingsCopy(),
+		RetryPolicies: ratio_setting.GetPricingGroupRetryPolicyCopy(),
+	}
+	var err error
+	original.GroupModelAllowlist, err = ratio_setting.ParsePricingGroupModelAllowlist(ratio_setting.PricingGroupModelAllowlist2JSONString(), original.GroupRatios)
+	require.NoError(t, err)
+	t.Cleanup(func() { ratio_setting.ApplyPricingGroupConfiguration(&original) })
+
+	configuration := original
+	configuration.GroupRatios = make(map[string]float64, len(original.GroupRatios)+1)
+	for key, value := range original.GroupRatios {
+		configuration.GroupRatios[key] = value
+	}
+	configuration.GroupTypes = make(map[string]string, len(original.GroupTypes)+1)
+	for key, value := range original.GroupTypes {
+		configuration.GroupTypes[key] = value
+	}
+	configuration.GroupIDs = make(map[string]int, len(original.GroupIDs)+1)
+	for key, value := range original.GroupIDs {
+		configuration.GroupIDs[key] = value
+	}
+	configuration.GroupEnabled = make(map[string]bool, len(original.GroupEnabled)+1)
+	for key, value := range original.GroupEnabled {
+		configuration.GroupEnabled[key] = value
+	}
+	configuration.GroupModelAllowlist = make(map[string][]string, len(original.GroupModelAllowlist))
+	for key, value := range original.GroupModelAllowlist {
+		configuration.GroupModelAllowlist[key] = value
+	}
+	configuration.GroupOrder = append([]string(nil), original.GroupOrder...)
+	configuration.GroupRatios["subscriber-off"] = 1
+	configuration.GroupTypes["subscriber-off"] = ratio_setting.PricingGroupTypeSubscription
+	configuration.GroupIDs["subscriber-off"] = 9041
+	configuration.GroupEnabled["subscriber-off"] = false
+	configuration.GroupOrder = append(configuration.GroupOrder, "subscriber-off")
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "subscriber-off", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true}).Error)
+	model.InitChannelCache()
+	ratio_setting.ApplyPricingGroupConfiguration(&configuration)
+
+	param := &RetryParam{TokenGroup: "subscriber-off", ModelName: "claude-test"}
+	channel, group, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, "subscriber-off", group)
+	assert.Equal(t, channels[0].Id, channel.Id)
+
+	ctx, _ := gin.CreateTestContext(nil)
+	pinned, err := ResolvePinnedPricingGroup(ctx, "subscriber-off", "claude-test", channels[0].Id, "")
+	require.NoError(t, err)
+	assert.Equal(t, "subscriber-off", pinned)
+}
+
 func TestPricingGroupModelAllowlistControlsSelectionAndRetry(t *testing.T) {
 	channels := setupChannelRoute(t)
 	previousAllowlist := ratio_setting.PricingGroupModelAllowlist2JSONString()
@@ -1188,4 +1246,57 @@ func TestRankDynamicCandidatesKeepsConcreteRetryFirst(t *testing.T) {
 
 	require.Len(t, ranked, 2)
 	assert.Equal(t, 1, ranked[0].channel.Id)
+}
+
+func TestPricingGroupPriceLimitsExcludeForcedChannelFromRoutingAndRetryBudget(t *testing.T) {
+	channels := setupChannelRoute(t)
+	previous, err := ratio_setting.ParsePersistedPricingGroupConfiguration(
+		ratio_setting.GroupRatio2JSONString(), ratio_setting.PricingGroupEnabled2JSONString(),
+		ratio_setting.PricingGroupOrder2JSONString(), ratio_setting.PricingGroupRetryPolicy2JSONString(),
+		ratio_setting.PricingGroupRoutingStrategy2JSONString(), ratio_setting.PricingGroupRemark2JSONString(),
+		ratio_setting.PricingGroupDisplayName2JSONString(), ratio_setting.PricingGroupModelAllowlist2JSONString(),
+	)
+	require.NoError(t, err)
+	previous.GroupTypes = ratio_setting.GetPricingGroupTypesCopy()
+	previous.GroupIDs = ratio_setting.GetPricingGroupIDsCopy()
+	t.Cleanup(func() { ratio_setting.ApplyPricingGroupConfiguration(previous) })
+
+	config, err := ratio_setting.ParsePricingGroupConfiguration(
+		`{"claude":1,"weekly":0.5}`, `{"claude":true,"weekly":true}`, `["claude","weekly"]`,
+		`{"claude":{"mode":"follow_channels"},"weekly":{"mode":"follow_channels"}}`,
+		`{"strategies":{
+			"limited":{"name":"限制倍率","price_weight":0,"availability_weight":100,"load_weight":0,"min_price_multiplier":0.5,"max_price_multiplier":1},
+			"free":{"name":"无限制","price_weight":0,"availability_weight":100,"load_weight":0}
+		},"group_bindings":{"claude":"limited","weekly":"free"}}`,
+		`{}`, `{}`, `{}`, `{"claude":"normal","weekly":"subscription"}`,
+	)
+	require.NoError(t, err)
+	ratio_setting.ApplyPricingGroupConfiguration(config)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[0].Id).Updates(map[string]any{
+		"group": "claude,weekly", "price_multiplier": 1.01, "force_priority": true,
+		"force_priority_scope": model.ChannelForcePriorityScopeCrossGroup,
+	}).Error)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[1].Id).Update("price_multiplier", 0.5).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "weekly", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true}).Error)
+	model.InitChannelCache()
+
+	ctx, _ := gin.CreateTestContext(nil)
+	param := &RetryParam{Ctx: ctx, TokenGroup: "claude", ModelName: "claude-test"}
+	selected, group, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, channels[1].Id, selected.Id)
+	assert.Equal(t, "claude", group)
+	limit, configured := param.groupRetryLimit("claude")
+	require.True(t, configured)
+	assert.Equal(t, 1, limit)
+
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"claude", "weekly"})
+	pinned, err := ResolvePinnedPricingGroup(ctx, "auto", "claude-test", channels[0].Id, "claude")
+	require.NoError(t, err)
+	assert.Equal(t, "weekly", pinned)
+	_, err = ResolvePinnedPricingGroup(ctx, "claude", "claude-test", channels[0].Id, "")
+	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
+	_, err = ResolvePinnedPricingGroup(ctx, "weekly", "claude-test", channels[1].Id, "")
+	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
 }

@@ -268,7 +268,7 @@ func TestUpdatePricingGroupConfigurationPersistsRoutingStrategies(t *testing.T) 
 		`["alpha"]`,
 		`{"alpha":{"mode":"active_channels","retry_times":0}}`,
 		`{
-			"strategies":{"enterprise":{"name":"企业策略","price_weight":45,"availability_weight":20,"load_weight":10,"ttft_weight":5,"recent_test_ttft_weight":20,"iq_test_confidence_weight":2.5}},
+			"strategies":{"enterprise":{"name":"企业策略","min_price_multiplier":0.1,"max_price_multiplier":0.3,"price_weight":45,"availability_weight":20,"load_weight":10,"ttft_weight":5,"recent_test_ttft_weight":20,"iq_test_confidence_weight":2.5}},
 			"group_bindings":{"alpha":"enterprise"}
 		}`,
 	))
@@ -294,6 +294,10 @@ func TestUpdatePricingGroupConfigurationPersistsRoutingStrategies(t *testing.T) 
 	assert.Equal(t, float64(5), persistedStrategy.TTFTWeight)
 	assert.Equal(t, float64(20), persistedStrategy.RecentTestTTFTWeight)
 	assert.Equal(t, 2.5, persistedStrategy.IQTestConfidenceWeight)
+	require.NotNil(t, persistedStrategy.MinPriceMultiplier)
+	require.NotNil(t, persistedStrategy.MaxPriceMultiplier)
+	assert.Equal(t, 0.1, *persistedStrategy.MinPriceMultiplier)
+	assert.Equal(t, 0.3, *persistedStrategy.MaxPriceMultiplier)
 	assert.Equal(t, "enterprise", persisted.GroupBindings["alpha"])
 }
 

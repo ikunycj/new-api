@@ -95,6 +95,7 @@ import { PricingGroupModelAllowlistField } from './pricing-group-model-allowlist
 import {
   STRATEGY_WEIGHT_FIELDS,
   strategyWeightPercentages,
+  validMultiplierBounds,
   type StrategyWeightDraft,
 } from './routing-strategy-weights'
 
@@ -143,6 +144,8 @@ type PricingGroupRetryPolicy = {
 
 type PricingGroupRoutingStrategy = {
   name: string
+  min_price_multiplier: number | null
+  max_price_multiplier: number | null
   price_weight: number
   availability_weight: number
   load_weight: number
@@ -157,6 +160,8 @@ type PricingGroupRoutingConfiguration = {
 }
 
 type StrategyDraft = StrategyWeightDraft & {
+  minMultiplier: string
+  maxMultiplier: string
   _id: string
   id: string
   name: string
@@ -354,6 +359,14 @@ function parsePricingGroupRoutingConfiguration(
     }
     strategies[strategyId] = {
       name,
+      min_price_multiplier:
+        typeof definition.min_price_multiplier === 'number'
+          ? definition.min_price_multiplier
+          : null,
+      max_price_multiplier:
+        typeof definition.max_price_multiplier === 'number'
+          ? definition.max_price_multiplier
+          : null,
       price_weight: readWeight('price_weight'),
       availability_weight: readWeight('availability_weight'),
       load_weight: readWeight('load_weight'),
@@ -383,6 +396,8 @@ function strategyDraftsFromConfiguration(
     _id: createStrategyDraftId(),
     id,
     name: strategy.name,
+    minMultiplier: String(strategy.min_price_multiplier ?? ''),
+    maxMultiplier: String(strategy.max_price_multiplier ?? ''),
     priceWeight: String(strategy.price_weight),
     availabilityWeight: String(strategy.availability_weight),
     loadWeight: String(strategy.load_weight),
@@ -420,6 +435,7 @@ function isValidStrategyDraft(strategy: StrategyDraft): boolean {
     strategy.id.trim() !== '' &&
     strategy.id.trim() === strategy.id &&
     strategy.name.trim() !== '' &&
+    validMultiplierBounds(strategy.minMultiplier, strategy.maxMultiplier) &&
     strategyWeightPercentages(strategy) !== null
   )
 }
@@ -569,6 +585,10 @@ function serializeGroupPricingState(
   for (const strategy of strategies) {
     pricingGroupRoutingStrategies[strategy.id] = {
       name: strategy.name,
+      min_price_multiplier:
+        strategy.minMultiplier === '' ? null : Number(strategy.minMultiplier),
+      max_price_multiplier:
+        strategy.maxMultiplier === '' ? null : Number(strategy.maxMultiplier),
       price_weight: Number(strategy.priceWeight),
       availability_weight: Number(strategy.availabilityWeight),
       load_weight: Number(strategy.loadWeight),
@@ -1004,7 +1024,11 @@ function GroupPricingTable({
   const updateStrategy = useCallback(
     (
       draftId: string,
-      field: 'name' | keyof StrategyWeightDraft,
+      field:
+        | 'name'
+        | 'minMultiplier'
+        | 'maxMultiplier'
+        | keyof StrategyWeightDraft,
       value: string
     ) => {
       const nextStrategies = currentStrategies.map((strategy) =>
@@ -1040,6 +1064,8 @@ function GroupPricingTable({
         _id: createStrategyDraftId(),
         id,
         name,
+        minMultiplier: '',
+        maxMultiplier: '',
         priceWeight: '40',
         availabilityWeight: '40',
         loadWeight: '20',
@@ -1534,7 +1560,9 @@ function GroupPricingTable({
                 <div>
                   <div className='text-sm font-semibold'>策略设置</div>
                   <div className='text-muted-foreground text-xs'>
-                    按相对权重计分，权重为 0 的项目不参与评分。
+                    按相对权重计分，权重为 0
+                    的项目不参与评分。倍率留空表示无限制，超出范围的渠道得分为
+                    0。
                   </div>
                 </div>
                 <Button
@@ -1550,12 +1578,16 @@ function GroupPricingTable({
               <div className='space-y-3 p-4'>
                 {currentStrategies.map((strategy) => {
                   const percentages = strategyWeightPercentages(strategy)
+                  const validRange = validMultiplierBounds(
+                    strategy.minMultiplier,
+                    strategy.maxMultiplier
+                  )
                   return (
                     <div
                       key={strategy._id}
-                      className='grid gap-3 rounded-md border p-3 md:grid-cols-2 xl:grid-cols-[minmax(10rem,1fr)_repeat(6,7rem)_2.5rem] xl:items-end'
+                      className='grid items-end gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-6'
                     >
-                      <div className='space-y-1'>
+                      <div className='space-y-1 sm:col-span-2 lg:col-span-3'>
                         <Label className='text-xs'>名称</Label>
                         <Input
                           value={strategy.name}
@@ -1572,6 +1604,51 @@ function GroupPricingTable({
                           }
                         />
                       </div>
+                      {(
+                        [
+                          ['最低倍率', 'minMultiplier'],
+                          ['最高倍率', 'maxMultiplier'],
+                        ] as const
+                      ).map(([label, field]) => (
+                        <div key={field} className='space-y-1'>
+                          <Label className='text-xs'>{label}</Label>
+                          <Input
+                            type='number'
+                            min={0}
+                            step='any'
+                            placeholder='无限制'
+                            value={strategy[field]}
+                            aria-label={`${strategy.name} ${label}`}
+                            aria-invalid={!validRange}
+                            onChange={(event) =>
+                              updateStrategy(
+                                strategy._id,
+                                field,
+                                event.target.value
+                              )
+                            }
+                          />
+                        </div>
+                      ))}
+                      <Button
+                        className='justify-self-end'
+                        type='button'
+                        variant='ghost'
+                        size='icon'
+                        aria-label='删除策略'
+                        title='删除策略'
+                        onClick={() => removeStrategy(strategy._id)}
+                      >
+                        <HugeiconsIcon icon={Delete02Icon} />
+                      </Button>
+                      {!validRange && (
+                        <p
+                          role='alert'
+                          className='text-destructive col-span-full text-xs'
+                        >
+                          倍率必须为非负数，且最低倍率不能超过最高倍率。
+                        </p>
+                      )}
                       {STRATEGY_WEIGHT_FIELDS.map(([label, field]) => (
                         <div key={field} className='space-y-1'>
                           <Label className='text-xs'>{label}权重</Label>
@@ -1591,25 +1668,15 @@ function GroupPricingTable({
                           />
                         </div>
                       ))}
-                      <Button
-                        type='button'
-                        variant='ghost'
-                        size='icon'
-                        aria-label='删除策略'
-                        title='删除策略'
-                        onClick={() => removeStrategy(strategy._id)}
-                      >
-                        <HugeiconsIcon icon={Delete02Icon} />
-                      </Button>
                       {percentages ? (
-                        <div className='text-muted-foreground text-xs md:col-span-2 xl:col-span-8'>
+                        <div className='text-muted-foreground col-span-full text-xs'>
                           评分占比：
                           {percentages
                             .map((p) => `${Number(p.toFixed(2))}%`)
                             .join(' / ')}
                         </div>
                       ) : (
-                        <p className='text-destructive text-xs md:col-span-2 xl:col-span-8'>
+                        <p className='text-destructive col-span-full text-xs'>
                           每项权重都要填写非负数，且至少一项大于 0。
                         </p>
                       )}

@@ -485,7 +485,7 @@ func (p *RetryParam) followChannelRetryBudget(group string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_, entries, routeConfigured := p.loadGroupPolicy(group)
+	policy, entries, routeConfigured := p.loadGroupPolicy(group)
 	entryByID := make(map[int]model.BillingGroupChannel, len(entries))
 	if routeConfigured {
 		for _, entry := range entries {
@@ -496,7 +496,7 @@ func (p *RetryParam) followChannelRetryBudget(group string) (int, error) {
 	}
 	budget := 0
 	for _, channel := range channels {
-		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) {
+		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || !policy.RoutingStrategy.AllowsPriceMultiplier(channel.GetPriceMultiplier()) {
 			continue
 		}
 		if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
@@ -577,7 +577,7 @@ func (p *RetryParam) candidateGroups() (groups []string, err error) {
 		if group == "" {
 			return nil, errors.New("no usable groups for token")
 		}
-		if !p.AllowDisabledPricingGroups && ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+		if p.groupIsDisabled(group) {
 			return nil, errors.New("pricing group is disabled: " + group)
 		}
 		if !ratio_setting.PricingGroupAllowsModel(group, p.ModelName) {
@@ -596,7 +596,7 @@ func (p *RetryParam) candidateGroups() (groups []string, err error) {
 		if group == "" {
 			continue
 		}
-		if !p.AllowDisabledPricingGroups && ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+		if p.groupIsDisabled(group) {
 			continue
 		}
 		if _, exists := seen[group]; exists {
@@ -629,21 +629,33 @@ func (p *RetryParam) candidateGroups() (groups []string, err error) {
 // ResolvePinnedPricingGroup checks the model policy when a request must stay
 // on a specific channel, such as a continuation of a previous task.
 func ResolvePinnedPricingGroup(c *gin.Context, group, modelName string, channelID int, preferredGroup string) (string, error) {
-	if group != "auto" {
-		if !ratio_setting.PricingGroupAllowsModel(group, modelName) {
-			return "", ErrPricingGroupModelForbidden
-		}
-		return group, nil
-	}
-	candidates := common.GetContextKeyStringSlice(c, constant.ContextKeyTokenGroupCandidates)
-	if !slices.ContainsFunc(candidates, ratio_setting.HasPricingGroupModelAllowlist) {
-		return group, nil
+	candidates := []string{group}
+	if group == "auto" {
+		candidates = common.GetContextKeyStringSlice(c, constant.ContextKeyTokenGroupCandidates)
 	}
 	selected := ""
+	var channel *model.Channel
 	for _, candidate := range candidates {
 		if !ratio_setting.PricingGroupAllowsModel(candidate, modelName) ||
+			(!ratio_setting.IsSubscriptionGroup(candidate) && ratio_setting.ContainsGroupRatio(candidate) && !ratio_setting.IsPricingGroupEnabled(candidate)) {
+			continue
+		}
+		if (group == "auto" || ratio_setting.IsSubscriptionGroup(candidate)) &&
 			!model.IsChannelEnabledForGroupModel(candidate, modelName, channelID) {
 			continue
+		}
+		strategy, configured := ratio_setting.GetPricingGroupRoutingStrategy(candidate)
+		if configured && (strategy.MinPriceMultiplier != nil || strategy.MaxPriceMultiplier != nil) {
+			if channel == nil {
+				var err error
+				channel, err = model.CacheGetChannel(channelID)
+				if err != nil {
+					return "", err
+				}
+			}
+			if !strategy.AllowsPriceMultiplier(channel.GetPriceMultiplier()) {
+				continue
+			}
 		}
 		if candidate == preferredGroup {
 			return candidate, nil
@@ -684,6 +696,11 @@ func (p *RetryParam) loadGroupPolicy(group string) (model.RuntimeRoutingPolicy, 
 	p.groupRoutes[group] = append([]model.BillingGroupChannel(nil), entries...)
 	p.groupConfigured[group] = configured
 	return policy, entries, configured
+}
+
+func (p *RetryParam) groupIsDisabled(group string) bool {
+	return !p.AllowDisabledPricingGroups && !ratio_setting.IsSubscriptionGroup(group) &&
+		ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group)
 }
 
 func (p *RetryParam) loadPolicy() model.RuntimeRoutingPolicy {
@@ -853,7 +870,7 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 	}
 	groupCandidates := make([][]dynamicChannelCandidate, len(groups))
 	for index, group := range groups {
-		if !p.AllowDisabledPricingGroups && ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+		if p.groupIsDisabled(group) {
 			continue
 		}
 		if !ratio_setting.PricingGroupAllowsModel(group, p.ModelName) {
@@ -1022,7 +1039,7 @@ func selectDynamicGroupIndex(p *RetryParam, grouped [][]dynamicChannelCandidate,
 			continue
 		}
 		grouped[index] = candidates
-		strategy := routingStrategyForCandidates(candidates)
+		strategy := routingStrategyForCandidate(candidates[0])
 		score := dynamicGroupScore(candidates, globalMinPrice, strategy, globalMinTTFT, globalMinRecentTestTTFT)
 		if math.IsInf(score, -1) || math.IsNaN(score) {
 			continue
@@ -1253,14 +1270,11 @@ func forcePriorityLevel(candidate dynamicChannelCandidate) int {
 	return 1
 }
 
-func routingStrategyForCandidates(candidates []dynamicChannelCandidate) ratio_setting.PricingGroupRoutingStrategy {
-	if len(candidates) == 0 {
-		return ratio_setting.DefaultPricingGroupRoutingStrategy()
-	}
-	strategy := candidates[0].routingStrategy
+func routingStrategyForCandidate(candidate dynamicChannelCandidate) ratio_setting.PricingGroupRoutingStrategy {
+	strategy := candidate.routingStrategy
 	if strategy.Strategy == "" {
 		var exists bool
-		strategy, exists = ratio_setting.GetPricingGroupRoutingStrategy(candidates[0].group)
+		strategy, exists = ratio_setting.GetPricingGroupRoutingStrategy(candidate.group)
 		if !exists {
 			strategy = ratio_setting.DefaultPricingGroupRoutingStrategy()
 		}
@@ -1523,6 +1537,18 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 		byGroup[candidates[index].group] = append(byGroup[candidates[index].group], index)
 	}
 	for _, indices := range byGroup {
+		strategy := routingStrategyForCandidate(candidates[indices[0]])
+		// Excluded channels must not set the price or latency baseline for
+		// eligible channels, including the score displayed by the admin UI.
+		indices = slices.DeleteFunc(indices, func(index int) bool {
+			candidate := &candidates[index]
+			if strategy.AllowsPriceMultiplier(channelPriceMultiplier(*candidate)) {
+				return false
+			}
+			candidate.score = 0
+			candidate.selectionWeight = 0
+			return true
+		})
 		minPrice := math.Inf(1)
 		for _, index := range indices {
 			price := channelPriceMultiplier(candidates[index])
@@ -1531,7 +1557,6 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 			}
 		}
 		groupCandidates := candidatesForIndices(candidates, indices)
-		strategy := routingStrategyForCandidates(groupCandidates)
 		minTTFT := dynamicTTFTBaseline(groupCandidates)
 		minRecentTestTTFT := dynamicRecentTestTTFTBaseline(groupCandidates)
 		maxScore := 0.0
@@ -1567,7 +1592,7 @@ func candidatesForIndices(candidates []dynamicChannelCandidate, indices []int) [
 }
 
 func dynamicCandidateScore(candidate dynamicChannelCandidate, minPrice float64, strategy ratio_setting.PricingGroupRoutingStrategy, ttftBaselines ...float64) float64 {
-	if candidate.channel == nil {
+	if candidate.channel == nil || !strategy.AllowsPriceMultiplier(channelPriceMultiplier(candidate)) {
 		return 0
 	}
 	strategy = normalizeRoutingStrategy(strategy)
