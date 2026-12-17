@@ -36,8 +36,13 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if !plan.Enabled {
-		common.ApiErrorMsg(c, "套餐未启用")
+	available, err := model.SubscriptionPlanAvailableForPurchase(plan)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if !available {
+		common.ApiErrorMsg(c, "套餐未启用或订阅分组已关闭")
 		return
 	}
 	if strings.TrimSpace(plan.WaffoPancakeProductId) == "" {

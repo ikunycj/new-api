@@ -219,7 +219,7 @@ var publicLogOtherFields = []string{
 	"ws", "audio", "audio_input", "audio_output", "text_input", "text_output", "audio_ratio", "audio_completion_ratio",
 	"cache_creation_tokens", "cache_creation_ratio", "cache_creation_tokens_5m", "cache_creation_ratio_5m",
 	"cache_creation_tokens_1h", "cache_creation_ratio_1h", "cache_creation_tokens_12h", "cache_creation_ratio_12h",
-	"billing_source", "billing_preference", "subscription_id", "subscription_pre_consumed", "subscription_post_delta",
+	"billing_source", "subscription_id", "subscription_pre_consumed", "subscription_post_delta",
 	"subscription_plan_id", "subscription_plan_title", "subscription_total", "subscription_used", "subscription_remain",
 	"subscription_consumed", "wallet_quota_deducted", "billing_mode", "billing_unit", "expr_b64", "matched_tier",
 	"fixed_price", "image_count", "image", "image_ratio", "image_output", "web_search", "web_search_call_count", "web_search_price",

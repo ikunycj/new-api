@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -114,7 +115,13 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 		return false
 	}
 
-	if err := PostConsumeQuota(relayInfo, feeQuota, 0, true); err != nil {
+	// The original request has already been refunded. Charge the fee under
+	// its own reservation so it cannot change a refunded subscription record.
+	if apiErr := PreConsumeBilling(ctx, feeQuota, relayInfo); apiErr != nil {
+		logger.LogError(ctx, "failed to reserve violation fee: "+apiErr.Error())
+		return false
+	}
+	if err := SettleBilling(ctx, relayInfo, feeQuota); err != nil {
 		logger.LogError(ctx, fmt.Sprintf("failed to charge violation fee: %s", err.Error()))
 		return false
 	}
@@ -128,6 +135,7 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 
 	other := map[string]any{
 		"violation_fee":        true,
+		"billing_source":       cmp.Or(relayInfo.BillingSource, BillingSourceWallet),
 		"violation_fee_code":   string(types.ErrorCodeViolationFeeGrokCSAM),
 		"fee_quota":            feeQuota,
 		"base_amount":          settings.ViolationDeductionAmount,

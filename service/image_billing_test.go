@@ -69,7 +69,6 @@ func TestImageBillingReservesOverridesAndSettlesActualCountPostgres(t *testing.T
 			const expression = `tier("image", fixed(0.0035)) * image_count`
 			info := &relaycommon.RelayInfo{
 				UserId: userID, IsPlayground: true, ForcePreConsume: true,
-				UserSetting: dto.UserSetting{BillingPreference: "wallet_only"},
 				TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 					BillingMode: "tiered_expr", ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
 					GroupRatio: 1, QuotaPerUnit: 500000,

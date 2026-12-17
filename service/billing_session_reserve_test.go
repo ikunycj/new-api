@@ -7,7 +7,6 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -24,7 +23,6 @@ func TestBillingSessionReserveRechecksWalletBeforeHigherCandidate(t *testing.T) 
 	info := &relaycommon.RelayInfo{
 		UserId:          userID,
 		IsPlayground:    true,
-		UserSetting:     dto.UserSetting{BillingPreference: "wallet_only"},
 		ForcePreConsume: true,
 	}
 
@@ -49,7 +47,6 @@ func TestBillingSessionReserveRejectsInsufficientWalletForHigherCandidate(t *tes
 	info := &relaycommon.RelayInfo{
 		UserId:          userID,
 		IsPlayground:    true,
-		UserSetting:     dto.UserSetting{BillingPreference: "wallet_only"},
 		ForcePreConsume: true,
 	}
 
@@ -80,7 +77,6 @@ func TestBillingSessionReserveRechecksTrustedWalletForHigherCandidate(t *testing
 		UserId:          userID,
 		TokenUnlimited:  true,
 		IsPlayground:    true,
-		UserSetting:     dto.UserSetting{BillingPreference: "wallet_only"},
 		ForcePreConsume: false,
 	}
 
@@ -98,4 +94,58 @@ func TestBillingSessionReserveRechecksTrustedWalletForHigherCandidate(t *testing
 	userQuota, err := model.GetUserQuota(userID, true)
 	require.NoError(t, err)
 	assert.Equal(t, initialQuota, userQuota)
+}
+
+func TestBillingSessionFundingSwitchKeepsTokenReservation(t *testing.T) {
+	truncate(t)
+	require.NoError(t, model.DB.AutoMigrate(
+		&model.SubscriptionPlan{},
+		&model.UserSubscription{},
+		&model.SubscriptionPreConsumeRecord{},
+	))
+	t.Cleanup(func() {
+		model.DB.Where("user_id = ?", 30004).Delete(&model.SubscriptionPreConsumeRecord{})
+		model.DB.Where("user_id = ?", 30004).Delete(&model.UserSubscription{})
+		model.DB.Where("pricing_group_id = ?", 19004).Delete(&model.SubscriptionPlan{})
+	})
+
+	const userID, tokenID, groupID = 30004, 31004, 19004
+	const tokenKey = "sk-billing-switch-test"
+	seedUser(t, userID, 1000)
+	seedToken(t, tokenID, userID, tokenKey, 100)
+	now := common.GetTimestamp()
+	plan := model.SubscriptionPlan{Title: "Billing switch", PricingGroupId: groupID, TotalAmount: 1000}
+	require.NoError(t, model.DB.Create(&plan).Error)
+	subscription := model.UserSubscription{
+		UserId: userID, PlanId: plan.Id, AmountTotal: 1000,
+		StartTime: now - 1, EndTime: now + 3600, Status: "active",
+	}
+	require.NoError(t, model.DB.Create(&subscription).Error)
+
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{
+		UserId: userID, TokenId: tokenID, TokenKey: tokenKey,
+		UsingGroup: "normal", ForcePreConsume: true,
+	}
+	session, apiErr := NewBillingSession(c, info, 70)
+	require.Nil(t, apiErr)
+
+	newFunding := &SubscriptionFunding{requestId: common.GetUUID(), userId: userID, groupID: groupID}
+	apiErr = session.SwitchFunding(c, newFunding, 80)
+	require.Nil(t, apiErr)
+	var token model.Token
+	require.NoError(t, model.DB.First(&token, tokenID).Error)
+	assert.Equal(t, 20, token.RemainQuota, "switching sources should reserve only the additional key quota")
+	userQuota, err := model.GetUserQuota(userID, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1000, userQuota, "the previous wallet reservation is returned when subscription funding takes over")
+	require.NoError(t, model.DB.First(&subscription, subscription.Id).Error)
+	assert.EqualValues(t, 80, subscription.AmountUsed)
+
+	require.NoError(t, session.Settle(75))
+	require.NoError(t, model.DB.First(&token, tokenID).Error)
+	assert.Equal(t, 25, token.RemainQuota, "settlement adjusts the retained key reservation to actual usage")
+	require.NoError(t, model.DB.First(&subscription, subscription.Id).Error)
+	assert.EqualValues(t, 75, subscription.AmountUsed)
 }
