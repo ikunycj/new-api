@@ -152,6 +152,8 @@ func TestGroupStatusUsesConfiguredPricingGroupLogo(t *testing.T) {
 		ratio_setting.PricingGroupDisplayName2JSONString(), ratio_setting.PricingGroupModelAllowlist2JSONString(),
 	)
 	require.NoError(t, err)
+	previous.GroupIDs = ratio_setting.GetPricingGroupIDsCopy()
+	previous.GroupTypes = ratio_setting.GetPricingGroupTypesCopy()
 	previous.GroupLogoTypes = ratio_setting.GetPricingGroupLogoTypesCopy()
 	t.Cleanup(func() { ratio_setting.ApplyPricingGroupConfiguration(previous) })
 

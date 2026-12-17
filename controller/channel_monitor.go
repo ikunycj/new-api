@@ -359,13 +359,18 @@ func GetGroupStatus(c *gin.Context) {
 		respondChannelMonitorError(c, err)
 		return
 	}
+	access, err := service.LoadSubscriptionAccess(c.GetInt("id"), ratio_setting.GetPricingGroupOrder())
+	if err != nil {
+		respondChannelMonitorError(c, err)
+		return
+	}
 	groups := make([]string, 0, len(views))
 	for _, view := range views {
-		if view.Monitor.Enabled {
+		if view.Monitor.Enabled && access.Allows(view.Monitor.PricingGroup) {
 			groups = append(groups, view.Monitor.PricingGroup)
 		}
 	}
-	models, err := service.UserMonitorTestModels(c.GetInt("id"), groups)
+	models, err := service.UserMonitorTestModels(c.GetInt("id"), access, groups)
 	if err != nil {
 		respondChannelMonitorError(c, err)
 		return
@@ -373,6 +378,9 @@ func GetGroupStatus(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	items := make([]groupStatusResponse, 0, len(views))
 	for _, view := range views {
+		if !access.Allows(view.Monitor.PricingGroup) {
+			continue
+		}
 		item := channelMonitorViewToGroupStatus(view)
 		item.TestModels = models[item.PricingGroup]
 		if item.TestModels == nil {
@@ -559,7 +567,12 @@ func GetLatestGroupStatusIQTest(c *gin.Context) {
 		respondChannelMonitorError(c, err)
 		return
 	}
-	if !monitor.Visible {
+	access, err := service.LoadSubscriptionAccess(c.GetInt("id"), []string{monitor.PricingGroup})
+	if err != nil {
+		respondChannelMonitorError(c, err)
+		return
+	}
+	if !monitor.Visible || !access.Allows(monitor.PricingGroup) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "monitor not found"})
 		return
 	}

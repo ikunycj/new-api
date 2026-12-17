@@ -721,6 +721,25 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 	return nil
 }
 
+// Group visibility follows active entitlements, including sold-out plans and admin grants.
+// The check at reservation time independently locks and verifies the matching subscription.
+func GetUserSubscriptionGroupIDs(userId int) (map[int]bool, error) {
+	now := common.GetTimestamp()
+	var ids []int
+	err := DB.Model(&UserSubscription{}).
+		Joins("JOIN subscription_plans p ON p.id = user_subscriptions.plan_id").
+		Where("user_subscriptions.user_id = ? AND status = ? AND start_time <= ? AND end_time > ? AND p.pricing_group_id > 0", userId, "active", now, now).
+		Distinct().Pluck("p.pricing_group_id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		result[id] = true
+	}
+	return result, nil
+}
+
 // GetAllActiveUserSubscriptions returns all active subscriptions for a user.
 func GetAllActiveUserSubscriptions(userId int) ([]SubscriptionSummary, error) {
 	if userId <= 0 {

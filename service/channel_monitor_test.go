@@ -391,7 +391,7 @@ func TestUserMonitorTestModelsRespectAccessBeforeClaimingCooldown(t *testing.T) 
 	_, err = RunUserChannelMonitorTest(t.Context(), userID, monitor.Id, common.GetPointer("allowed"), nil)
 	require.ErrorIs(t, err, ErrChannelMonitorTestModelUnavailable)
 	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"tester":["monitor-pricing"]}`))
-	models, err := UserMonitorTestModels(userID, []string{monitor.PricingGroup})
+	models, err := UserMonitorTestModels(userID, nil, []string{monitor.PricingGroup})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"allowed", "embedding", "gpt-test"}, models[monitor.PricingGroup])
 	for _, name := range []string{" ", "other", "disabled", "forbidden"} {

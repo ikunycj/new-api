@@ -26,10 +26,10 @@ func TestVisiblePricingGroupsIgnoreRuntimeEnabledState(t *testing.T) {
 	require.NoError(t, ratio_setting.UpdatePricingGroupOrderByJSONString(`["disabled","auto","default"]`))
 	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"default":["default","disabled","auto"]}`))
 
-	visible := GetUserGroupVisiblePricingGroups("default")
+	visible := SubscriptionAccess(nil).PricingGroups("default", true)
 	assert.Equal(t, map[string]string{"default": "default", "disabled": "disabled"}, visible)
 
-	usable := GetUserGroupPricingGroups("default")
+	usable := SubscriptionAccess(nil).PricingGroups("default", false)
 	assert.Contains(t, usable, "default")
 	assert.NotContains(t, usable, "disabled")
 }

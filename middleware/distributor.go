@@ -122,8 +122,12 @@ func Distribute() func(c *gin.Context) {
 						abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorInvalidPlayground, map[string]any{"Error": err.Error()}))
 						return
 					}
+					if playgroundRequest.Group == "" && ratio_setting.IsSubscriptionGroup(usingGroup) {
+						playgroundRequest.Group = usingGroup
+					}
 					if playgroundRequest.Group != "" {
-						if !service.UserGroupCanUsePricingGroup(userGroup, playgroundRequest.Group) && playgroundRequest.Group != usingGroup {
+						access, err := service.LoadSubscriptionAccess(c.GetInt("id"), []string{playgroundRequest.Group})
+						if err != nil || access.ValidateTokenGroup(userGroup, playgroundRequest.Group) != nil {
 							abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorGroupAccessDenied))
 							return
 						}
@@ -158,7 +162,8 @@ func Distribute() func(c *gin.Context) {
 				if preferredChannelID, found := service.GetPreferredChannelByAffinity(c, modelRequest.Model, usingGroup); found {
 					affinityUsable := false
 					preferred, preferredErr := model.CacheGetChannel(preferredChannelID)
-					if preferredErr == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled &&
+					strategy, _ := ratio_setting.GetPricingGroupRoutingStrategy(selectGroup)
+					if preferredErr == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && strategy.AllowsPriceMultiplier(preferred.GetPriceMultiplier()) &&
 						channelSupportsRequestPath(preferred, c.Request.URL.Path, modelRequest.Model) &&
 						model.IsChannelEnabledForGroupModel(selectGroup, modelRequest.Model, preferred.Id) {
 						// Affinity is a stability hint, not a hard routing rule. It

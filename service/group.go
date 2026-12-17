@@ -2,9 +2,12 @@ package service
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
@@ -14,69 +17,69 @@ const (
 	MaxTokenGroupNameLength = 64
 )
 
-func GetUserGroupPricingGroups(userGroup string) map[string]string {
-	// This catalog contains pricing/routing groups that a user may assign to
-	// tokens. The account group stored in users.group is a separate namespace
-	// and must never be implicitly promoted into this catalog.
-	groups := make(map[string]string)
-	for group := range ratio_setting.GetGroupRatioCopy() {
-		if group == "auto" || !ratio_setting.IsPricingGroupEnabled(group) {
-			continue
-		}
-		groups[group] = group
-	}
-	if setting.UserGroupPricingGroupsAreAll(userGroup) {
-		return groups
-	}
-	allowed := setting.GetUserGroupPricingGroups(userGroup)
-	allowedSet := make(map[string]struct{}, len(allowed))
-	for _, group := range allowed {
-		allowedSet[group] = struct{}{}
-	}
-	for group := range groups {
-		if _, ok := allowedSet[group]; !ok {
-			delete(groups, group)
-		}
-	}
-	return groups
+const AllowMixedGroupsOption = "SubscriptionAllowMixedGroups"
+
+func AllowMixedGroups() bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return common.OptionMap[AllowMixedGroupsOption] != "false"
 }
 
-// GetUserGroupVisiblePricingGroups returns the pricing-group catalog shown by
-// the model square. Unlike GetUserGroupPricingGroups, this display-only view
-// intentionally ignores group enabled state and runtime abilities. The
-// internal auto and all-groups markers are never catalog entries.
-func GetUserGroupVisiblePricingGroups(userGroup string) map[string]string {
+// SubscriptionAccess is scoped to one authenticated request. The account
+// group's wildcard grants normal groups only.
+type SubscriptionAccess map[int]bool
+
+func LoadSubscriptionAccess(userID int, groups []string) (SubscriptionAccess, error) {
+	if userID > 0 {
+		for _, group := range groups {
+			if ratio_setting.IsSubscriptionGroup(group) {
+				return model.GetUserSubscriptionGroupIDs(userID)
+			}
+		}
+	}
+	return nil, nil
+}
+
+func (access SubscriptionAccess) Allows(group string) bool {
+	return !ratio_setting.IsSubscriptionGroup(group) || access[ratio_setting.PricingGroupID(group)]
+}
+
+// PricingGroups returns selectable groups, including closed subscription groups
+// for users who still hold an active entitlement. The public catalog also
+// lists disabled normal groups, as before.
+func (access SubscriptionAccess) PricingGroups(userGroup string, catalog bool) map[string]string {
 	groups := make(map[string]string)
+	all := setting.UserGroupPricingGroupsAreAll(userGroup)
+	allowed := setting.GetUserGroupPricingGroups(userGroup)
 	for _, group := range ratio_setting.GetPricingGroupOrder() {
 		if group == "" || group == "auto" || group == setting.AllPricingGroups {
 			continue
 		}
-		groups[group] = group
-	}
-
-	if setting.UserGroupPricingGroupsAreAll(userGroup) {
-		return groups
-	}
-
-	allowed := setting.GetUserGroupPricingGroups(userGroup)
-	allowedSet := make(map[string]struct{}, len(allowed))
-	for _, group := range allowed {
-		allowedSet[group] = struct{}{}
-	}
-	for group := range groups {
-		if _, ok := allowedSet[group]; !ok {
-			delete(groups, group)
+		if ratio_setting.IsSubscriptionGroup(group) {
+			if access.Allows(group) {
+				groups[group] = group
+			}
+		} else if (catalog || ratio_setting.IsPricingGroupEnabled(group)) && (all || slices.Contains(allowed, group)) {
+			groups[group] = group
 		}
 	}
 	return groups
 }
 
-func UserGroupCanUsePricingGroup(userGroup, pricingGroup string) bool {
-	_, ok := GetUserGroupPricingGroups(userGroup)[pricingGroup]
-	return ok
+func (access SubscriptionAccess) canUse(userGroup, group string) bool {
+	if group == "" || group == "auto" || group == setting.AllPricingGroups || !ratio_setting.ContainsGroupRatio(group) {
+		return false
+	}
+	if ratio_setting.IsSubscriptionGroup(group) {
+		return access.Allows(group)
+	}
+	if !ratio_setting.IsPricingGroupEnabled(group) {
+		return false
+	}
+	return setting.UserGroupPricingGroupsAreAll(userGroup) || slices.Contains(setting.GetUserGroupPricingGroups(userGroup), group)
 }
 
-func ValidateTokenGroup(userGroup, group string) error {
+func (access SubscriptionAccess) ValidateTokenGroup(userGroup, group string) error {
 	if group == "" {
 		return nil
 	}
@@ -86,19 +89,13 @@ func ValidateTokenGroup(userGroup, group string) error {
 	if utf8.RuneCountInString(group) > MaxTokenGroupNameLength {
 		return fmt.Errorf("分组名称长度不能超过 %d 个字符", MaxTokenGroupNameLength)
 	}
-	if group == "auto" {
-		if !UserGroupCanUsePricingGroup(userGroup, group) {
-			return fmt.Errorf("无权访问 %s 分组", group)
-		}
-		return nil
-	}
-	return validateConcreteTokenGroup(userGroup, group)
+	return access.validateConcreteTokenGroup(userGroup, group)
 }
 
 // ValidateTokenGroupCandidates validates concrete groups independently of the
 // internal "auto" marker used for ordered candidates. The marker itself is
 // never accepted as a selectable pricing group.
-func ValidateTokenGroupCandidates(userGroup string, groups []string) error {
+func (access SubscriptionAccess) ValidateTokenGroupCandidates(userGroup string, groups []string) error {
 	if len(groups) > MaxTokenGroupCandidates {
 		return fmt.Errorf("候选分组不能超过 %d 个", MaxTokenGroupCandidates)
 	}
@@ -117,22 +114,19 @@ func ValidateTokenGroupCandidates(userGroup string, groups []string) error {
 			return fmt.Errorf("候选分组不能重复: %s", group)
 		}
 		seen[group] = struct{}{}
-		if err := validateConcreteTokenGroup(userGroup, group); err != nil {
+		if err := access.validateConcreteTokenGroup(userGroup, group); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateConcreteTokenGroup(userGroup, group string) error {
-	if ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+func (access SubscriptionAccess) validateConcreteTokenGroup(userGroup, group string) error {
+	if ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsSubscriptionGroup(group) && !ratio_setting.IsPricingGroupEnabled(group) {
 		return fmt.Errorf("分组 %s 已关闭", group)
 	}
-	if !UserGroupCanUsePricingGroup(userGroup, group) {
+	if !access.canUse(userGroup, group) {
 		return fmt.Errorf("无权访问 %s 分组", group)
-	}
-	if !ratio_setting.ContainsGroupRatio(group) {
-		return fmt.Errorf("分组 %s 已被弃用", group)
 	}
 	return nil
 }

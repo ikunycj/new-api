@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/QuantumNous/new-api/constant"
 
@@ -704,7 +705,12 @@ func GetUserModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	availableGroups := service.GetUserGroupPricingGroups(userGroup)
+	access, err := service.LoadSubscriptionAccess(id, ratio_setting.GetPricingGroupOrder())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	availableGroups := access.PricingGroups(userGroup, false)
 	group := c.Query("group")
 	var groups []string
 	if group != "" {

@@ -409,14 +409,14 @@ func claimUserChannelMonitorTest(monitorID int, now, leaseSeconds int64) error {
 
 // UserMonitorTestModels applies the same account permissions, routing and
 // allowlists to both the model picker and the submitted public model ID.
-func UserMonitorTestModels(userID int, groups []string) (map[string][]string, error) {
+func UserMonitorTestModels(userID int, access SubscriptionAccess, groups []string) (map[string][]string, error) {
 	userGroup, err := model.GetUserGroup(userID, true)
 	if err != nil {
 		return nil, err
 	}
 	allowed := make([]string, 0, len(groups))
 	for _, group := range groups {
-		if UserGroupCanUsePricingGroup(userGroup, group) {
+		if access.canUse(userGroup, group) {
 			allowed = append(allowed, group)
 		}
 	}
@@ -428,7 +428,11 @@ func loadUserChannelMonitor(ctx context.Context, userID, id int, testModel *stri
 	if err != nil {
 		return nil, nil, err
 	}
-	if !monitor.Enabled || !monitor.Visible {
+	access, err := LoadSubscriptionAccess(userID, []string{monitor.PricingGroup})
+	if err != nil {
+		return nil, nil, err
+	}
+	if !monitor.Enabled || !monitor.Visible || !access.Allows(monitor.PricingGroup) {
 		return nil, nil, ErrChannelMonitorUserTestUnavailable
 	}
 	if ctx == nil {
@@ -444,7 +448,7 @@ func loadUserChannelMonitor(ctx context.Context, userID, id int, testModel *stri
 	if name == monitor.TestModel {
 		return monitor, ctx, nil
 	}
-	models, err := UserMonitorTestModels(userID, []string{monitor.PricingGroup})
+	models, err := UserMonitorTestModels(userID, access, []string{monitor.PricingGroup})
 	if err != nil {
 		return nil, nil, err
 	}

@@ -31,11 +31,19 @@ func filterVendorsByPricing(vendors []model.PricingVendor, pricing []model.Prici
 }
 
 func GetPricing(c *gin.Context) {
+	access, err := service.LoadSubscriptionAccess(c.GetInt("id"), ratio_setting.GetPricingGroupOrder())
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgDatabaseError)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
 	cachedPricing := model.GetPricing()
 	groupNames := make(map[string]struct{})
 	for _, item := range cachedPricing {
 		for _, group := range item.EnableGroup {
-			groupNames[group] = struct{}{}
+			if access.Allows(group) {
+				groupNames[group] = struct{}{}
+			}
 		}
 	}
 	groups := slices.Sorted(maps.Keys(groupNames))
@@ -62,7 +70,7 @@ func GetPricing(c *gin.Context) {
 	// The model square is a public catalog, so its group list is based on the
 	// default account group's configured visibility rather than the viewer's
 	// permissions or each model's currently enabled abilities.
-	usableGroup := service.GetUserGroupVisiblePricingGroups(model.DefaultUserGroup)
+	usableGroup := access.PricingGroups(model.DefaultUserGroup, true)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	groupRemarks := make(map[string]string)
 	for group := range groupRatio {

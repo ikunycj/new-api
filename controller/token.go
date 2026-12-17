@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"net/http"
 	"strconv"
 	"strings"
@@ -132,25 +134,10 @@ func getTokenUserGroup(c *gin.Context) (string, error) {
 
 func applyTokenGroupSelection(token *model.Token, userGroup string, candidates *[]string) error {
 	var groups []string
-	if candidates != nil && len(*candidates) > 0 {
-		if err := service.ValidateTokenGroupCandidates(userGroup, *candidates); err != nil {
-			return err
-		}
-		groups = append([]string(nil), (*candidates)...)
-		if len(groups) == 1 {
-			token.Group = groups[0]
-			token.CrossGroupRetry = false
-			if err := token.SetGroupCandidates(nil); err != nil {
-				return err
-			}
-		} else {
-			token.Group = "auto"
-			token.CrossGroupRetry = true
-			if err := token.SetGroupCandidates(groups); err != nil {
-				return err
-			}
-		}
-	} else if token.Group == "auto" {
+	switch {
+	case candidates != nil && len(*candidates) > 0:
+		groups = *candidates
+	case token.Group == "auto":
 		if candidates != nil {
 			return fmt.Errorf("请选择至少一个模型计费分组")
 		}
@@ -162,24 +149,39 @@ func applyTokenGroupSelection(token *model.Token, userGroup string, candidates *
 		if len(groups) == 0 {
 			return fmt.Errorf("请选择至少一个模型计费分组")
 		}
-		if err := service.ValidateTokenGroupCandidates(userGroup, groups); err != nil {
-			return err
-		}
-		token.CrossGroupRetry = len(groups) > 1
-	} else {
-		if err := service.ValidateTokenGroup(userGroup, token.Group); err != nil {
-			return err
-		}
-		if token.Group != "" {
-			groups = []string{token.Group}
-		}
-		token.CrossGroupRetry = false
-		if err := token.SetGroupCandidates(nil); err != nil {
-			return err
+	case token.Group != "":
+		groups = []string{token.Group}
+	}
+	access, err := service.LoadSubscriptionAccess(token.UserId, groups)
+	if err != nil {
+		return err
+	}
+	if err := access.ValidateTokenGroupCandidates(userGroup, groups); err != nil {
+		return err
+	}
+	if len(groups) > 1 && !service.AllowMixedGroups() {
+		subscription := ratio_setting.IsSubscriptionGroup(groups[0])
+		for _, group := range groups[1:] {
+			if ratio_setting.IsSubscriptionGroup(group) != subscription {
+				return errors.New("订阅专属分组与普通分组不能加入同一个 API Key")
+			}
 		}
 	}
-
-	return nil
+	// Registration can recover from an unavailable default by inheriting
+	// the account group. Only commit the selection after all checks pass.
+	if len(groups) > 1 {
+		if err := token.SetGroupCandidates(groups); err != nil {
+			return err
+		}
+		token.Group = "auto"
+		token.CrossGroupRetry = true
+		return nil
+	}
+	if len(groups) == 1 {
+		token.Group = groups[0]
+	}
+	token.CrossGroupRetry = false
+	return token.SetGroupCandidates(nil)
 }
 
 func GetAllTokens(c *gin.Context) {
@@ -355,6 +357,7 @@ func AddToken(c *gin.Context) {
 		common.ApiError(c, fmt.Errorf("请选择至少一个模型计费分组"))
 		return
 	}
+	token.UserId = c.GetInt("id")
 	if err := applyTokenGroupSelection(&token, userGroup, request.GroupCandidates); err != nil {
 		common.ApiError(c, err)
 		return
