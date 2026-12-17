@@ -9,6 +9,9 @@ const newKeys = {
     '7-day limit': '7-day limit',
     'Resets {{time}}': 'Resets {{time}}',
     'Starts on first use': 'Starts on first use',
+    'Subscription and regular groups cannot be combined on one API key.': 'Subscription and regular groups cannot be combined on one API key.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.',
+    'Failed to load subscription settings': 'Failed to load subscription settings',
     'Saved about {{percent}}': 'Saved about {{percent}}',
     'At official rates ≈ {{price}}': 'At official rates ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -233,6 +236,9 @@ const newKeys = {
     '7-day limit': '7 天限额',
     'Resets {{time}}': '{{time}} 重置',
     'Starts on first use': '首次使用时开始计时',
+    'Subscription and regular groups cannot be combined on one API key.': '同一个 API Key 不能同时选择订阅专属分组和普通分组。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '订阅专属分组扣除套餐额度。普通分组扣除钱包余额，包括重试时切换到普通分组的请求。',
+    'Failed to load subscription settings': '加载订阅设置失败',
     'Saved about {{percent}}': '约省 {{percent}}',
     'At official rates ≈ {{price}}': '按官方价约 {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -452,6 +458,9 @@ const newKeys = {
     '7-day limit': 'Limite sur 7 jours',
     'Resets {{time}}': 'Réinitialisation le {{time}}',
     'Starts on first use': 'Début à la première utilisation',
+    'Subscription and regular groups cannot be combined on one API key.': 'Une même clé API ne peut pas combiner des groupes réservés aux abonnés et des groupes ordinaires.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Les groupes réservés aux abonnés utilisent le quota du forfait. Les groupes ordinaires débitent le portefeuille, même lors des nouvelles tentatives.',
+    'Failed to load subscription settings': 'Échec du chargement des paramètres d’abonnement',
     'Saved about {{percent}}': 'Économie ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Tarif officiel ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -674,6 +683,9 @@ const newKeys = {
     '7-day limit': '7 日間の上限',
     'Resets {{time}}': '{{time}} にリセット',
     'Starts on first use': '初回利用時に開始',
+    'Subscription and regular groups cannot be combined on one API key.': '1 つの API キーにサブスクリプション専用グループと通常グループを混在させることはできません。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '専用グループはプランの利用枠を使います。再試行時も含め、通常グループはウォレットから引き落とされます。',
+    'Failed to load subscription settings': 'サブスクリプション設定の読み込みに失敗しました',
     'Saved about {{percent}}': '約{{percent}}お得',
     'At official rates ≈ {{price}}': '公式料金で約{{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -889,6 +901,9 @@ const newKeys = {
     '7-day limit': 'Лимит на 7 дней',
     'Resets {{time}}': 'Сброс {{time}}',
     'Starts on first use': 'Отсчёт с первого использования',
+    'Subscription and regular groups cannot be combined on one API key.': 'В одном ключе API нельзя совмещать группы по подписке и обычные группы.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Группы по подписке используют квоту тарифа. В обычных группах средства списываются с кошелька, в том числе при повторных попытках.',
+    'Failed to load subscription settings': 'Не удалось загрузить настройки подписки',
     'Saved about {{percent}}': 'Экономия ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Офиц. тариф ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -1107,6 +1122,9 @@ const newKeys = {
     '7-day limit': 'Hạn mức 7 ngày',
     'Resets {{time}}': 'Đặt lại vào {{time}}',
     'Starts on first use': 'Bắt đầu từ lần dùng đầu tiên',
+    'Subscription and regular groups cannot be combined on one API key.': 'Không thể dùng chung nhóm đăng ký và nhóm thông thường trên cùng một khóa API.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Nhóm đăng ký dùng hạn mức của gói. Nhóm thông thường trừ tiền từ ví, kể cả khi thử lại.',
+    'Failed to load subscription settings': 'Không tải được cài đặt đăng ký',
     'Saved about {{percent}}': 'Tiết kiệm ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Giá niêm yết ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -1324,6 +1342,9 @@ const newKeys = {
     '7-day limit': '7 天限額',
     'Resets {{time}}': '{{time}} 重設',
     'Starts on first use': '首次使用時開始計時',
+    'Subscription and regular groups cannot be combined on one API key.': '同一把 API 金鑰不能同時選擇訂閱專屬群組和一般群組。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '訂閱專屬群組扣除方案額度。一般群組扣除錢包餘額，包括重試時切換至一般群組的請求。',
+    'Failed to load subscription settings': '載入訂閱設定失敗',
     'Saved about {{percent}}': '約省 {{percent}}',
     'At official rates ≈ {{price}}': '按官方價約 {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":

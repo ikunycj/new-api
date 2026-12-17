@@ -29,7 +29,13 @@ export const MAX_GROUP_CANDIDATES = 16
 // Form Schema
 // ============================================================================
 
-export function getApiKeyFormSchema(t: TFunction) {
+export function getApiKeyFormSchema(
+  t: TFunction,
+  options?: {
+    allowMixedGroups: boolean
+    groups: Record<string, { group_type: 'normal' | 'subscription' }>
+  }
+) {
   return z
     .object({
       name: z.string().min(1, t('Please enter a name')),
@@ -57,6 +63,19 @@ export function getApiKeyFormSchema(t: TFunction) {
         .refine(
           (groups) => !groups.includes('auto'),
           t('Auto group cannot be selected directly')
+        )
+        .refine(
+          (groups) =>
+            !options ||
+            options.allowMixedGroups ||
+            new Set(
+              groups
+                .map((name) => options.groups[name]?.group_type)
+                .filter(Boolean)
+            ).size <= 1,
+          t(
+            'Subscription and regular groups cannot be combined on one API key.'
+          )
         ),
       cross_group_retry: z.boolean().optional(),
     })

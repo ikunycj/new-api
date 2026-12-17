@@ -223,6 +223,7 @@ export function QuotaSettingsSection({
                     <FormControl>
                       <ApiKeyRoutingGroupsField
                         options={pricingGroupOptions}
+                        allowMixedGroups={false}
                         value={selectedGroups}
                         disabled={pricingGroups.isLoading || isSubmitting}
                         onBlur={field.onBlur}

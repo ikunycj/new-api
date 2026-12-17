@@ -245,6 +245,7 @@ export async function getUserGroups(): Promise<{
     string,
     {
       desc: string
+      group_type: 'normal' | 'subscription'
       remark?: string
       ratio: number | string
       order?: number
