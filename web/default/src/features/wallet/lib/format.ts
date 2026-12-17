@@ -50,7 +50,8 @@ export function formatQuotaShort(quota: number): string {
 export function formatCurrency(
   amount: number | string,
   currency?: string,
-  currencyDisplay: 'code' | 'narrowSymbol' = 'code'
+  currencyDisplay: 'code' | 'narrowSymbol' = 'code',
+  minimumFractionDigits = 0
 ): string {
   const numeric =
     typeof amount === 'number' ? amount : Number.parseFloat(String(amount))
@@ -60,7 +61,7 @@ export function formatCurrency(
     style: currency ? 'currency' : 'decimal',
     currency,
     currencyDisplay,
-    minimumFractionDigits: 0,
+    minimumFractionDigits,
     maximumFractionDigits: Math.abs(numeric) >= 1 ? 2 : 4,
   }).format(numeric)
 }

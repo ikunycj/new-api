@@ -63,7 +63,7 @@ require (
 	gorm.io/gorm v1.25.2
 )
 
-require github.com/waffo-com/waffo-pancake-sdk-go v0.3.1
+require github.com/waffo-com/waffo-pancake-sdk-go v0.21.0
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.6.1 // indirect

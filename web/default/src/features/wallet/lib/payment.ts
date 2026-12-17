@@ -16,12 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { TFunction } from 'i18next'
+
 import {
   PAYMENT_TYPES,
   DEFAULT_PRESET_MULTIPLIERS,
   DEFAULT_MIN_TOPUP,
 } from '../constants'
-import type { PresetAmount, TopupInfo, WaffoPancakeCurrency } from '../types'
+import type {
+  PaymentMethod,
+  PresetAmount,
+  TopupInfo,
+  WaffoPancakeCurrency,
+  WaffoPancakeMethod,
+} from '../types'
 
 // ============================================================================
 // Payment Processing Functions
@@ -32,7 +40,7 @@ import type { PresetAmount, TopupInfo, WaffoPancakeCurrency } from '../types'
  */
 function isSafariBrowser(): boolean {
   return (
-    navigator.userAgent.indexOf('Safari') > -1 &&
+    navigator.userAgent.includes('Safari') &&
     navigator.userAgent.indexOf('Chrome') < 1
   )
 }
@@ -85,14 +93,28 @@ export function isWaffoPancakePayment(paymentType: string): boolean {
   return paymentType === PAYMENT_TYPES.WAFFO_PANCAKE
 }
 
+export interface RechargeMethod extends PaymentMethod {
+  waffoIndex?: number
+  pancakeMethod?: WaffoPancakeMethod
+  usdOnly?: boolean
+}
+
+export function rechargeMethodKey(method: RechargeMethod) {
+  if (method.pancakeMethod) return `pancake-${method.pancakeMethod}`
+  if (method.waffoIndex !== undefined) return `waffo-${method.waffoIndex}`
+  return method.type
+}
+
 export function getRechargeMethods(
   info: TopupInfo | null,
-  currency: WaffoPancakeCurrency
+  currency: WaffoPancakeCurrency,
+  t: TFunction
 ) {
+  const pancake = info?.pay_methods.find((method) =>
+    isWaffoPancakePayment(method.type)
+  )
   const payMethods = (info?.pay_methods ?? []).filter((method) => {
-    if (isWaffoPancakePayment(method.type)) {
-      return info?.enable_waffo_pancake_topup
-    }
+    if (isWaffoPancakePayment(method.type)) return false
     if (isStripePayment(method.type)) {
       return info?.enable_stripe_topup && currency !== 'CNY'
     }
@@ -102,25 +124,30 @@ export function getRechargeMethods(
     info?.enable_waffo_topup && currency === info.waffo_currency
       ? (info.waffo_pay_methods ?? [])
       : []
-  const quoteMethod =
-    payMethods.find((method) => isWaffoPancakePayment(method.type)) ??
-    payMethods[0]
-
-  let minAmount = DEFAULT_MIN_TOPUP
-  if (quoteMethod) {
-    minAmount = quoteMethod.min_topup || DEFAULT_MIN_TOPUP
-  } else if (waffoMethods.length > 0) {
-    minAmount = info?.waffo_min_topup || DEFAULT_MIN_TOPUP
+  const methods: RechargeMethod[] = []
+  if (pancake && info?.enable_waffo_pancake_topup) {
+    const base = { type: pancake.type, min_topup: pancake.min_topup }
+    const usdOnly = { ...base, usdOnly: true }
+    methods.push(
+      { ...base, pancakeMethod: 'wechat', name: t('WeChat Pay') },
+      { ...base, pancakeMethod: 'alipay', name: t('Alipay') },
+      { ...usdOnly, pancakeMethod: 'card', name: t('Credit card') },
+      { ...usdOnly, pancakeMethod: 'googlepay', name: 'Google Pay' },
+      { ...usdOnly, pancakeMethod: 'applepay', name: 'Apple Pay' }
+    )
   }
+  // Waffo uses the index in the provider's list, not the combined list.
+  methods.push(
+    ...payMethods,
+    ...waffoMethods.map((method, waffoIndex) => ({
+      ...method,
+      type: PAYMENT_TYPES.WAFFO,
+      min_topup: info?.waffo_min_topup,
+      waffoIndex,
+    }))
+  )
 
-  return {
-    payMethods,
-    waffoMethods,
-    quoteType:
-      quoteMethod?.type ??
-      (waffoMethods.length ? PAYMENT_TYPES.WAFFO : undefined),
-    minAmount,
-  }
+  return { methods, defaultMethod: methods[0] }
 }
 
 /**

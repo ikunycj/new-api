@@ -338,11 +338,19 @@ export interface WaffoPaymentRequest {
 
 export type WaffoPancakeCurrency = 'CNY' | 'USD'
 
+export type WaffoPancakeMethod =
+  | 'wechat'
+  | 'alipay'
+  | 'card'
+  | 'googlepay'
+  | 'applepay'
+
 export type WaffoPancakeAmountRequest = AmountRequest & {
   currency: WaffoPancakeCurrency
 }
 
 export type WaffoPancakePaymentRequest = WaffoPancakeAmountRequest & {
+  payment_method: WaffoPancakeMethod
   quoted_amount: string
   quoted_quota: number
 }

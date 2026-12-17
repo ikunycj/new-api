@@ -16,16 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Share2, WalletCards } from 'lucide-react'
+import { ChevronRight, Gift } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatQuotaAsCNY, formatTimestampToDate } from '@/lib/format'
 
 import { formatAffiliateAccountCashback } from '../lib/affiliate'
 import type { AffiliateSummary } from '../types'
@@ -40,147 +37,65 @@ interface AffiliateRewardsCardProps {
 export function AffiliateRewardsCard(props: AffiliateRewardsCardProps) {
   const { t } = useTranslation()
   if (props.loading) {
-    return (
-      <Card data-card-hover='false' className='bg-muted/20 py-0'>
-        <CardContent className='grid gap-4 p-4 lg:grid-cols-[minmax(220px,1fr)_minmax(300px,1fr)]'>
-          <Skeleton className='h-14' />
-          <Skeleton className='h-14' />
-        </CardContent>
-      </Card>
-    )
+    return <Skeleton className='h-12 rounded-lg sm:h-14' />
   }
-
-  const rule = props.summary?.rule
-  let rewardDescription = t('{{rate}}% cashback after first qualification', {
-    rate: 0,
-  })
-  if (rule?.reward_mode === 'fixed') {
-    const amount = formatQuotaAsCNY(rule.fixed_reward_quota)
-    if (rule.cashback_frequency === 'every_topup') {
-      rewardDescription = t('Fixed cashback {{amount}} on every top-up', {
-        amount,
-      })
-    } else {
-      rewardDescription = t(
-        'Fixed cashback {{amount}} after first qualification',
-        { amount }
-      )
-    }
-  } else if (rule?.cashback_frequency === 'every_topup') {
-    rewardDescription = t('{{rate}}% cashback on every top-up', {
-      rate: rule.reward_rate_bps / 100,
-    })
-  } else if (rule) {
-    rewardDescription = t('{{rate}}% cashback after first qualification', {
-      rate: rule.reward_rate_bps / 100,
-    })
-  }
-
-  const stats = [
-    {
-      label: t('Frozen'),
-      value: formatAffiliateAccountCashback(props.summary, 'pending'),
-      unlockAt: props.summary?.next_available_at,
-    },
-    {
-      label: t('Transferred'),
-      value: formatAffiliateAccountCashback(props.summary, 'transferred'),
-    },
-    {
-      label: t('Invites'),
-      value: String(props.summary?.referral_count ?? 0),
-    },
-  ]
 
   return (
-    <Card data-card-hover='false' className='bg-muted/20 py-0'>
-      <CardContent className='grid gap-4 p-4 xl:grid-cols-[minmax(220px,0.8fr)_minmax(320px,1fr)_minmax(420px,1.5fr)] xl:items-center'>
-        <div className='flex min-w-0 items-center gap-2.5'>
-          <IconBadge tone='chart-3'>
-            <Share2 />
-          </IconBadge>
-          <div className='min-w-0'>
-            <div className='flex items-center gap-2'>
-              <h3 className='truncate text-sm font-semibold'>
-                {t('Referral Cashback')}
-              </h3>
-              {!props.summary?.enabled ? (
-                <Badge variant='outline'>{t('Disabled')}</Badge>
-              ) : null}
-            </div>
-            <p className='text-muted-foreground truncate text-xs'>
-              {rewardDescription}
-            </p>
-          </div>
+    <div className='bg-card @container rounded-lg border'>
+      <div className='flex min-h-11.5 flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1 text-xs @xs:px-4 @2xl:min-h-13.5 @2xl:gap-x-4 @2xl:px-7 @2xl:text-[13px] @4xl:gap-x-7'>
+        <div className='flex items-center gap-2 @2xl:gap-2.5'>
+          <Gift className='text-primary size-4.5 shrink-0' aria-hidden />
+          <h3 className='text-[13px] font-semibold @2xl:text-sm'>
+            {t('Referral Cashback')}
+          </h3>
+          {!props.summary?.enabled && (
+            <Badge variant='outline'>{t('Disabled')}</Badge>
+          )}
         </div>
-
-        <div className='grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3'>
-          {stats.map(({ label, value, unlockAt }) => (
-            <div key={label} className='min-w-0'>
-              <div className='text-muted-foreground truncate text-[10px] font-medium uppercase'>
-                {label}
-              </div>
-              <div className='mt-0.5 truncate text-sm font-semibold tabular-nums'>
-                {value}
-              </div>
-              {unlockAt ? (
-                <div className='text-muted-foreground mt-0.5 truncate text-[10px]'>
-                  {t('Unlocks {{time}}', {
-                    time: formatTimestampToDate(unlockAt),
-                  })}
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </div>
-
-        <div className='grid min-w-0 gap-2 sm:grid-cols-[minmax(120px,0.35fr)_minmax(240px,1fr)_auto] sm:items-end'>
-          <div className='grid min-w-0 gap-1'>
-            <span className='text-muted-foreground text-xs font-medium'>
-              {t('Invitation Code')}
-            </span>
-            <div className='border-muted bg-background/70 flex min-h-9 min-w-0 items-center rounded-md border pl-3'>
-              <span className='min-w-0 flex-1 truncate font-mono text-xs'>
-                {props.summary?.referral_code || '-'}
-              </span>
-              {props.summary?.referral_code ? (
-                <CopyButton
-                  value={props.summary.referral_code}
-                  className='size-8'
-                  iconClassName='size-4'
-                  tooltip={t('Copy invitation code')}
-                  aria-label={t('Copy invitation code')}
-                />
-              ) : null}
-            </div>
+        <dl className='text-muted-foreground hidden flex-wrap gap-x-4 gap-y-1 border-s ps-4 tabular-nums @2xl:flex @4xl:gap-x-6 @4xl:ps-7'>
+          <div className='flex gap-1.5'>
+            <dt>{t('Invited')}</dt>
+            <dd className='text-foreground font-semibold'>
+              {props.summary?.referral_count ?? 0}
+            </dd>
           </div>
-
-          <div className='grid min-w-0 gap-1'>
-            <span className='text-muted-foreground text-xs font-medium'>
-              {t('Invitation Link')}
-            </span>
-            <div className='border-muted bg-background/70 flex min-h-9 min-w-0 items-center rounded-md border py-1 pl-3'>
-              <span className='min-w-0 flex-1 font-mono text-xs leading-4 break-all'>
-                {props.affiliateLink || '-'}
-              </span>
-              {props.affiliateLink ? (
-                <CopyButton
-                  value={props.affiliateLink}
-                  className='size-8'
-                  iconClassName='size-4'
-                  tooltip={t('Copy referral link')}
-                  aria-label={t('Copy referral link')}
-                />
-              ) : null}
-            </div>
+          <div className='hidden gap-1.5 @3xl:flex'>
+            <dt>{t('Frozen')}</dt>
+            <dd className='text-foreground font-semibold'>
+              {formatAffiliateAccountCashback(props.summary, 'pending')}
+            </dd>
           </div>
-
-          <Button size='sm' className='h-9 shrink-0' onClick={props.onManage}>
-            <WalletCards data-icon='inline-start' />
+          <div className='flex gap-1.5'>
+            <dt>{t('Transferred')}</dt>
+            <dd className='text-foreground font-semibold'>
+              {formatAffiliateAccountCashback(props.summary, 'transferred')}
+            </dd>
+          </div>
+        </dl>
+        <div className='ms-auto flex max-w-full flex-wrap items-center justify-end gap-x-2 @xs:gap-x-3 @2xl:gap-x-5'>
+          {props.affiliateLink && (
+            <CopyButton
+              value={props.affiliateLink}
+              size='sm'
+              className='text-primary hover:text-primary h-8 gap-1.5 px-0 text-xs hover:bg-transparent hover:underline @2xl:text-[13px]'
+              iconClassName='hidden @xs:block size-4'
+              aria-label={t('Copy invitation link')}
+            >
+              {t('Copy invitation link')}
+            </CopyButton>
+          )}
+          <Button
+            variant='ghost'
+            size='sm'
+            className='text-foreground/80 hover:text-primary h-8 gap-0.5 px-0 text-xs hover:bg-transparent @2xl:text-[13px]'
+            onClick={props.onManage}
+            aria-haspopup='dialog'
+          >
             {t('Manage')}
+            <ChevronRight className='hidden size-4 @xs:block' aria-hidden />
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   )
 }

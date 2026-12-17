@@ -35,6 +35,29 @@ func TestTopUpHistoryInvoiceAccess(t *testing.T) {
 	}
 }
 
+func TestWaffoPancakeTopUpPaymentMethods(t *testing.T) {
+	for _, tc := range []struct {
+		currency string
+		allowed  []string
+		rejected []string
+	}{
+		{"CNY", []string{"wechat", "alipay"}, []string{"card", "applepay", "googlepay", "wxpay", ""}},
+		{"USD", []string{"wechat", "alipay", "card", "googlepay", "applepay"}, []string{"paypal", ""}},
+	} {
+		t.Run(tc.currency, func(t *testing.T) {
+			req := waffoPancakeCheckoutRequest{WaffoPancakePayRequest: WaffoPancakePayRequest{Currency: tc.currency}}
+			for _, method := range tc.allowed {
+				req.PaymentMethod = method
+				assert.True(t, req.validPaymentMethod(), "method %q", method)
+			}
+			for _, method := range tc.rejected {
+				req.PaymentMethod = method
+				assert.False(t, req.validPaymentMethod(), "method %q", method)
+			}
+		})
+	}
+}
+
 func TestWaffoPancakeTopUpQuote(t *testing.T) {
 	originalUnitPrice := setting.WaffoPancakeUnitPrice
 	originalRate := operation_setting.USDExchangeRate

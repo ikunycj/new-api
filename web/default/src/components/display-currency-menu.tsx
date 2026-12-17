@@ -28,11 +28,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useDisplayCurrency } from '@/lib/currency'
+import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 export function DisplayCurrencyMenu(props: {
   balance?: ReactNode
   label?: string
+  compact?: boolean
 }) {
   const { t } = useTranslation()
   const currency = useDisplayCurrency()
@@ -48,6 +50,10 @@ export function DisplayCurrencyMenu(props: {
     ) : null
   }
 
+  const currencyLabel = props.compact
+    ? `${currency === 'CNY' ? '¥' : '$'} ${currency}`
+    : `${t('Currency type')} · ${currency}`
+
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
@@ -56,10 +62,13 @@ export function DisplayCurrencyMenu(props: {
         className={
           props.balance
             ? 'hover:bg-accent focus-visible:ring-ring inline-flex h-6 items-center gap-0.5 rounded-full ps-2 pe-1 outline-none focus-visible:ring-2'
-            : 'text-muted-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs font-medium outline-none focus-visible:ring-2'
+            : cn(
+                'text-muted-foreground hover:bg-accent focus-visible:ring-ring inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs font-medium outline-none focus-visible:ring-2',
+                props.compact && 'bg-card text-foreground/80 h-7'
+              )
         }
       >
-        {props.balance ?? `${t('Currency type')} · ${currency}`}
+        {props.balance ?? currencyLabel}
         <ChevronDown className='text-muted-foreground size-3' aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end'>

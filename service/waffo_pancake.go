@@ -27,6 +27,7 @@ type WaffoPancakeCreateSessionParams struct {
 	ProductID               string
 	BuyerIdentity           string
 	Currency                string
+	PaymentMethod           string
 	PriceSnapshot           *WaffoPancakePriceSnapshot
 	BuyerEmail              string
 	ExpiresInSeconds        *int
@@ -164,8 +165,11 @@ func CreateWaffoPancakeCheckoutSession(ctx context.Context, params *WaffoPancake
 		},
 		BuyerIdentity: params.BuyerIdentity,
 	}
+	if params.PaymentMethod != "" {
+		sdkParams.IncludePaymentMethods = []pancake.PaymentMethod{pancake.PaymentMethod(params.PaymentMethod)}
+	}
 	if params.PriceSnapshot != nil {
-		sdkParams.PriceSnapshot = &pancake.PriceInfo{
+		sdkParams.PriceSnapshot = &pancake.PriceSnapshot{
 			Amount:      params.PriceSnapshot.Amount,
 			TaxCategory: pancake.TaxCategory(params.PriceSnapshot.TaxCategory),
 		}

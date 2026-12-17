@@ -19,7 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import i18next from 'i18next'
 import { CreditCard, Landmark } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { SiAlipay, SiWechat, SiStripe } from 'react-icons/si'
+import { FcGoogle } from 'react-icons/fc'
+import { SiAlipay, SiApple, SiWechat, SiStripe } from 'react-icons/si'
 
 import { ReactIconByName } from '@/components/react-icon-by-name'
 
@@ -105,6 +106,7 @@ export function getPaymentIcon(
           style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.ALIPAY] }}
         />
       )
+    case 'wechat':
     case PAYMENT_TYPES.WECHAT:
       return (
         <SiWechat
@@ -112,6 +114,12 @@ export function getPaymentIcon(
           style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.WECHAT] }}
         />
       )
+    case 'card':
+      return <CreditCard aria-hidden className={className} />
+    case 'googlepay':
+      return <FcGoogle aria-hidden className={className} />
+    case 'applepay':
+      return <SiApple aria-hidden className={className} />
     case PAYMENT_TYPES.STRIPE:
       return (
         <SiStripe

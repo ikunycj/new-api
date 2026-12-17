@@ -27,8 +27,20 @@ type WaffoPancakePayRequest struct {
 
 type waffoPancakeCheckoutRequest struct {
 	WaffoPancakePayRequest
-	QuotedAmount string `json:"quoted_amount" binding:"required"`
-	QuotedQuota  int    `json:"quoted_quota" binding:"required,gt=0"`
+	PaymentMethod string `json:"payment_method"`
+	QuotedAmount  string `json:"quoted_amount" binding:"required"`
+	QuotedQuota   int    `json:"quoted_quota" binding:"required,gt=0"`
+}
+
+func (req waffoPancakeCheckoutRequest) validPaymentMethod() bool {
+	switch req.PaymentMethod {
+	case "wechat", "alipay":
+		return true
+	case "card", "googlepay", "applepay":
+		return req.Currency != "CNY"
+	default:
+		return false
+	}
 }
 
 func RequestWaffoPancakeAmount(c *gin.Context) {
@@ -382,7 +394,7 @@ func RequestWaffoPancakePay(c *gin.Context) {
 	}
 
 	var req waffoPancakeCheckoutRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := c.ShouldBindJSON(&req); err != nil || !req.validPaymentMethod() {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
 		return
 	}
@@ -445,6 +457,7 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		ProductID:     setting.WaffoPancakeProductID,
 		BuyerIdentity: buyerIdentity,
 		Currency:      quote.currency,
+		PaymentMethod: req.PaymentMethod,
 		PriceSnapshot: &service.WaffoPancakePriceSnapshot{
 			Amount:      quote.payMoney.StringFixed(2),
 			TaxCategory: "saas",

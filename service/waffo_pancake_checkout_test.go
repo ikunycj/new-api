@@ -82,14 +82,28 @@ func TestWaffoPancakeInvoiceURL(t *testing.T) {
 	}
 }
 
-func TestWaffoPancakeCheckoutSendsSelectedCurrency(t *testing.T) {
+func TestWaffoPancakeCheckoutSendsSelectedCurrencyAndMethod(t *testing.T) {
 	setupPancakeTestMerchant(t)
 
-	for _, currency := range []string{"CNY", "USD"} {
-		t.Run(currency, func(t *testing.T) {
+	for _, tc := range []struct {
+		currency string
+		method   string
+	}{
+		{"CNY", "wechat"},
+		{"CNY", "alipay"},
+		{"USD", "wechat"},
+		{"USD", "alipay"},
+		{"USD", "card"},
+		{"USD", "googlepay"},
+		{"USD", "applepay"},
+		{"USD", ""}, // Subscription checkout leaves payment methods unrestricted.
+	} {
+		t.Run(tc.currency+"/"+tc.method, func(t *testing.T) {
 			var checkout struct {
-				Currency      string `json:"currency"`
-				PriceSnapshot struct {
+				Currency                string   `json:"currency"`
+				IncludePaymentMethods   []string `json:"includePaymentMethods"`
+				OrderMerchantExternalID string   `json:"orderMerchantExternalId"`
+				PriceSnapshot           struct {
 					Amount string `json:"amount"`
 				} `json:"priceSnapshot"`
 			}
@@ -110,15 +124,23 @@ func TestWaffoPancakeCheckoutSendsSelectedCurrency(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
 
-			_, err := CreateWaffoPancakeCheckoutSession(t.Context(), &WaffoPancakeCreateSessionParams{
+			session, err := CreateWaffoPancakeCheckoutSession(t.Context(), &WaffoPancakeCreateSessionParams{
 				ProductID:               "PROD_AbCdEfGhIjKlMnOpQrStUv",
 				BuyerIdentity:           "test-user",
-				Currency:                currency,
+				Currency:                tc.currency,
+				PaymentMethod:           tc.method,
 				PriceSnapshot:           &WaffoPancakePriceSnapshot{Amount: "10.00", TaxCategory: "saas"},
 				OrderMerchantExternalID: "test-order",
 			})
 			require.NoError(t, err)
-			assert.Equal(t, currency, checkout.Currency)
+			assert.Equal(t, "https://example.com/checkout#token=test-token", session.CheckoutURL)
+			assert.Equal(t, tc.currency, checkout.Currency)
+			assert.Equal(t, "test-order", checkout.OrderMerchantExternalID)
+			if tc.method == "" {
+				assert.Nil(t, checkout.IncludePaymentMethods)
+			} else {
+				assert.Equal(t, []string{tc.method}, checkout.IncludePaymentMethods)
+			}
 			assert.Equal(t, "10.00", checkout.PriceSnapshot.Amount)
 		})
 	}

@@ -34,8 +34,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DEFAULT_DISCOUNT_RATE } from '../../constants'
-import { formatCurrency, getPaymentIcon } from '../../lib'
-import type { PaymentMethod, WaffoPancakeCurrency } from '../../types'
+import { formatCurrency, getPaymentIcon, type RechargeMethod } from '../../lib'
+import type { WaffoPancakeCurrency } from '../../types'
 
 interface PaymentConfirmDialogProps {
   open: boolean
@@ -44,7 +44,7 @@ interface PaymentConfirmDialogProps {
   topupAmount: number
   paymentAmount?: number
   paymentAmountCurrency?: string
-  paymentMethod: PaymentMethod | undefined
+  paymentMethod: RechargeMethod | undefined
   rechargeCurrency: WaffoPancakeCurrency
   quotedQuota?: number
   calculating: boolean
@@ -140,7 +140,7 @@ export function PaymentConfirmDialog({
               </span>
               <div className='flex items-center gap-2'>
                 {getPaymentIcon(
-                  paymentMethod?.type,
+                  paymentMethod?.pancakeMethod ?? paymentMethod?.type,
                   'h-4 w-4',
                   paymentMethod?.icon,
                   paymentMethod?.name
@@ -162,7 +162,9 @@ export function PaymentConfirmDialog({
             disabled={processing || calculating || paymentAmount === undefined}
           >
             {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
-            {t('Confirm Payment')}
+            {paymentMethod?.pancakeMethod
+              ? t('Go to checkout')
+              : t('Confirm Payment')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
