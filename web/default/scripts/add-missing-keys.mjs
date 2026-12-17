@@ -4591,6 +4591,9 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  'Compare response times and success rates across groups. Switch the time range to see how stable each group has been.',
+  'Compare model capabilities and prices here. Copy a model ID to use in your app.',
+  'Choose a client and check the models. Only select One-click import below if you want to open CC Switch and send it this configuration.',
   ', original price:',
   'Model ranking source',
   'Ask an administrator to configure the server address before setting a subdomain.',
@@ -5125,6 +5128,111 @@ const tourLabels = {
 }
 for (const [locale, labels] of Object.entries(tourLabels)) {
   for (const [index, key] of tourLabels.en.entries()) {
+    newKeys[locale][key] = labels[index]
+  }
+}
+
+const healthLabels = {
+  "Your test model is remembered in this browser only. Group monitoring stays unchanged.": [
+    "测试模型仅保存在此浏览器，不影响分组监控。",
+    "測試模型僅儲存在此瀏覽器，不影響群組監控。",
+    "Le modèle de test est mémorisé dans ce navigateur uniquement. La surveillance du groupe reste inchangée.",
+    "テスト用モデルはこのブラウザにのみ保存され、グループの監視には影響しません。",
+    "Модель для тестов сохраняется только в этом браузере и не влияет на мониторинг группы.",
+    "Mô hình thử nghiệm chỉ được lưu trong trình duyệt này và không ảnh hưởng đến việc giám sát nhóm."
+  ],
+  "This browser could not remember the test model.": [
+    "此浏览器无法保存测试模型。",
+    "此瀏覽器無法儲存測試模型。",
+    "Ce navigateur n’a pas pu mémoriser le modèle de test.",
+    "このブラウザにテスト用モデルを保存できませんでした。",
+    "Не удалось сохранить модель для тестов в этом браузере.",
+    "Trình duyệt này không thể lưu mô hình thử nghiệm."
+  ],
+  "{{total}} groups": [
+    "{{total}} 个分组",
+    "{{total}} 個分組",
+    "{{total}} groupes",
+    "{{total}} グループ",
+    "Групп {{total}}",
+    "{{total}} nhóm"
+  ],
+  "{{total}} unhealthy": [
+    "{{total}} 个异常",
+    "{{total}} 個異常",
+    "{{total}} en panne",
+    "異常 {{total}} 件",
+    "Сбоев {{total}}",
+    "{{total}} lỗi"
+  ],
+  "Unhealthy": [
+    "异常",
+    "異常",
+    "En panne",
+    "異常",
+    "Сбой",
+    "Lỗi"
+  ],
+  "Availability rate": [
+    "可用率",
+    "可用率",
+    "Disponibilité",
+    "稼働率",
+    "Доступность",
+    "Tỷ lệ khả dụng"
+  ],
+  "Last 30 checks": [
+    "近 30 次",
+    "近 30 次",
+    "30 derniers tests",
+    "直近30回",
+    "30 проверок",
+    "30 lần gần nhất"
+  ],
+  "Latest on the right": [
+    "最新在右",
+    "最新在右",
+    "Plus récent à droite",
+    "最新は右側",
+    "Последняя справа",
+    "Mới nhất bên phải"
+  ],
+  "Next check in {{seconds}}s": [
+    "{{seconds}} 秒后检测",
+    "{{seconds}} 秒後檢測",
+    "Test dans {{seconds}} s",
+    "{{seconds}} 秒後に確認",
+    "Через {{seconds}} с",
+    "Sau {{seconds}} giây"
+  ],
+  "Show {{total}} more groups": [
+    "展开其余 {{total}} 组",
+    "展開其餘 {{total}} 組",
+    "Voir {{total}} autres groupes",
+    "残り {{total}} グループを表示",
+    "Ещё групп {{total}}",
+    "Xem thêm {{total}} nhóm"
+  ],
+  "No IQ tests yet": [
+    "暂无智商测试记录",
+    "暫無智商測試紀錄",
+    "Aucun test de QI",
+    "IQテスト履歴なし",
+    "Нет тестов IQ",
+    "Chưa có bài kiểm tra IQ"
+  ],
+  "View animation": [
+    "查看动画",
+    "查看動畫",
+    "Voir l’animation",
+    "アニメーションを表示",
+    "Анимация",
+    "Xem hoạt ảnh"
+  ]
+}
+for (const [key, labels] of Object.entries(healthLabels)) {
+  newKeys.en[key] = key
+  for (const [index, locale] of ['zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi'].entries()) {
     newKeys[locale][key] = labels[index]
   }
 }
