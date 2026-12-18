@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { RotateCcw } from 'lucide-react'
+import { ChevronsUpDown, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -37,6 +37,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
@@ -70,12 +75,11 @@ export function GroupTestModelDialog(props: GroupTestModelDialogProps) {
       return null
     }
   })
-  const [search, setSearch] = useState('')
+  const [pickerOpen, setPickerOpen] = useState(false)
   const selected = resolveGroupTestModel(monitor, choice)
-  const models = [
-    defaultModel,
-    ...monitor.test_models.filter((model) => model !== defaultModel),
-  ]
+  const modelCount = t('{{count}} models', {
+    count: monitor.test_models.length,
+  })
   const start = () => {
     const override = selected === defaultModel ? undefined : selected
     if (storageKey) {
@@ -97,7 +101,7 @@ export function GroupTestModelDialog(props: GroupTestModelDialogProps) {
         if (!open) props.onClose()
       }}
     >
-      <DialogContent className='max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto sm:max-w-md'>
+      <DialogContent className='max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto sm:max-w-sm'>
         <DialogHeader className='gap-1.5 pe-8'>
           <DialogTitle className='flex items-center gap-2 leading-6'>
             <span className='shrink-0'>{props.title}</span>
@@ -115,73 +119,94 @@ export function GroupTestModelDialog(props: GroupTestModelDialogProps) {
           <span className='text-muted-foreground shrink-0 text-xs'>
             {t('Test model')}
           </span>
-          <strong
-            className='truncate text-sm font-medium'
-            title={selected}
-            aria-live='polite'
-          >
-            {selected}
-          </strong>
+          <span className='text-muted-foreground text-xs'>{modelCount}</span>
           <Button
             type='button'
             variant='ghost'
             size='xs'
             className='ms-auto shrink-0 text-xs'
-            disabled={selected === defaultModel && !search}
-            onClick={() => {
-              setChoice(null)
-              setSearch('')
-            }}
+            disabled={selected === defaultModel}
+            onClick={() => setChoice(null)}
           >
             <RotateCcw aria-hidden='true' />
             {t('Reset to default')}
           </Button>
         </div>
-        <Command
-          label={t('Test model')}
-          className='h-auto border'
-          defaultValue={selected}
-        >
-          {models.length > 1 && (
-            <CommandInput
-              value={search}
-              onValueChange={setSearch}
-              placeholder={t('Search models...')}
-              aria-label={t('Search models')}
+        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                type='button'
+                variant='outline'
+                aria-label={`${t('Test model')} ${selected}`}
+                title={selected}
+                className='h-9 w-full min-w-0 justify-between gap-2 pointer-coarse:h-11'
+              />
+            }
+          >
+            <span className='truncate' aria-live='polite'>
+              {selected}
+            </span>
+            <ChevronsUpDown
+              aria-hidden='true'
+              className='text-muted-foreground size-4'
             />
-          )}
-          <CommandList className='max-h-[min(35dvh,14rem)] p-1'>
-            <CommandEmpty>{t('No models found')}</CommandEmpty>
-            {models.map((model) => (
-              <CommandItem
-                key={model}
-                value={model}
-                data-checked={selected === model}
-                className='data-[checked=true]:bg-primary/10 data-[checked=true]:text-primary min-h-9 cursor-pointer pointer-coarse:min-h-11'
-                onSelect={() => {
-                  setChoice(model)
-                  setSearch('')
-                }}
-              >
-                <span className='min-w-0 break-all'>{model}</span>
-                {model === defaultModel && (
-                  <span className='text-muted-foreground shrink-0 text-xs'>
-                    {t('Default')}
-                  </span>
-                )}
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
+          </PopoverTrigger>
+          <PopoverContent
+            align='start'
+            side='bottom'
+            collisionPadding={8}
+            className='w-(--anchor-width) overflow-hidden p-0'
+            onWheel={(event) => event.stopPropagation()}
+          >
+            <Command
+              label={t('Test model')}
+              defaultValue={selected}
+              filter={(value, search) =>
+                Number(
+                  value.toLowerCase().includes(search.trim().toLowerCase())
+                )
+              }
+            >
+              <CommandInput
+                placeholder={t('Search models...')}
+                aria-label={t('Search models')}
+              />
+              <CommandList className='max-h-[min(14rem,calc(var(--available-height)-3rem))] p-1'>
+                <CommandEmpty>
+                  {monitor.test_models.length
+                    ? t('No models found')
+                    : t('No available models')}
+                </CommandEmpty>
+                {monitor.test_models.map((model) => (
+                  <CommandItem
+                    key={model}
+                    value={model}
+                    aria-checked={selected === model}
+                    data-checked={selected === model}
+                    className='data-[checked=true]:bg-primary/10 data-[checked=true]:text-primary min-h-9 cursor-pointer pointer-coarse:min-h-11'
+                    onSelect={() => {
+                      setChoice(model)
+                      setPickerOpen(false)
+                    }}
+                  >
+                    <span className='min-w-0 break-all'>{model}</span>
+                    {model === defaultModel && (
+                      <span className='text-muted-foreground shrink-0 text-xs'>
+                        {t('Default')}
+                      </span>
+                    )}
+                  </CommandItem>
+                ))}
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
         <DialogFooter className='mt-1 flex-row justify-end'>
           <Button type='button' variant='outline' onClick={props.onClose}>
             {t('Cancel')}
           </Button>
-          <Button
-            type='button'
-            disabled={props.disabled || !!search.trim()}
-            onClick={start}
-          >
+          <Button type='button' disabled={props.disabled} onClick={start}>
             {t('Start test')}
           </Button>
         </DialogFooter>
