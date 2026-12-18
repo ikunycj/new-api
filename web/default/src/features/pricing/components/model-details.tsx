@@ -1273,7 +1273,6 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
             {isDynamic && (
               <DynamicPricingBreakdown
                 billingExpr={props.model.billing_expr}
-                displayCurrency={showRechargePrice ? 'CNY' : 'USD'}
                 billingUSDToCNYRate={props.usdExchangeRate}
               />
             )}
@@ -1352,7 +1351,7 @@ export function ModelDetails() {
   const { t } = useTranslation()
   const { modelId } = useParams({ from: '/pricing/$modelId/' })
   const search = useSearch({ from: '/pricing/$modelId/' })
-  const currency = useDisplayCurrency(search.currency)
+  const currency = useDisplayCurrency()
   const navigate = useNavigate()
 
   const {

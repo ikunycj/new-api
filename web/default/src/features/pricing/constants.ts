@@ -67,15 +67,6 @@ export const TOKEN_UNIT_DIVISORS = {
 /** Default token unit for pricing display */
 export const DEFAULT_TOKEN_UNIT: TokenUnit = 'M'
 
-/** Currencies supported by the public model catalog. */
-export const PRICING_CURRENCIES = {
-  CNY: 'CNY',
-  USD: 'USD',
-} as const
-
-export type PricingCurrency =
-  (typeof PRICING_CURRENCIES)[keyof typeof PRICING_CURRENCIES]
-
 /** View mode options */
 export const VIEW_MODES = {
   CARD: 'card',

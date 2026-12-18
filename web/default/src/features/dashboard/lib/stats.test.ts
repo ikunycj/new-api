@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, test } from 'node:test'
 
+import i18next from 'i18next'
+
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { formatBalanceUsage } from './stats'
@@ -13,10 +15,10 @@ const currency = {
 }
 
 describe('daily balance comparison', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await i18next.init({ lng: 'en', resources: {} })
     useSystemConfigStore.setState({
       config: { ...original.config, currency },
-      preferredCurrency: 'USD',
     })
   })
 
@@ -24,13 +26,13 @@ describe('daily balance comparison', () => {
     useSystemConfigStore.setState(original)
   })
 
-  test('converts both amounts once and keeps the discount across currencies', () => {
+  test('converts both amounts once and keeps the discount across currencies', async () => {
     const usage = { wallet_quota: 640_000, official_usd: 25.6 }
     assert.deepEqual(formatBalanceUsage(usage), {
       spent: '$1.28',
       savings: { official: '$25.60', amount: '$24.32', percent: '95%' },
     })
-    useSystemConfigStore.setState({ preferredCurrency: 'CNY' })
+    await i18next.changeLanguage('zhCN')
     assert.deepEqual(formatBalanceUsage(usage), {
       spent: '¥8.96',
       savings: { official: '¥179.20', amount: '¥170.24', percent: '95%' },

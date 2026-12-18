@@ -20,8 +20,6 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
 
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
-import { useDisplayCurrency } from '@/lib/currency'
-import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   LEADERBOARD_SORTS,
@@ -107,7 +105,6 @@ export function useFilters(models: PricingDisplayModel[]) {
     () => filterState.groups ?? [],
     [filterState.groups]
   )
-  const displayCurrency = useDisplayCurrency(search.currency)
 
   const updateFilters = useCallback((updates: Record<string, unknown>) => {
     setFilterState((prev) => {
@@ -155,9 +152,6 @@ export function useFilters(models: PricingDisplayModel[]) {
   const toggleGroupFilter = useCallback(
     (value: string) => toggleSelection('groups', value),
     [toggleSelection]
-  )
-  const setDisplayCurrency = useSystemConfigStore(
-    (state) => state.setPreferredCurrency
   )
   const setViewMode = useCallback(
     (v: ViewMode) => {
@@ -227,13 +221,11 @@ export function useFilters(models: PricingDisplayModel[]) {
     ),
     vendorFilters,
     groupFilters,
-    displayCurrency,
     viewMode,
     setSearchInput,
     setSortingRule,
     toggleVendorFilter,
     toggleGroupFilter,
-    setDisplayCurrency,
     setViewMode,
     filteredModels,
     hasActiveFilters,

@@ -248,13 +248,10 @@ export function formatLogQuota(
     recordedCnyRate > 0
   ) {
     const { config } = getCurrencyDisplay()
-    return formatBillingCurrencyFromUSD(
-      quota / config.quotaPerUnit / recordedCnyRate,
-      {
-        ...options,
-        billingUSDToCNYRate: recordedCnyRate,
-      }
-    )
+    return formatBillingCurrencyFromUSD(quota / config.quotaPerUnit, {
+      ...options,
+      billingUSDToCNYRate: recordedCnyRate,
+    })
   }
   return formatQuotaWithCurrency(quota, options)
 }

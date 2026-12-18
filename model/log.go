@@ -215,7 +215,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 
 var publicLogOtherFields = []string{
 	"model_ratio", "group_ratio", "completion_ratio", "cache_tokens", "cache_ratio", "model_price",
-	"user_group_ratio", "quota_currency", "billing_usd_to_cny_rate", "frt", "reasoning_effort", "request_path",
+	"user_group_ratio", "billing_usd_to_cny_rate", "frt", "reasoning_effort", "request_path",
 	"ws", "audio", "audio_input", "audio_output", "text_input", "text_output", "audio_ratio", "audio_completion_ratio",
 	"cache_creation_tokens", "cache_creation_ratio", "cache_creation_tokens_5m", "cache_creation_ratio_5m",
 	"cache_creation_tokens_1h", "cache_creation_ratio_1h", "cache_creation_tokens_12h", "cache_creation_ratio_12h",

@@ -301,7 +301,7 @@ func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 	require.NotNil(t, log)
 	var other map[string]interface{}
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
-	assert.Equal(t, "USD", other["quota_currency"])
+	assert.NotContains(t, other, "quota_currency")
 }
 
 func TestRecalculateLegacyTaskQuotaUsesBaseGroupRatio(t *testing.T) {
@@ -409,6 +409,7 @@ func TestLogTaskConsumptionSubscription(t *testing.T) {
 	assert.Equal(t, fixedPriceBillingQuota, log.Quota)
 	var other map[string]any
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.NotContains(t, other, "quota_currency")
 	assert.Equal(t, BillingSourceSubscription, other["billing_source"])
 	assert.Equal(t, 0.0, other["wallet_quota_deducted"])
 	assert.Equal(t, 0.05, other["group_ratio"])

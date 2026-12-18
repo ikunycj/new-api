@@ -48,10 +48,8 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
 import {
-  PRICING_CURRENCIES,
   SORT_OPTIONS,
   VIEW_MODES,
-  type PricingCurrency,
   type SortOption,
   type ViewMode,
 } from '../constants'
@@ -73,8 +71,6 @@ export interface PricingToolbarProps {
   sortingRule: SortOption
   leaderboardKind?: ModelLeaderboardKind
   onSortingRuleChange: (value: SortOption) => void
-  displayCurrency: PricingCurrency
-  onCurrencyChange: (value: PricingCurrency) => void
   viewMode: ViewMode
   onViewModeChange: (value: ViewMode) => void
   vendorFilters: string[]
@@ -191,10 +187,6 @@ export function PricingToolbar(props: PricingToolbarProps) {
 
   const handleViewModeChange = (value: string) => {
     props.onViewModeChange(value as ViewMode)
-  }
-
-  const handleCurrencyChange = (value: string) => {
-    props.onCurrencyChange(value as PricingCurrency)
   }
 
   return (
@@ -369,16 +361,6 @@ export function PricingToolbar(props: PricingToolbarProps) {
         </div>
 
         <div className='flex flex-wrap items-center gap-2'>
-          <SegmentedControl
-            options={[
-              { value: PRICING_CURRENCIES.CNY, label: '¥ CNY' },
-              { value: PRICING_CURRENCIES.USD, label: '$ USD' },
-            ]}
-            value={props.displayCurrency}
-            onChange={handleCurrencyChange}
-            ariaLabel={t('Currency')}
-          />
-
           <SegmentedControl
             options={[
               {

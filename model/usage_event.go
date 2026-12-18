@@ -147,9 +147,8 @@ func recordUsage(log *Log, origin UsageOrigin, node string, other map[string]any
 	rate := operation_setting.USDExchangeRate
 	if log.Type == LogTypeConsume || log.Type == LogTypeRefund {
 		if other == nil {
-			other = make(map[string]any, 2)
+			other = make(map[string]any, 1)
 		}
-		other["quota_currency"] = "USD"
 		other["billing_usd_to_cny_rate"] = rate
 	}
 	log.Other = common.MapToJsonStr(other)

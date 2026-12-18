@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
-import { DisplayCurrencyMenu } from '@/components/display-currency-menu'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -27,25 +26,17 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 export function HeaderWallet() {
   const { t } = useTranslation()
   const quota = useAuthStore((state) => state.auth.user?.quota)
-  useSystemConfigStore((state) => state.preferredCurrency)
   useSystemConfigStore((state) => state.config.currency)
   const balance = formatQuotaWithCurrency(quota, { minimumFractionDigits: 2 })
-  const amount = (
-    <span
-      className='max-w-20 truncate font-mono text-sm font-medium tabular-nums sm:max-w-32'
-      title={balance}
-    >
-      <span className='sr-only'>{t('Balance')} </span>
-      {balance}
-    </span>
-  )
-
   return (
     <div className='bg-background text-foreground inline-flex h-8 shrink-0 items-center gap-0.5 rounded-full border p-0.5'>
-      <DisplayCurrencyMenu
-        balance={amount}
-        label={`${t('Balance')} ${balance} · ${t('Currency type')}`}
-      />
+      <span
+        className='max-w-20 truncate px-2 font-mono text-sm font-medium tabular-nums sm:max-w-32'
+        title={balance}
+      >
+        <span className='sr-only'>{t('Balance')} </span>
+        {balance}
+      </span>
       <Link
         to='/wallet'
         hash='wallet-add-funds'

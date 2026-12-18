@@ -19,14 +19,44 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
 
+import i18next from 'i18next'
+
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { formatQuotaAsCNY, parseQuotaFromCNY, quotaUnitsToCNY } from './format'
+import {
+  formatLogQuota,
+  formatQuotaAsCNY,
+  parseQuotaFromCNY,
+  quotaUnitsToCNY,
+} from './format'
 
 const originalConfig = useSystemConfigStore.getState().config
 
 afterEach(() => {
   useSystemConfigStore.setState({ config: originalConfig })
+})
+
+test('usage log fees follow language and apply the recorded rate only once', async () => {
+  await i18next.init({ lng: 'zhCN', resources: {} })
+  useSystemConfigStore.setState({
+    config: {
+      ...originalConfig,
+      currency: {
+        ...originalConfig.currency,
+        quotaDisplayType: 'CNY',
+        quotaPerUnit: 500_000,
+        usdExchangeRate: 8,
+      },
+    },
+  })
+
+  assert.equal(formatLogQuota(500_000, 7), '¥7')
+  assert.equal(formatLogQuota(500_000), '¥8')
+  await i18next.changeLanguage('en')
+  assert.equal(formatLogQuota(500_000, 7), '$1')
+  assert.equal(formatLogQuota(500_000), '$1')
+  await i18next.changeLanguage('zhCN')
+  assert.equal(formatLogQuota(1, 7), '¥0.000014')
 })
 
 describe('fixed CNY quota conversion', () => {

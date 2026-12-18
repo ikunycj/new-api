@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
 
+import i18next from 'i18next'
+
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { formatBillingCurrencyFromUSD } from './currency'
@@ -30,13 +32,14 @@ afterEach(() => {
 })
 
 describe('billing currency formatting', () => {
-  test('uses the frozen billing rate instead of the display exchange rate for CNY', () => {
+  test('uses the frozen billing rate instead of the display exchange rate for CNY', async () => {
+    await i18next.init({ lng: 'zhCN', resources: {} })
     useSystemConfigStore.setState({
       config: {
         ...originalConfig,
         currency: {
           ...originalConfig.currency,
-          quotaDisplayType: 'CNY',
+          quotaDisplayType: 'USD',
           usdExchangeRate: 1,
         },
       },

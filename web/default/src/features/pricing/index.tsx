@@ -22,6 +22,7 @@ import { useTranslation } from 'react-i18next'
 import { PublicLayout } from '@/components/layout'
 import { PageTransition } from '@/components/page-transition'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useDisplayCurrency } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 
 import {
@@ -32,7 +33,7 @@ import {
   ModelCardGrid,
   ModelDetailsDrawer,
 } from './components'
-import { DEFAULT_TOKEN_UNIT, PRICING_CURRENCIES, VIEW_MODES } from './constants'
+import { DEFAULT_TOKEN_UNIT, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
 import {
@@ -79,20 +80,18 @@ export function Pricing() {
     loadingLeaderboards,
     vendorFilters,
     groupFilters,
-    displayCurrency,
     viewMode,
     setSearchInput,
     setSortingRule,
     toggleVendorFilter,
     toggleGroupFilter,
-    setDisplayCurrency,
     setViewMode,
     filteredModels,
     hasActiveFilters,
     clearFilters,
     clearSearch,
   } = useFilters(displayModels)
-  const showPricesInCny = displayCurrency === PRICING_CURRENCIES.CNY
+  const showPricesInCny = useDisplayCurrency() === 'CNY'
 
   const handleModelClick = useCallback((modelName: string) => {
     setSelectedModelName(modelName)
@@ -204,8 +203,6 @@ export function Pricing() {
             sortingRule={sortingRule}
             leaderboardKind={leaderboardKind}
             onSortingRuleChange={setSortingRule}
-            displayCurrency={displayCurrency}
-            onCurrencyChange={setDisplayCurrency}
             viewMode={viewMode}
             onViewModeChange={setViewMode}
             vendorFilters={vendorFilters}

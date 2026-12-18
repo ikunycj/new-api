@@ -63,7 +63,7 @@ func TestRecordConsumeAndErrorLogsAlwaysRecordClientIP(t *testing.T) {
 			var detail map[string]any
 			require.NoError(t, common.UnmarshalJsonStr(log.Other, &detail))
 			assert.Equal(t, event.ExchangeRate.InexactFloat64(), detail["billing_usd_to_cny_rate"])
-			assert.Equal(t, "USD", detail["quota_currency"])
+			assert.NotContains(t, detail, "quota_currency")
 		}
 	}
 

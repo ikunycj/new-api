@@ -29,7 +29,6 @@ const pricingSearchSchema = z.object({
   sort: z.enum(SORT_OPTION_VALUES).optional().catch(undefined),
   vendor: z.string().optional(),
   group: z.string().optional(),
-  currency: z.enum(['CNY', 'USD']).optional(),
   view: z.enum(['card', 'table', 'frontier']).optional().catch(undefined),
   rechargePrice: z.boolean().optional(),
 })

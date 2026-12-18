@@ -21,14 +21,12 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { DisplayCurrencyMenu } from '@/components/display-currency-menu'
 import { Main } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/hooks/use-status'
 import { getSelf } from '@/lib/api'
 import { getDefaultDisplayCurrency } from '@/lib/currency'
 import { useAuthStore } from '@/stores/auth-store'
-import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { AffiliateCenterDialog } from './components/dialogs/affiliate-center-dialog'
@@ -65,7 +63,6 @@ interface WalletProps {
 }
 
 export function Wallet(props: WalletProps) {
-  useSystemConfigStore((state) => state.preferredCurrency)
   const { t, i18n } = useTranslation()
   const [selectedCurrency, setSelectedCurrency] =
     useState<WaffoPancakeCurrency>()
@@ -295,12 +292,9 @@ export function Wallet(props: WalletProps) {
       <Main className='overflow-y-auto'>
         <div className='mx-auto w-full max-w-[1120px] px-3.5 pt-4 pb-6 sm:px-4 sm:pt-6 sm:pb-9'>
           <header className='mb-3 flex flex-wrap items-center justify-between gap-2 sm:mb-4'>
-            <div className='flex items-center gap-2 sm:gap-3'>
-              <h1 className='text-[22px] leading-9 font-semibold tracking-tight sm:text-[26px]'>
-                {t('Wallet')}
-              </h1>
-              <DisplayCurrencyMenu compact />
-            </div>
+            <h1 className='text-[22px] leading-9 font-semibold tracking-tight sm:text-[26px]'>
+              {t('Wallet')}
+            </h1>
             <div className='text-foreground/80 flex flex-wrap items-center gap-2 text-xs sm:gap-4 sm:text-[13px]'>
               <Button
                 variant='ghost'

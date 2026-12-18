@@ -46,7 +46,7 @@ func TestUserLogProjectionKeepsRecordedExchangeRate(t *testing.T) {
 		Other: `{"quota_currency":"USD","billing_usd_to_cny_rate":7,"raw_other":"private metadata"}`,
 	}}
 	formatUserLogs(logs, 0)
-	assert.JSONEq(t, `{"quota_currency":"USD","billing_usd_to_cny_rate":7}`, logs[0].Other)
+	assert.JSONEq(t, `{"billing_usd_to_cny_rate":7}`, logs[0].Other)
 }
 
 func TestUserLogProjectionHonorsChannelErrorWhitelist(t *testing.T) {
