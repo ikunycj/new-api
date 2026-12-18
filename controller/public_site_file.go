@@ -76,7 +76,7 @@ func ListPublicSiteDocuments(c *gin.Context) {
 func GetPublicSiteDocument(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	route := strings.TrimSuffix(c.Query("path"), "/")
-	if (route != "/docs" && !strings.HasPrefix(route, "/docs/")) || !model.IsPublicSiteFilePath(route) {
+	if (route != "/docs" && !strings.HasPrefix(route, "/docs/")) || model.ValidatePublicSiteFilePath(route) != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
@@ -121,6 +121,45 @@ func ListPublicSiteFiles(c *gin.Context) {
 	page.SetItems(files)
 	page.SetTotal(int(total))
 	common.ApiSuccess(c, page)
+}
+
+func publicSiteFileRoute(input string) (string, string) {
+	route := strings.TrimSpace(input)
+	if route == "" {
+		return "", "请输入路由。"
+	}
+	if !strings.HasPrefix(route, "/") {
+		route = "/" + route
+	}
+	if route != "/" {
+		route = strings.TrimSuffix(route, "/")
+	}
+	err := model.ValidatePublicSiteFilePath(route)
+	if errors.Is(err, model.ErrReservedSitePath) {
+		return route, "路由冲突，该路径已由系统使用。"
+	}
+	if err != nil {
+		return route, "路由格式有误，请填写站内路径，例如 /docs/guide。"
+	}
+	return route, ""
+}
+
+func CheckPublicSiteFilePath(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	route, message := publicSiteFileRoute(c.Query("path"))
+	if message == "" {
+		owner, err := model.PublicSiteFilePathOwner(route)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			respondPublicSiteFileError(c, err)
+			return
+		}
+		if err == nil && strconv.Itoa(owner.ID) != c.Query("id") {
+			message = "路由冲突，该路径已被文档「" + owner.Name + "」使用。"
+		} else if err != nil && route == "/docs" {
+			message = "路由冲突，该路径保留给文档首页。"
+		}
+	}
+	common.ApiSuccess(c, gin.H{"message": message})
 }
 
 func CreatePublicSiteFile(c *gin.Context) {
@@ -250,21 +289,17 @@ func readPublicSiteFile(c *gin.Context) (*model.PublicSiteFile, bool) {
 	data, err := io.ReadAll(c.Request.Body)
 	var request publicSiteFileRequest
 	if err != nil || common.Unmarshal(data, &request) != nil || request.Content == nil {
-		common.ApiErrorMsg(c, "请提交有效的文件名、路由和内容，文件内容不能超过 1 MiB")
+		common.ApiErrorMsg(c, "请提交有效的文档名、路由和内容，文档内容不能超过 1 MiB")
 		return nil, false
 	}
 	name := strings.TrimSpace(request.Name)
-	dot := strings.LastIndexByte(name, '.')
-	if len(name) > 255 || dot <= 0 || dot == len(name)-1 || strings.ContainsAny(name, `/\`) || strings.ContainsFunc(name, unicode.IsControl) {
-		common.ApiErrorMsg(c, "文件名需要带扩展名，例如 guide.md。")
+	if name == "" || len(name) > 255 || strings.ContainsFunc(name, unicode.IsControl) {
+		common.ApiErrorMsg(c, "请输入文档名，不能超过 255 字节或包含控制字符。")
 		return nil, false
 	}
-	route := strings.TrimSuffix(strings.TrimSpace(request.Path), "/")
-	if route != "" && !strings.HasPrefix(route, "/") {
-		route = "/" + route
-	}
-	if !model.IsPublicSiteFilePath(route) {
-		common.ApiErrorMsg(c, "请输入可用的站内路由，例如 /guide，避开系统已使用的路径")
+	route, message := publicSiteFileRoute(request.Path)
+	if message != "" {
+		common.ApiErrorMsg(c, message)
 		return nil, false
 	}
 	category := strings.TrimSpace(request.Category)
@@ -290,7 +325,7 @@ func readPublicSiteFile(c *gin.Context) (*model.PublicSiteFile, bool) {
 func respondPublicSiteFileError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, model.ErrPublicSiteFilePathTaken):
-		common.ApiErrorMsg(c, "此路由已被其他文件使用")
+		common.ApiErrorMsg(c, "路由冲突，该路径已被其他文档使用。")
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		common.ApiErrorMsg(c, "文件已不存在，请刷新列表")
 	default:

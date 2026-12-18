@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestIsPublicSiteFilePath(t *testing.T) {
+func TestValidatePublicSiteFilePath(t *testing.T) {
 	cases := []struct {
 		path  string
 		valid bool
@@ -35,6 +35,7 @@ func TestIsPublicSiteFilePath(t *testing.T) {
 		{"/api/option.json", false},
 		{"/v1beta/routes.json", false},
 		{"/sign-in", false},
+		{"/agent/system-info", false},
 		{"/WALLET", false},
 		{"/docs/quick-start", true},
 		{"/docs", true},
@@ -48,7 +49,7 @@ func TestIsPublicSiteFilePath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
-			assert.Equal(t, tc.valid, IsPublicSiteFilePath(tc.path))
+			assert.Equal(t, tc.valid, ValidatePublicSiteFilePath(tc.path) == nil)
 		})
 	}
 }

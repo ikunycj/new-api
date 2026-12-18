@@ -97,6 +97,17 @@ export async function listPublicSiteFiles(params: {
   return unwrap(response.data)
 }
 
+export async function checkPublicSiteFilePath(
+  path: string,
+  id?: number
+): Promise<string> {
+  const response = await api.get<PublicSiteFilesResponse<{ message: string }>>(
+    `${endpoint}/check-path`,
+    { ...requestConfig, params: { path, id } }
+  )
+  return unwrap(response.data).message
+}
+
 export async function savePublicSiteFile(input: {
   file: PublicSiteFileFields
   id?: number

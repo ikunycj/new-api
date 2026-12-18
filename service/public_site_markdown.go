@@ -46,9 +46,22 @@ func ReplacePublicSiteMarkdownAddresses(r *http.Request, content string) string 
 	).Replace(content)
 }
 
+// PublicSiteDocumentExtension recognizes explicit file formats without treating
+// periods in a title (such as "API v1.2") as a file extension.
+func PublicSiteDocumentExtension(name string) string {
+	ext := path.Ext(name)
+	switch strings.ToLower(ext) {
+	case ".md", ".markdown", ".xml", ".json", ".yaml", ".yml", ".txt":
+		if len(ext) < len(name) {
+			return ext
+		}
+	}
+	return ""
+}
+
 func RenderPublicSiteDocument(r *http.Request, name, content string) ([]byte, error) {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".md", ".markdown":
+	switch strings.ToLower(PublicSiteDocumentExtension(name)) {
+	case "", ".md", ".markdown":
 		return RenderPublicSiteMarkdown(r, content)
 	default:
 		return []byte("<pre>" + html.EscapeString(content) + "</pre>"), nil

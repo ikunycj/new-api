@@ -28,36 +28,48 @@ type PublicSiteFile struct {
 	Priority   int    `json:"priority" gorm:"not null;default:0;check:public_site_files_priority_nonnegative,priority >= 0"`
 }
 
-// IsPublicSiteFilePath identifies canonical URL paths that may host a managed file.
-func IsPublicSiteFilePath(route string) bool {
-	if len(route) > 512 || route == "/" || !strings.HasPrefix(route, "/") ||
+var ErrReservedSitePath = errors.New("reserved site path")
+
+func ValidatePublicSiteFilePath(route string) error {
+	if len(route) > 512 || !strings.HasPrefix(route, "/") ||
 		path.Clean(route) != route || strings.ContainsAny(route, "%?#\\") || strings.ContainsFunc(route, unicode.IsControl) {
-		return false
+		return errors.New("invalid site path")
 	}
 	// The client router also matches built-in pages without regard to case.
 	reservedPath := strings.ToLower(route)
 	switch reservedPath {
-	case "/index.html", "/favicon.png", "/logo.png", "/logo.webp", "/logo-28.webp", "/logo-56.webp", "/pay-card.png", "/pay-apple.png", "/pay-google.png", "/waffo-logo-dark.svg", "/waffo-logo-light.svg":
-		return false
+	case "/", "/index.html", "/favicon.png", "/logo.png", "/logo.webp", "/logo-28.webp", "/logo-56.webp", "/pay-card.png", "/pay-apple.png", "/pay-google.png", "/waffo-logo-dark.svg", "/waffo-logo-light.svg":
+		return ErrReservedSitePath
 	case "/about", "/rankings", "/user-agreement", "/privacy-policy",
 		"/setup", "/forgot-password", "/sign-in", "/sign-up", "/register", "/reset", "/otp", "/user/reset",
 		"/401", "/403", "/404", "/500", "/503",
 		"/admin-console", "/channels", "/chat2link", "/group-management", "/keys", "/playground",
-		"/profile", "/redemption-codes", "/subscriptions", "/system-info", "/users", "/wallet":
-		return false
+		"/profile", "/redemption-codes", "/subscriptions", "/system-info", "/agent/system-info", "/users", "/wallet":
+		return ErrReservedSitePath
 	case "/docs":
-		return route == "/docs"
+		if route != "/docs" {
+			return ErrReservedSitePath
+		}
 	case "/docs/ai-model":
-		return false
+		return ErrReservedSitePath
 	}
 	first, rest, _ := strings.Cut(reservedPath[1:], "/")
 	switch first {
 	case "api", "v1", "v1beta", "static", "assets", "prerender", "logo", "document-images", "pg", "mj", "suno", "kling", "jimeng",
 		"dashboard", "chat", "errors", "models", "oauth", "pricing", "system-settings", "usage-logs":
-		return false
+		return ErrReservedSitePath
 	}
 	second, _, _ := strings.Cut(rest, "/")
-	return second != "mj"
+	if second == "mj" {
+		return ErrReservedSitePath
+	}
+	return nil
+}
+
+func PublicSiteFilePathOwner(route string) (PublicSiteDocumentEntry, error) {
+	var owner PublicSiteDocumentEntry
+	err := DB.Model(&PublicSiteFile{}).Select("id", "name").Where("path = ?", route).Take(&owner).Error
+	return owner, err
 }
 
 func ListPublicSiteFiles() ([]PublicSiteFile, error) {

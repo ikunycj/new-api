@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { buildDocsNavigation } from './docs-navigation'
+import { buildDocsNavigation, getDocumentTitle } from './docs-navigation'
+
+test('keeps version numbers in titles with or without a Markdown suffix', () => {
+  assert.equal(getDocumentTitle('配置 / API v1.2'), '配置 / API v1.2')
+  assert.equal(getDocumentTitle('API v1.2.md'), 'API v1.2')
+})
 
 test('groups documents by their displayed category and preserves server order', () => {
   const navigation = buildDocsNavigation(

@@ -20,8 +20,7 @@ import type { DocsNavigationSection } from './components/docs-shell'
 import type { PublicDocument } from './public-documents'
 
 export function getDocumentTitle(name: string): string {
-  const extension = name.lastIndexOf('.')
-  return extension > 0 ? name.slice(0, extension) : name
+  return name.replace(/(.+)\.(?:md|markdown|txt|xml|json|ya?ml)$/i, '$1')
 }
 
 export function buildDocsNavigation(

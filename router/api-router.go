@@ -231,6 +231,7 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.POST("/logo-images", controller.UploadLogoImage)
 			optionRoute.DELETE("/logo-images/:name", controller.DeleteLogoImage)
 			optionRoute.GET("/public-site-files", controller.ListPublicSiteFiles)
+			optionRoute.GET("/public-site-files/check-path", controller.CheckPublicSiteFilePath)
 			optionRoute.POST("/public-site-files", controller.CreatePublicSiteFile)
 			optionRoute.PUT("/public-site-files/:id", controller.UpdatePublicSiteFile)
 			optionRoute.PATCH("/public-site-files/:id", controller.UpdatePublicSiteFileVisibility)

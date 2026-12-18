@@ -131,7 +131,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets) {
 			c.Redirect(http.StatusTemporaryRedirect, "/setup")
 			return
 		}
-		if model.IsPublicSiteFilePath(canonicalPath) {
+		if model.ValidatePublicSiteFilePath(canonicalPath) == nil {
 			name := path.Base(canonicalPath)
 			ext := path.Ext(name)
 			missingFileIs404 := isDocsPath || (!isRelayFallback && len(ext) > 1 && ext != name)
