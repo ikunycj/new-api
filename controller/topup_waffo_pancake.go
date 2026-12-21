@@ -295,13 +295,13 @@ func ListWaffoPancakeCatalog(c *gin.Context) {
 }
 
 type createWaffoPancakeSubscriptionProductRequest struct {
-	Name   string `json:"name"`
-	Amount string `json:"amount"`
+	Name       string `json:"name"`
+	PriceQuota int64  `json:"price_quota"`
 }
 
 // CreateWaffoPancakeSubscriptionProduct mints an OnetimeProduct (not
 // SubscriptionProduct — see service.CreateWaffoPancakeProductForPlan)
-// sized to a plan's `name` + `amount`, using persisted Pancake credentials
+// sized to a plan's name and quota price, using persisted Pancake credentials
 // + StoreID. Reads from the form, not the plan row, so newly-typed unsaved
 // plans can mint a product too.
 func CreateWaffoPancakeSubscriptionProduct(c *gin.Context) {
@@ -316,8 +316,9 @@ func CreateWaffoPancakeSubscriptionProduct(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "套餐名称不能为空"})
 		return
 	}
-	if strings.TrimSpace(req.Amount) == "" {
-		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "套餐价格不能为空"})
+	price, err := subscriptionCheckoutPrice(req.PriceQuota)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": err.Error()})
 		return
 	}
 	merchantID, privateKey := resolveWaffoPancakeAdminCreds("", "")
@@ -332,13 +333,13 @@ func CreateWaffoPancakeSubscriptionProduct(c *gin.Context) {
 		privateKey,
 		storeID,
 		req.Name,
-		req.Amount,
+		price.StringFixed(2),
 		setting.WaffoPancakeReturnURL,
 	)
 	if err != nil {
 		logger.LogError(c.Request.Context(), fmt.Sprintf(
 			"Waffo Pancake 创建套餐产品失败 store_id=%q name=%q amount=%q error=%q",
-			storeID, req.Name, req.Amount, err.Error(),
+			storeID, req.Name, price.StringFixed(2), err.Error(),
 		))
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "创建套餐产品失败"})
 		return

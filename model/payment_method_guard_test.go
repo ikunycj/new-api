@@ -25,8 +25,7 @@ func insertSubscriptionPlanForPaymentGuardTest(t *testing.T, id int) *Subscripti
 	plan := &SubscriptionPlan{
 		Id:            id,
 		Title:         "Guard Plan",
-		PriceAmount:   9.99,
-		Currency:      "USD",
+		PriceQuota:    4_995_000,
 		DurationUnit:  SubscriptionDurationMonth,
 		DurationValue: 1,
 		Enabled:       true,

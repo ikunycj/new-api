@@ -155,6 +155,21 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 			assert.Equal(t, want, sub.Used7d)
 		}
 	}
+	require.NoError(t, tx.Model(&subs[0]).Update("quota_limits", model.SubscriptionQuotaLimits{
+		{Scope: "model", Target: info.OriginModelName, Quota5h: 49},
+	}).Error)
+	require.ErrorIs(t, reserve("15"), model.ErrSubscriptionQuotaInsufficient)
+	check(1000, 300, 0, 0)
+	require.Nil(t, reserve("16"))
+	check(1000, 100, 0, 200)
+	require.ErrorIs(t, reserve("15"), model.ErrSubscriptionQuotaInsufficient)
+	check(1000, 100, 0, 0)
+	require.Nil(t, reserve("16"))
+	check(1000, 100, 0, 200)
+	info.Billing.Refund(ctx)
+	info.Billing = nil
+	check(1000, 300, 0, 0)
+	require.NoError(t, tx.Model(&subs[0]).Update("quota_limits", nil).Error)
 	require.Nil(t, reserve("15"))
 	assert.Equal(t, 881, info.SubscriptionId)
 	firstID := info.SubscriptionRequestID

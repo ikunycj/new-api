@@ -22,6 +22,7 @@ import { api } from '@/lib/api'
 
 import type {
   ApiResponse,
+  LimitOptions,
   PlanRecord,
   PlanPayload,
   UserSubscriptionRecord,
@@ -41,6 +42,14 @@ import type {
 export async function getAdminPlans(): Promise<ApiResponse<PlanRecord[]>> {
   const res = await api.get('/api/subscription/admin/plans')
   return res.data
+}
+
+export async function getLimitOptions(): Promise<LimitOptions> {
+  const { data } = await api.get<ApiResponse<LimitOptions>>(
+    '/api/subscription/admin/limit-options'
+  )
+  if (!data.success || !data.data) throw new Error(data.message)
+  return data.data
 }
 
 export async function createPlan(
@@ -168,7 +177,7 @@ export async function paySubscriptionBalance(
 // SubscriptionProduct rationale) using persisted creds + StoreID.
 export async function createWaffoPancakeSubscriptionProduct(data: {
   name: string
-  amount: string
+  price_quota: number
 }): Promise<
   ApiResponse<{ product_id: string; product_name: string; store_id: string }>
 > {

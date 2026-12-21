@@ -118,7 +118,6 @@ func buildChannelPriorityCandidates(channels []*model.Channel, group string) []d
 			entryByID[entry.ChannelId] = dynamicChannelCandidate{
 				routePriority: entry.Priority,
 				routeOrder:    order,
-				routeWeight:   entry.Weight,
 			}
 		}
 	}
@@ -137,12 +136,11 @@ func buildChannelPriorityCandidates(channels []*model.Channel, group string) []d
 		}
 		if configured {
 			entry, ok := entryByID[channel.Id]
-			if !ok || (entry.routeWeight == 0 && !channel.IsForcePriority()) {
+			if !ok {
 				continue
 			}
 			candidate.routePriority = entry.routePriority
 			candidate.routeOrder = entry.routeOrder
-			candidate.routeWeight = entry.routeWeight
 		}
 		candidates = append(candidates, candidate)
 	}

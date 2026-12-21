@@ -19,18 +19,17 @@ For commercial licensing, please contact support@quantumnous.com
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Progress } from '@/components/ui/progress'
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
+  RemainingBar,
+  SubscriptionLimitDetails,
+} from '@/features/subscriptions/components/subscription-limit-details'
+import { SubscriptionQuota } from '@/features/subscriptions/components/subscription-quota'
+import { subscriptionAvailability } from '@/features/subscriptions/lib/availability'
 import type {
   UserSubscriptionRecord,
   PlanRecord,
 } from '@/features/subscriptions/types'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { SubscriptionPlanMark } from './subscription-plan-mark'
@@ -72,6 +71,17 @@ export function SubscriptionUsage(props: {
     return () => window.clearInterval(timer)
   }, [])
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const resetLabel = (timestamp: number) => {
+    if (timestamp <= now) return t('Starts on first use')
+    if (props.details) {
+      return t('Resets {{time}}', {
+        time: new Date(timestamp * 1000).toLocaleString(locale),
+      })
+    }
+    return t('Resets in {{duration}}', {
+      duration: remainingDuration(timestamp - now, locale),
+    })
+  }
   return (
     <div className='@container/usage divide-y'>
       {props.records.map(({ subscription: sub }) => {
@@ -82,23 +92,25 @@ export function SubscriptionUsage(props: {
         const active = sub.status === 'active' && sub.end_time > now
         const cancelled = sub.status === 'cancelled'
         const end = new Date(sub.end_time * 1000)
-        const remaining = Math.max(0, sub.amount_total - sub.amount_used)
+        const status = subscriptionAvailability(sub, now)
         const windows = [
           {
-            label: t('5-hour usage'),
+            label: t('5-hour remaining'),
+            value: status.overall.short,
             quota: sub.quota_5h,
             used: sub.used_5h,
             reset: sub.reset_5h_at,
+            visible: status.limits.some((limit) => limit.short !== null),
           },
           {
-            label: t('7-day usage'),
+            label: t('7-day remaining'),
+            value: status.overall.week,
             quota: sub.quota_7d,
             used: sub.used_7d,
             reset: sub.reset_7d_at,
+            visible: status.limits.some((limit) => limit.week !== null),
           },
-        ].filter((window) => window.quota > 0)
-        const showTotal =
-          sub.amount_total > 0 || !windows.length || props.details
+        ].filter((window) => window.quota > 0 || window.visible)
         const description = props.details
           ? end.toLocaleString(locale)
           : end.toLocaleDateString(locale, { dateStyle: 'long' })
@@ -111,156 +123,106 @@ export function SubscriptionUsage(props: {
             key={sub.id}
             className='min-w-0 space-y-3 py-4 first:pt-0 last:pb-0'
           >
-            <div
-              className={cn(
-                'grid items-center gap-4 @lg/usage:gap-5',
-                active &&
-                  windows.length > 0 &&
-                  '@[760px]/usage:grid-cols-[minmax(0,.94fr)_minmax(0,2.06fr)]'
-              )}
-            >
-              <div className='flex min-w-0 items-center gap-3'>
-                <SubscriptionPlanMark
-                  index={index < 0 ? 1 : index}
-                  className='size-11'
-                />
-                <div className='min-w-0 space-y-1'>
-                  <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
-                    <h3 className='text-[15px] leading-5 font-semibold wrap-anywhere @lg/usage:text-base'>
-                      {title}
-                      {title && props.details && ' · '}
-                      {(!title || props.details) &&
-                        `${t('Subscription')} #${sub.id}`}
-                    </h3>
-                    {active ? (
-                      <span className='bg-success/15 dark:text-success inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium text-[color-mix(in_oklch,var(--success)_43%,var(--foreground))]'>
-                        <span
-                          aria-hidden='true'
-                          className='bg-success size-1.5 rounded-full brightness-85 dark:brightness-100'
+            <div className='to-primary/5 flex min-w-0 items-center gap-3 rounded-xl bg-linear-to-r from-transparent py-1'>
+              <SubscriptionPlanMark
+                index={index < 0 ? 1 : index}
+                className='size-11'
+              />
+              <div className='min-w-0 space-y-1'>
+                <div className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+                  <h3 className='text-[15px] leading-5 font-semibold wrap-anywhere @lg/usage:text-base'>
+                    {title}
+                    {title && props.details && ' · '}
+                    {(!title || props.details) &&
+                      `${t('Subscription')} #${sub.id}`}
+                  </h3>
+                  {active ? (
+                    <span className='bg-success/15 dark:text-success inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium text-[color-mix(in_oklch,var(--success)_43%,var(--foreground))]'>
+                      <span
+                        aria-hidden='true'
+                        className='bg-success size-1.5 rounded-full brightness-85 dark:brightness-100'
+                      />
+                      {t('Active')}
+                    </span>
+                  ) : (
+                    <span className='text-muted-foreground text-xs'>
+                      {cancelled ? t('Cancelled') : t('Expired')}
+                    </span>
+                  )}
+                </div>
+                <p className='text-muted-foreground text-xs'>
+                  <time dateTime={end.toISOString()}>{endLabel}</time>
+                  {props.details && active && (
+                    <>
+                      {' '}
+                      ·{' '}
+                      {t('{{count}} days remaining', {
+                        count: Math.ceil((sub.end_time - now) / 86400),
+                      })}
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+            {active && windows.length > 0 && (
+              <div
+                className={cn(
+                  'grid min-w-0 gap-x-8 gap-y-4',
+                  windows.length > 1 && '@lg/usage:grid-cols-2'
+                )}
+              >
+                {windows.map((window) => (
+                  <div className='min-w-0 space-y-2' key={window.label}>
+                    <RemainingBar label={window.label} value={window.value} />
+                    <p className='text-muted-foreground text-xs'>
+                      {resetLabel(window.reset)}
+                    </p>
+                    {props.details && window.quota > 0 && (
+                      <div className='text-xs'>
+                        <SubscriptionQuota
+                          quota={window.quota}
+                          used={
+                            window.reset && window.reset <= now
+                              ? 0
+                              : window.used
+                          }
+                          inline
                         />
-                        {t('Active')}
-                      </span>
-                    ) : (
-                      <span className='text-muted-foreground text-xs'>
-                        {cancelled ? t('Cancelled') : t('Expired')}
-                      </span>
+                      </div>
                     )}
                   </div>
-                  <p className='text-muted-foreground text-xs'>
-                    <time dateTime={end.toISOString()}>{endLabel}</time>
-                    {props.details && active && (
-                      <>
-                        {' '}
-                        ·{' '}
-                        {t('{{count}} days remaining', {
-                          count: Math.ceil((sub.end_time - now) / 86400),
-                        })}
-                      </>
-                    )}
-                  </p>
-                </div>
+                ))}
               </div>
-              {active && windows.length > 0 && (
-                <div
-                  className={cn(
-                    'grid min-w-0 gap-y-4 @lg/usage:divide-x @[760px]/usage:border-s @[760px]/usage:ps-8',
-                    windows.length > 1 && '@lg/usage:grid-cols-2'
-                  )}
-                >
-                  {windows.map(({ label, quota, used, reset }) => {
-                    let resetLabel = t('Starts on first use')
-                    if (reset > now) {
-                      resetLabel = t('Resets in {{duration}}', {
-                        duration: remainingDuration(reset - now, locale),
-                      })
-                    }
-                    const usage = reset && reset <= now ? 0 : used
-                    return (
-                      <div
-                        key={label}
-                        className='min-w-0 space-y-2 @[760px]/usage:not-last:pe-8 @[760px]/usage:even:ps-8 @lg/usage:not-last:pe-5 @lg/usage:even:ps-5'
-                      >
-                        <div className='flex flex-wrap items-baseline justify-between gap-x-2 text-[13px] leading-4 tabular-nums'>
-                          <span className='font-medium'>{label}</span>
-                          <span className='text-muted-foreground wrap-anywhere'>
-                            <strong className='text-foreground font-semibold'>
-                              {formatQuota(usage)}
-                            </strong>{' '}
-                            / {formatQuota(quota)}
-                          </span>
-                        </div>
-                        <Progress
-                          aria-label={label}
-                          value={Math.min(100, (usage / quota) * 100)}
-                          className='[&_[data-slot=progress-track]]:bg-secondary dark:[&_[data-slot=progress-track]]:bg-border [&_[data-slot=progress-indicator]]:bg-ring [&_[data-slot=progress-indicator]]:rounded-full [&_[data-slot=progress-track]]:h-1.5'
-                        />
-                        <p className='text-muted-foreground text-xs'>
-                          {props.details && reset > now
-                            ? t('Resets {{time}}', {
-                                time: new Date(reset * 1000).toLocaleString(
-                                  locale
-                                ),
-                              })
-                            : resetLabel}
-                        </p>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-            {showTotal && (
-              <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums'>
+            )}
+            {active && sub.amount_total > 0 && (
+              <RemainingBar
+                label={`${t('Total Quota')} · ${t('Remaining')}`}
+                value={status.total}
+              />
+            )}
+            {(props.details || !windows.length) && (
+              <div className='text-muted-foreground flex flex-wrap items-baseline gap-2 text-xs'>
                 <span>{t('Total Quota')}</span>
-                {sub.amount_total > 0 ? (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <button
-                          type='button'
-                          className='text-start wrap-anywhere'
-                        />
-                      }
-                    >
-                      {formatQuota(sub.amount_used)} /{' '}
-                      {formatQuota(sub.amount_total)} · {t('Remaining')}{' '}
-                      {formatQuota(remaining)}
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {t('Raw Quota')} {sub.amount_used}/{sub.amount_total} ·{' '}
-                      {t('Remaining')} {remaining}
-                    </TooltipContent>
-                  </Tooltip>
-                ) : (
-                  t('Unlimited')
-                )}
-                {sub.amount_total > 0 && (
-                  <>
-                    <span>
-                      {t('Used')}{' '}
-                      {Math.round((sub.amount_used / sub.amount_total) * 100)}%
-                    </span>
-                    {active && (
-                      <Progress
-                        aria-label={t('Total Quota')}
-                        value={Math.min(
-                          100,
-                          (sub.amount_used / sub.amount_total) * 100
-                        )}
-                        className='min-w-20 flex-1'
-                      />
-                    )}
-                  </>
-                )}
-                {active && !!sub.next_reset_time && (
-                  <span>
-                    {t('Next reset')}{' '}
-                    {new Date(sub.next_reset_time * 1000).toLocaleString(
-                      locale
-                    )}
-                  </span>
-                )}
+                <SubscriptionQuota
+                  quota={sub.amount_total}
+                  used={active ? status.totalUsed : sub.amount_used}
+                  inline
+                />
               </div>
+            )}
+            {active && !!sub.next_reset_time && sub.next_reset_time > now && (
+              <p className='text-muted-foreground text-xs'>
+                {t('Next reset')}{' '}
+                {new Date(sub.next_reset_time * 1000).toLocaleString(locale)}
+              </p>
+            )}
+            {active && (
+              <SubscriptionLimitDetails
+                subscription={sub}
+                status={status}
+                resetLabel={resetLabel}
+                showModelDetails={props.details}
+              />
             )}
           </article>
         )

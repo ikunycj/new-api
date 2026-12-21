@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 )
 
 // ---- Shared types ----
@@ -29,17 +31,13 @@ func GetSubscriptionPlans(c *gin.Context) {
 		return
 	}
 
-	var plans []model.SubscriptionPlan
-	if err := model.DB.
-		Joins("JOIN pricing_groups pg ON pg.id = subscription_plans.pricing_group_id").
-		Where("subscription_plans.enabled = ? AND pg.group_type = ? AND pg.enabled = ?", true, "subscription", true).
-		Order("subscription_plans.sort_order desc, subscription_plans.id desc").Find(&plans).Error; err != nil {
+	plans, err := model.ListSubscriptionPlans(true)
+	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
 	result := make([]SubscriptionPlanDTO, 0, len(plans))
 	for _, p := range plans {
-		p.PricingGroupId = 0
 		p.NormalizeDefaults()
 		result = append(result, SubscriptionPlanDTO{
 			Plan: p,
@@ -52,6 +50,10 @@ func GetSubscriptionSelf(c *gin.Context) {
 	userId := c.GetInt("id")
 	allSubscriptions, err := model.GetAllUserSubscriptions(userId)
 	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.PopulateSubscriptionModels(allSubscriptions); err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -87,9 +89,18 @@ func SubscriptionRequestBalancePay(c *gin.Context) {
 
 // ---- Admin APIs ----
 
+func AdminSubscriptionLimitOptions(c *gin.Context) {
+	result, err := model.GetSubscriptionLimitOptions()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, result)
+}
+
 func AdminListSubscriptionPlans(c *gin.Context) {
-	var plans []model.SubscriptionPlan
-	if err := model.DB.Order("sort_order desc, id desc").Find(&plans).Error; err != nil {
+	plans, err := model.ListSubscriptionPlans(false)
+	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -103,8 +114,38 @@ func AdminListSubscriptionPlans(c *gin.Context) {
 	common.ApiSuccess(c, result)
 }
 
-type AdminUpsertSubscriptionPlanRequest struct {
-	Plan model.SubscriptionPlan `json:"plan"`
+// Online checkouts use USD cents. Wallet purchases always use the exact quota.
+func subscriptionCheckoutPrice(priceQuota int64) (decimal.Decimal, error) {
+	if priceQuota < 0 || priceQuota > model.MaxSubscriptionPriceQuota {
+		return decimal.Zero, errors.New("套餐价格超出范围")
+	}
+	price := decimal.NewFromInt(priceQuota).Div(decimal.NewFromFloat(common.QuotaPerUnit)).Round(2)
+	if price.IsZero() {
+		return decimal.Zero, errors.New("套餐金额过低，在线支付金额至少为 0.01 美元")
+	}
+	return price, nil
+}
+
+func subscriptionCheckoutPriceForCurrency(priceQuota int64, currency string) (decimal.Decimal, string, error) {
+	currency = strings.ToUpper(strings.TrimSpace(currency))
+	if currency == "" {
+		currency = "USD"
+	}
+	if currency != "USD" && currency != "CNY" {
+		return decimal.Zero, "", errors.New("不支持的支付币种")
+	}
+	price, err := subscriptionCheckoutPrice(priceQuota)
+	if err != nil {
+		return decimal.Zero, "", err
+	}
+	if currency == "CNY" {
+		rate := decimal.NewFromFloat(operation_setting.USDExchangeRate)
+		if !rate.IsPositive() {
+			return decimal.Zero, "", errors.New("人民币汇率配置无效")
+		}
+		price = price.Mul(rate).Round(2)
+	}
+	return price, currency, nil
 }
 
 func AdminCreateSubscriptionPlan(c *gin.Context) {
@@ -112,12 +153,7 @@ func AdminCreateSubscriptionPlan(c *gin.Context) {
 		return
 	}
 
-	var req AdminUpsertSubscriptionPlanRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		common.ApiErrorMsg(c, "参数错误")
-		return
-	}
-	saveSubscriptionPlan(c, &req.Plan, 0)
+	saveSubscriptionPlan(c, 0)
 }
 
 func AdminUpdateSubscriptionPlan(c *gin.Context) {
@@ -129,25 +165,32 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		common.ApiErrorMsg(c, "无效的ID")
 		return
 	}
-	var req AdminUpsertSubscriptionPlanRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		common.ApiErrorMsg(c, "参数错误")
-		return
-	}
-	saveSubscriptionPlan(c, &req.Plan, id)
+	saveSubscriptionPlan(c, id)
 }
 
-func saveSubscriptionPlan(c *gin.Context, plan *model.SubscriptionPlan, id int) {
+func saveSubscriptionPlan(c *gin.Context, id int) {
+	// Require an explicit price so a stale admin form cannot make a plan free.
+	var req struct {
+		Plan struct {
+			model.SubscriptionPlan
+			PriceQuota *int64 `json:"price_quota"`
+		} `json:"plan"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Plan.PriceQuota == nil {
+		common.ApiErrorMsg(c, "请填写整数 Quota 作为套餐价格")
+		return
+	}
+	plan := &req.Plan.SubscriptionPlan
+	plan.PriceQuota = *req.Plan.PriceQuota
 	plan.Id = id
 	if strings.TrimSpace(plan.Title) == "" {
 		common.ApiErrorMsg(c, "套餐标题不能为空")
 		return
 	}
-	if plan.PriceAmount < 0 || plan.PriceAmount > 9999 {
-		common.ApiErrorMsg(c, "价格应在0至9999之间")
+	if plan.PriceQuota < 0 || plan.PriceQuota > model.MaxSubscriptionPriceQuota {
+		common.ApiErrorMsg(c, fmt.Sprintf("价格应在 0 至 %d Quota 之间", model.MaxSubscriptionPriceQuota))
 		return
 	}
-	plan.Currency = "USD"
 	if plan.DurationUnit == "" {
 		plan.DurationUnit = model.SubscriptionDurationMonth
 	}

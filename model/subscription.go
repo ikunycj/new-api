@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,7 +13,6 @@ import (
 	"github.com/QuantumNous/new-api/pkg/cachex"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/samber/hot"
-	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -40,7 +40,7 @@ var (
 )
 
 const (
-	subscriptionPlanCacheNamespace     = "new-api:subscription_plan:v2"
+	subscriptionPlanCacheNamespace     = "new-api:subscription_plan:v5"
 	subscriptionPlanInfoCacheNamespace = "new-api:subscription_plan_info:v1"
 )
 
@@ -143,6 +143,9 @@ func InvalidateSubscriptionPlanCache(planId int) {
 	_ = infoCache.Purge()
 }
 
+// Keep the former USD 9,999 ceiling in wallet units.
+const MaxSubscriptionPriceQuota = int64(9999 * common.QuotaPerUnit)
+
 // Subscription plan
 type SubscriptionPlan struct {
 	Id int `json:"id"`
@@ -150,9 +153,7 @@ type SubscriptionPlan struct {
 	Title    string `json:"title" gorm:"type:varchar(128);not null"`
 	Subtitle string `json:"subtitle" gorm:"type:varchar(255);default:''"`
 
-	// Display money amount (follow existing code style: float64 for money)
-	PriceAmount float64 `json:"price_amount" gorm:"type:decimal(10,6);not null;default:0"`
-	Currency    string  `json:"currency" gorm:"type:varchar(8);not null;default:'USD'"`
+	PriceQuota int64 `json:"price_quota" gorm:"type:bigint;not null;default:0"`
 
 	DurationUnit  string `json:"duration_unit" gorm:"type:varchar(16);not null;default:'month'"`
 	DurationValue int    `json:"duration_value" gorm:"type:int;not null;default:1"`
@@ -163,9 +164,10 @@ type SubscriptionPlan struct {
 
 	AllowBalancePay *bool `json:"allow_balance_pay"`
 
-	PricingGroupId int   `json:"pricing_group_id,omitempty" gorm:"default:null;uniqueIndex:idx_subscription_plans_pricing_group_id"`
-	Quota5h        int64 `json:"quota_5h" gorm:"column:quota_5h;not null;default:0"`
-	Quota7d        int64 `json:"quota_7d" gorm:"column:quota_7d;not null;default:0"`
+	PricingGroupId int                     `json:"pricing_group_id,omitempty" gorm:"default:null;uniqueIndex:idx_subscription_plans_pricing_group_id"`
+	QuotaLimits    SubscriptionQuotaLimits `json:"quota_limits,omitempty" gorm:"type:jsonb"`
+	Quota5h        int64                   `json:"quota_5h" gorm:"column:quota_5h;not null;default:0"`
+	Quota7d        int64                   `json:"quota_7d" gorm:"column:quota_7d;not null;default:0"`
 
 	StripePriceId         string `json:"stripe_price_id" gorm:"type:varchar(128);default:''"`
 	CreemProductId        string `json:"creem_product_id" gorm:"type:varchar(128);default:''"`
@@ -205,10 +207,11 @@ func (p *SubscriptionPlan) NormalizeDefaults() {
 
 // Subscription order (payment -> webhook -> create UserSubscription)
 type SubscriptionOrder struct {
-	Id     int     `json:"id"`
-	UserId int     `json:"user_id" gorm:"index"`
-	PlanId int     `json:"plan_id" gorm:"index"`
-	Money  float64 `json:"money"`
+	Id              int     `json:"id"`
+	UserId          int     `json:"user_id" gorm:"index"`
+	PlanId          int     `json:"plan_id" gorm:"index"`
+	Money           float64 `json:"money"`
+	PaymentCurrency string  `json:"payment_currency,omitempty" gorm:"size:3"`
 
 	TradeNo         string `json:"trade_no" gorm:"unique;type:varchar(255);index"`
 	PaymentMethod   string `json:"payment_method" gorm:"type:varchar(50)"`
@@ -270,12 +273,14 @@ type UserSubscription struct {
 	LastResetTime int64 `json:"last_reset_time" gorm:"type:bigint;default:0"`
 	NextResetTime int64 `json:"next_reset_time" gorm:"type:bigint;default:0;index"`
 
-	Quota5h   int64 `json:"quota_5h" gorm:"column:quota_5h;not null;default:0"`
-	Quota7d   int64 `json:"quota_7d" gorm:"column:quota_7d;not null;default:0"`
-	Used5h    int64 `json:"used_5h" gorm:"column:used_5h;not null;default:0"`
-	Used7d    int64 `json:"used_7d" gorm:"column:used_7d;not null;default:0"`
-	Reset5hAt int64 `json:"reset_5h_at" gorm:"column:reset_5h_at;not null;default:0"`
-	Reset7dAt int64 `json:"reset_7d_at" gorm:"column:reset_7d_at;not null;default:0"`
+	QuotaLimits     SubscriptionQuotaLimits      `json:"quota_limits,omitempty" gorm:"type:jsonb"`
+	AvailableModels []SubscriptionAvailableModel `json:"available_models,omitempty" gorm:"-"`
+	Quota5h         int64                        `json:"quota_5h" gorm:"column:quota_5h;not null;default:0"`
+	Quota7d         int64                        `json:"quota_7d" gorm:"column:quota_7d;not null;default:0"`
+	Used5h          int64                        `json:"used_5h" gorm:"column:used_5h;not null;default:0"`
+	Used7d          int64                        `json:"used_7d" gorm:"column:used_7d;not null;default:0"`
+	Reset5hAt       int64                        `json:"reset_5h_at" gorm:"column:reset_5h_at;not null;default:0"`
+	Reset7dAt       int64                        `json:"reset_7d_at" gorm:"column:reset_7d_at;not null;default:0"`
 	SubscriptionQuotaPeriods
 
 	CreatedAt int64 `json:"created_at" gorm:"bigint"`
@@ -492,6 +497,7 @@ func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 		Source:        source,
 		LastResetTime: lastReset,
 		NextResetTime: nextReset,
+		QuotaLimits:   slices.Clone(plan.QuotaLimits),
 		Quota5h:       plan.Quota5h,
 		Quota7d:       plan.Quota7d,
 		CreatedAt:     common.GetTimestamp(),
@@ -650,20 +656,6 @@ func AdminBindSubscription(userId int, planId int, sourceNote string) (string, e
 	return "", nil
 }
 
-func calcSubscriptionBalanceQuota(priceAmount float64) (int, error) {
-	if priceAmount <= 0 {
-		return 0, nil
-	}
-	if common.QuotaPerUnit <= 0 {
-		return 0, errors.New("额度单位配置错误")
-	}
-	quota := decimal.NewFromFloat(priceAmount).
-		Mul(decimal.NewFromFloat(common.QuotaPerUnit)).
-		Ceil().
-		IntPart()
-	return int(quota), nil
-}
-
 // PurchaseSubscriptionWithBalance creates a subscription by deducting the user's wallet quota.
 func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 	if userId <= 0 || planId <= 0 {
@@ -672,7 +664,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 
 	var logPlanTitle string
 	var logMoney float64
-	var chargedQuota int
+	var chargedQuota int64
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		plan, err := getSubscriptionPlanByIdTx(tx, planId)
 		if err != nil {
@@ -688,23 +680,19 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 		if group.GroupType != ratio_setting.PricingGroupTypeSubscription || !group.Enabled {
 			return errors.New("套餐未启用或订阅分组已关闭")
 		}
-		if plan.PriceAmount < 0 {
+		if plan.PriceQuota < 0 {
 			return errors.New("套餐价格不能为负数")
 		}
 		if plan.AllowBalancePay != nil && !*plan.AllowBalancePay {
 			return errors.New("该套餐不允许使用余额兑换")
 		}
 
-		requiredQuota, err := calcSubscriptionBalanceQuota(plan.PriceAmount)
-		if err != nil {
-			return err
-		}
-
+		requiredQuota := plan.PriceQuota
 		var user User
 		if err := lockForUpdate(tx).Where("id = ?", userId).First(&user).Error; err != nil {
 			return err
 		}
-		if requiredQuota > 0 && user.Quota < requiredQuota {
+		if requiredQuota > 0 && int64(user.Quota) < requiredQuota {
 			return errors.New("余额不足")
 		}
 		if requiredQuota > 0 {
@@ -723,7 +711,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 		order := &SubscriptionOrder{
 			UserId:          userId,
 			PlanId:          plan.Id,
-			Money:           plan.PriceAmount,
+			Money:           float64(requiredQuota) / common.QuotaPerUnit,
 			TradeNo:         tradeNo,
 			PaymentMethod:   PaymentMethodBalance,
 			PaymentProvider: PaymentProviderBalance,
@@ -737,7 +725,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 		}
 
 		logPlanTitle = plan.Title
-		logMoney = plan.PriceAmount
+		logMoney = order.Money
 		chargedQuota = requiredQuota
 		return nil
 	})
@@ -746,7 +734,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 	}
 
 	if chargedQuota > 0 {
-		if err := cacheDecrUserQuota(userId, int64(chargedQuota)); err != nil {
+		if err := cacheDecrUserQuota(userId, chargedQuota); err != nil {
 			common.SysLog("failed to decrease user quota cache after subscription balance purchase: " + err.Error())
 		}
 	}
@@ -864,7 +852,7 @@ func resetUserSubscriptionTx(tx *gorm.DB, sub *UserSubscription, plan *Subscript
 	sub.TotalPeriod++
 	sub.Period5h++
 	sub.Period7d++
-	sub.Used5h, sub.Used7d = 0, 0
+	sub.clearWindowUsage(true, true)
 	if advanceResetTime {
 		sub.Reset5hAt, sub.Reset7dAt = 0, 0
 		nextReset := calcNextResetTime(time.Unix(now, 0), plan, sub.EndTime)
@@ -1022,6 +1010,9 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 
 // SubscriptionPreConsumeRecord stores idempotent pre-consume operations per request.
 type SubscriptionPreConsumeRecord struct {
+	PricingGroupID int    `json:"pricing_group_id"`
+	ModelName      string `json:"model_name"`
+	VendorID       int    `json:"vendor_id"`
 	SubscriptionQuotaPeriods
 	Id                 int    `json:"id"`
 	RequestId          string `json:"request_id" gorm:"type:varchar(64);uniqueIndex"`
@@ -1183,7 +1174,7 @@ func PostConsumeUserSubscriptionDelta(userSubscriptionId int, delta int64) error
 			First(&sub).Error; err != nil {
 			return err
 		}
-		if !sub.applySubscriptionDelta(delta, sub.SubscriptionQuotaPeriods, true) {
+		if !sub.applySubscriptionDelta(delta, &SubscriptionPreConsumeRecord{SubscriptionQuotaPeriods: sub.SubscriptionQuotaPeriods}, true) {
 			return errors.New("subscription quota insufficient")
 		}
 		return tx.Save(&sub).Error

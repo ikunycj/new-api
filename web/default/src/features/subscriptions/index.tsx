@@ -81,9 +81,7 @@ function SubscriptionsContent() {
           <div className='flex h-full min-h-0 flex-col gap-4'>
             <div className='flex shrink-0 items-center justify-between gap-4 rounded-xl border px-4 py-3'>
               <div className='space-y-1'>
-                <Label htmlFor='allow-mixed-groups'>
-                  允许同一 API Key 混用订阅专属分组和普通分组
-                </Label>
+                <Label htmlFor='allow-mixed-groups'>允许分组混用</Label>
                 <p className='text-muted-foreground text-xs'>
                   {settings.isError
                     ? '读取订阅设置失败，请刷新重试。'

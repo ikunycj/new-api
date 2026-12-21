@@ -107,7 +107,8 @@ func ReserveGroupBilling(c *gin.Context, info *relaycommon.RelayInfo, quota int,
 	if current, ok := info.Billing.(*BillingSession); ok {
 		sub, wasSubscription := current.funding.(*SubscriptionFunding)
 		isSubscription := ratio_setting.IsSubscriptionGroup(info.UsingGroup)
-		fundingChanged := current.funding == nil || wasSubscription != isSubscription || wasSubscription && sub.groupID != ratio_setting.PricingGroupID(info.UsingGroup)
+		fundingChanged := current.funding == nil || wasSubscription != isSubscription ||
+			wasSubscription && (sub.groupID != ratio_setting.PricingGroupID(info.UsingGroup) || sub.modelName != info.OriginModelName)
 		if free {
 			return current.SwitchFunding(c, nil, 0)
 		}
@@ -116,6 +117,7 @@ func ReserveGroupBilling(c *gin.Context, info *relaycommon.RelayInfo, quota int,
 			if isSubscription {
 				funding = &SubscriptionFunding{
 					requestId: common.GetUUID(), userId: info.UserId, groupID: ratio_setting.PricingGroupID(info.UsingGroup),
+					modelName: info.OriginModelName,
 				}
 			} else {
 				funding = &WalletFunding{userId: info.UserId}

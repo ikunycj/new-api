@@ -39,10 +39,9 @@ func affinityRouteEntryAllows(entries []model.BillingGroupChannel, channel *mode
 		return false
 	}
 	for _, entry := range entries {
-		if entry.ChannelId != channel.Id || !entry.Enabled {
-			continue
+		if entry.ChannelId == channel.Id && entry.Enabled {
+			return true
 		}
-		return entry.Weight > 0 || channel.IsForcePriority()
 	}
 	return false
 }
@@ -168,7 +167,7 @@ func Distribute() func(c *gin.Context) {
 						model.IsChannelEnabledForGroupModel(selectGroup, modelRequest.Model, preferred.Id) {
 						// Affinity is a stability hint, not a hard routing rule. It
 						// must not bypass a selected force layer, an exhausted
-						// channel, or a zero-weight route entry.
+						// channel, or a disabled route entry.
 						if (!channel.IsForcePriority() || preferred.Id == channel.Id) &&
 							preferred.HasEnabledKey() &&
 							service.CurrentChannelConcurrency(preferred.Id) < preferred.GetMaxConcurrency() {

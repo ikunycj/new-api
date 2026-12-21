@@ -380,6 +380,7 @@ export function Wallet(props: WalletProps) {
             <SubscriptionPlansCard
               topupInfo={topupInfo}
               userQuota={user?.quota}
+              paymentCurrency={rechargeCurrency}
               onPurchaseSuccess={fetchUser}
             />
           </div>

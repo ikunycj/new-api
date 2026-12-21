@@ -42,8 +42,8 @@ func setupChannelRoute(t *testing.T) []model.Channel {
 	route := model.BillingGroupRoute{Id: 81, BillingGroup: "1", Name: "Claude", Enabled: true}
 	require.NoError(t, model.DB.Create(&route).Error)
 	require.NoError(t, model.DB.Create(&[]model.BillingGroupChannel{
-		{BillingGroupRouteId: route.Id, ChannelId: channels[0].Id, Priority: 1, Weight: 100, Enabled: true},
-		{BillingGroupRouteId: route.Id, ChannelId: channels[1].Id, Priority: 2, Weight: 100, Enabled: true},
+		{BillingGroupRouteId: route.Id, ChannelId: channels[0].Id, Priority: 1, Enabled: true},
+		{BillingGroupRouteId: route.Id, ChannelId: channels[1].Id, Priority: 2, Enabled: true},
 	}).Error)
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
 	common.MemoryCacheEnabled = true
@@ -342,7 +342,6 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 		BillingGroupRouteId: economyRoute.Id,
 		ChannelId:           economyChannel.Id,
 		Priority:            100,
-		Weight:              100,
 		Enabled:             true,
 	}).Error)
 	previousPolicies := ratio_setting.PricingGroupRetryPolicy2JSONString()
@@ -419,50 +418,37 @@ func TestConfiguredRouteExcludesDisabledMember(t *testing.T) {
 	channels := setupChannelRoute(t)
 	require.NoError(t, model.DB.Model(&model.BillingGroupChannel{}).
 		Where("billing_group_route_id = ? AND channel_id = ?", 81, channels[0].Id).
-		Update("weight", 0).Error)
-	require.NoError(t, model.DB.Model(&model.BillingGroupChannel{}).
-		Where("billing_group_route_id = ? AND channel_id = ?", 81, channels[1].Id).
-		Updates(map[string]any{"priority": 100, "weight": 50}).Error)
+		Update("enabled", false).Error)
 	model.InitChannelCache()
-
 	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{
-		Ctx:        ctx,
-		TokenGroup: "1",
-		ModelName:  "claude-test",
-		randomIntn: func(total int) int {
-			assert.Equal(t, 50, total)
-			return 0
-		},
-	}
-
-	selected, _, err := CacheGetRandomSatisfiedChannel(param)
+	selected, _, err := CacheGetRandomSatisfiedChannel(&RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"})
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Equal(t, channels[1].Id, selected.Id)
 }
 
-func TestUnconfiguredRouteUsesEqualBaseWeights(t *testing.T) {
-	channels := setupChannelRoute(t)
-	require.NoError(t, model.DB.Exec("DELETE FROM billing_group_channels").Error)
-	require.NoError(t, model.DB.Exec("DELETE FROM billing_group_routes").Error)
-	model.InitChannelCache()
-
-	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{
-		Ctx:        ctx,
-		TokenGroup: "1",
-		ModelName:  "claude-test",
-		randomIntn: func(total int) int {
-			assert.Equal(t, 2, total)
-			return 0
-		},
+func TestEqualChannelsRotateWithAndWithoutRoute(t *testing.T) {
+	for _, mode := range []string{"configured", "unconfigured"} {
+		t.Run(mode, func(t *testing.T) {
+			channels := setupChannelRoute(t)
+			if mode == "unconfigured" {
+				require.NoError(t, model.DB.Exec("DELETE FROM billing_group_channels").Error)
+				require.NoError(t, model.DB.Exec("DELETE FROM billing_group_routes").Error)
+				model.InitChannelCache()
+			}
+			var ids []int
+			for range 2 {
+				ctx, _ := gin.CreateTestContext(nil)
+				param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
+				selected, _, err := CacheGetRandomSatisfiedChannel(param)
+				require.NoError(t, err)
+				require.NotNil(t, selected)
+				param.MarkChannelAttempted(selected.Id)
+				ids = append(ids, selected.Id)
+			}
+			assert.ElementsMatch(t, []int{channels[0].Id, channels[1].Id}, ids)
+		})
 	}
-
-	selected, _, err := CacheGetRandomSatisfiedChannel(param)
-	require.NoError(t, err)
-	require.NotNil(t, selected)
-	assert.Equal(t, channels[0].Id, selected.Id)
 }
 
 func TestMarkChannelAttemptedInitializesDefaultBudget(t *testing.T) {
@@ -757,17 +743,14 @@ func TestDynamicGroupScoreUsesAggregateCapacity(t *testing.T) {
 		{
 			channel:         &model.Channel{Id: 94101, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &smallLimit},
 			routeConfigured: true,
-			routeWeight:     100,
 		},
 		{
 			channel:         &model.Channel{Id: 94102, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &largeLimit},
 			routeConfigured: true,
-			routeWeight:     1,
 		},
 	}, 1, strategy)
 
-	// Group load is based on total capacity (10/110 in use), not the route
-	// weights. The expected score is 40% price + 40% availability + 20% load.
+	// With 10 of 110 slots in use, the expected score is 40% price + 40% availability + 20% load.
 	assert.InDelta(t, 96.18, score, 0.02)
 }
 
@@ -853,7 +836,6 @@ func TestDynamicRoutingNormalizesRelativeStrategyWeights(t *testing.T) {
 	candidate := dynamicChannelCandidate{
 		channel:         &model.Channel{PriceMultiplier: 1, IQTestConfidence: &confidence},
 		routeConfigured: true,
-		routeWeight:     1,
 	}
 	for _, tc := range []struct {
 		name      string
@@ -1134,75 +1116,6 @@ func TestRoutingSelectionRollbackRestoresSmoothSchedulerCredit(t *testing.T) {
 	dynamicScheduleState.Lock()
 	assert.Empty(t, dynamicScheduleState.current)
 	dynamicScheduleState.Unlock()
-}
-
-func TestForcedZeroWeightRemainsEmergencyCandidate(t *testing.T) {
-	forced := true
-	candidate := dynamicChannelCandidate{
-		channel:         &model.Channel{Id: 94021, ForcePriority: &forced, PriceMultiplier: 1},
-		group:           "emergency",
-		groupIndex:      0,
-		routeConfigured: true,
-		routeWeight:     0,
-	}
-	ranked := (&RetryParam{}).rankDynamicCandidates([]dynamicChannelCandidate{candidate})
-	require.Len(t, ranked, 1)
-	assert.Equal(t, candidate.channel.Id, ranked[0].channel.Id)
-}
-
-func TestWeightedDynamicCandidateIndexBoundaries(t *testing.T) {
-	channelOne := &model.Channel{Id: 1}
-	channelTwo := &model.Channel{Id: 2}
-
-	tests := []struct {
-		name       string
-		candidates []dynamicChannelCandidate
-		draw       int
-		want       int
-	}{
-		{
-			name: "configured zero weight excludes candidate",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne, routeConfigured: true, routeWeight: 0},
-				{channel: channelTwo, routeConfigured: true, routeWeight: 50},
-			},
-			draw: 0,
-			want: 1,
-		},
-		{
-			name: "negative configured weight uses one baseline",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne, routeConfigured: true, routeWeight: -1},
-				{channel: channelTwo, routeConfigured: true, routeWeight: 50},
-			},
-			draw: 0,
-			want: 0,
-		},
-		{
-			name: "unconfigured routes default to one",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne},
-				{channel: channelTwo},
-			},
-			draw: 0,
-			want: 0,
-		},
-		{
-			name: "unconfigured second interval",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne},
-				{channel: channelTwo},
-			},
-			draw: 1,
-			want: 1,
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.want, weightedDynamicCandidateIndex(test.candidates, test.draw))
-		})
-	}
 }
 
 func TestRankDynamicCandidatesWeightsOnlyBestEquivalentSet(t *testing.T) {

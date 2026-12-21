@@ -71,6 +71,7 @@ type SubscriptionFunding struct {
 	requestId      string
 	userId         int
 	groupID        int
+	modelName      string
 	subscriptionId int
 	preConsumed    int64
 	// 以下字段在 PreConsume 成功后填充，供 RelayInfo 同步使用
@@ -83,7 +84,7 @@ type SubscriptionFunding struct {
 func (s *SubscriptionFunding) Source() string { return BillingSourceSubscription }
 
 func (s *SubscriptionFunding) PreConsume(amount int) error {
-	res, err := model.PreConsumeGroupSubscription(s.requestId, s.userId, s.groupID, int64(amount))
+	res, err := model.PreConsumeGroupSubscription(s.requestId, s.userId, s.groupID, s.modelName, int64(amount))
 	if err != nil {
 		return err
 	}

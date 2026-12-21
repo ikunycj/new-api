@@ -30,13 +30,19 @@ import {
   invalidateSubscriptionAccess,
 } from '@/features/subscriptions/api'
 import { SubscriptionPurchaseDialog } from '@/features/subscriptions/components/dialogs/subscription-purchase-dialog'
-import { formatDuration, formatResetPeriod } from '@/features/subscriptions/lib'
+import { PlanLimitDetails } from '@/features/subscriptions/components/subscription-limit-details'
+import { SubscriptionQuota } from '@/features/subscriptions/components/subscription-quota'
+import {
+  formatDuration,
+  formatResetPeriod,
+  formatSubscriptionAmount,
+} from '@/features/subscriptions/lib'
 import type { PlanRecord } from '@/features/subscriptions/types'
-import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import type { TopupInfo } from '../types'
+import type { TopupInfo, WaffoPancakeCurrency } from '../types'
 import { SubscriptionPlanMark } from './subscription-plan-mark'
 import { SubscriptionUsage } from './subscription-usage'
 
@@ -44,6 +50,7 @@ interface SubscriptionPlansCardProps {
   topupInfo: TopupInfo | null
   userQuota?: number
   onPurchaseSuccess?: () => void | Promise<void>
+  paymentCurrency: WaffoPancakeCurrency
 }
 
 const comparisonColumns =
@@ -52,6 +59,7 @@ const comparisonColumns =
 export function SubscriptionPlansCard(props: SubscriptionPlansCardProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  useSystemConfigStore((s) => s.config.currency)
   const userId = useAuthStore((state) => state.auth.user?.id)
   const [selectedPlan, setSelectedPlan] = useState<PlanRecord | null>(null)
   const catalog = useQuery({
@@ -211,8 +219,6 @@ export function SubscriptionPlansCard(props: SubscriptionPlansCardProps) {
               const title = plan.title || t('Subscription Plans')
               const details = [
                 plan.subtitle,
-                plan.total_amount > 0 &&
-                  `${t('Total Quota')} ${formatQuota(plan.total_amount)}`,
                 plan.quota_reset_period &&
                   plan.quota_reset_period !== 'never' &&
                   `${t('Quota Reset')} ${formatResetPeriod(plan, t)}`,
@@ -241,39 +247,35 @@ export function SubscriptionPlansCard(props: SubscriptionPlansCardProps) {
                   </div>
                   <div
                     role='presentation'
-                    className='text-muted-foreground @[680px]/plans:text-foreground col-span-full row-start-2 flex flex-wrap items-center gap-x-2 gap-y-1 divide-x text-xs @[680px]/plans:contents @[680px]/plans:text-sm'
+                    className='col-span-full row-start-2 grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] @[680px]/plans:contents @[680px]/plans:text-sm'
                   >
                     <span
                       role='cell'
-                      className='pe-2 @[680px]/plans:border-none @[680px]/plans:pe-0'
+                      className='text-muted-foreground @[680px]/plans:text-foreground col-span-full text-xs @[680px]/plans:col-auto @[680px]/plans:text-sm'
                     >
+                      <span className='@[680px]/plans:hidden'>
+                        {t('Validity Period')}{' '}
+                      </span>
                       {formatDuration(plan, t)}
                     </span>
-                    <span
-                      role='cell'
-                      className='pe-2 @[680px]/plans:border-none @[680px]/plans:pe-0'
-                    >
-                      <span className='@[680px]/plans:hidden'>
-                        {t('5-hour limit')}{' '}
+                    <span role='cell' className='grid content-start gap-0.5'>
+                      <span className='text-muted-foreground text-xs @[680px]/plans:hidden'>
+                        {t('5-hour limit')}
                       </span>
-                      {plan.quota_5h > 0
-                        ? formatQuota(plan.quota_5h)
-                        : t('Unlimited')}
+                      <SubscriptionQuota quota={plan.quota_5h} />
                     </span>
-                    <span role='cell'>
-                      <span className='@[680px]/plans:hidden'>
-                        {t('7-day limit')}{' '}
+                    <span role='cell' className='grid content-start gap-0.5'>
+                      <span className='text-muted-foreground text-xs @[680px]/plans:hidden'>
+                        {t('7-day limit')}
                       </span>
-                      {plan.quota_7d > 0
-                        ? formatQuota(plan.quota_7d)
-                        : t('Unlimited')}
+                      <SubscriptionQuota quota={plan.quota_7d} />
                     </span>
                   </div>
                   <span
                     role='cell'
                     className='text-[15px] font-semibold tracking-tight @[680px]/plans:text-base'
                   >
-                    ${Number(plan.price_amount).toFixed(2)}
+                    {formatSubscriptionAmount(plan.price_quota)}
                   </span>
                   <div
                     role='cell'
@@ -300,12 +302,27 @@ export function SubscriptionPlansCard(props: SubscriptionPlansCardProps) {
                       </Button>
                     )}
                   </div>
-                  {details && (
+                  {!!plan.quota_limits?.length && (
+                    <div
+                      role='cell'
+                      className='col-span-full @[680px]/plans:ps-[42px]'
+                    >
+                      <PlanLimitDetails limits={plan.quota_limits} />
+                    </div>
+                  )}
+                  {(details || plan.total_amount > 0) && (
                     <span
                       role='cell'
                       className='text-muted-foreground col-span-full text-xs @[680px]/plans:ps-[42px]'
                     >
                       {details}
+                      {plan.total_amount > 0 && (
+                        <>
+                          {details && ' · '}
+                          {t('Total Quota')}{' '}
+                          <SubscriptionQuota quota={plan.total_amount} inline />
+                        </>
+                      )}
                     </span>
                   )}
                 </div>
@@ -345,6 +362,7 @@ export function SubscriptionPlansCard(props: SubscriptionPlansCardProps) {
         purchaseCount={
           selectedPlan ? counts.get(selectedPlan.plan.id) : undefined
         }
+        paymentCurrency={props.paymentCurrency}
       />
     </>
   )

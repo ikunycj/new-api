@@ -103,12 +103,6 @@ func TestBillingSessionFundingSwitchKeepsTokenReservation(t *testing.T) {
 		&model.UserSubscription{},
 		&model.SubscriptionPreConsumeRecord{},
 	))
-	t.Cleanup(func() {
-		model.DB.Where("user_id = ?", 30004).Delete(&model.SubscriptionPreConsumeRecord{})
-		model.DB.Where("user_id = ?", 30004).Delete(&model.UserSubscription{})
-		model.DB.Where("pricing_group_id = ?", 19004).Delete(&model.SubscriptionPlan{})
-	})
-
 	const userID, tokenID, groupID = 30004, 31004, 19004
 	const tokenKey = "sk-billing-switch-test"
 	seedUser(t, userID, 1000)
@@ -116,9 +110,15 @@ func TestBillingSessionFundingSwitchKeepsTokenReservation(t *testing.T) {
 	now := common.GetTimestamp()
 	plan := model.SubscriptionPlan{Title: "Billing switch", PricingGroupId: groupID, TotalAmount: 1000}
 	require.NoError(t, model.DB.Create(&plan).Error)
+	t.Cleanup(func() {
+		model.DB.Where("user_id = ?", userID).Delete(&model.SubscriptionPreConsumeRecord{})
+		model.DB.Where("user_id = ?", userID).Delete(&model.UserSubscription{})
+		model.DB.Delete(&plan)
+	})
 	subscription := model.UserSubscription{
 		UserId: userID, PlanId: plan.Id, AmountTotal: 1000,
-		StartTime: now - 1, EndTime: now + 3600, Status: "active",
+		QuotaLimits: []model.SubscriptionQuotaLimit{{Scope: "model", Target: "model-a", Quota5h: 85}},
+		StartTime:   now - 1, EndTime: now + 3600, Status: "active",
 	}
 	require.NoError(t, model.DB.Create(&subscription).Error)
 
@@ -131,7 +131,7 @@ func TestBillingSessionFundingSwitchKeepsTokenReservation(t *testing.T) {
 	session, apiErr := NewBillingSession(c, info, 70)
 	require.Nil(t, apiErr)
 
-	newFunding := &SubscriptionFunding{requestId: common.GetUUID(), userId: userID, groupID: groupID}
+	newFunding := &SubscriptionFunding{requestId: common.GetUUID(), userId: userID, groupID: groupID, modelName: "model-a"}
 	apiErr = session.SwitchFunding(c, newFunding, 80)
 	require.Nil(t, apiErr)
 	var token model.Token
@@ -142,10 +142,13 @@ func TestBillingSessionFundingSwitchKeepsTokenReservation(t *testing.T) {
 	assert.Equal(t, 1000, userQuota, "the previous wallet reservation is returned when subscription funding takes over")
 	require.NoError(t, model.DB.First(&subscription, subscription.Id).Error)
 	assert.EqualValues(t, 80, subscription.AmountUsed)
+	require.Error(t, session.Reserve(86))
+	assert.EqualValues(t, 80, subscription.QuotaLimits[0].Used5h)
 
 	require.NoError(t, session.Settle(75))
 	require.NoError(t, model.DB.First(&token, tokenID).Error)
 	assert.Equal(t, 25, token.RemainQuota, "settlement adjusts the retained key reservation to actual usage")
 	require.NoError(t, model.DB.First(&subscription, subscription.Id).Error)
 	assert.EqualValues(t, 75, subscription.AmountUsed)
+	assert.EqualValues(t, 75, subscription.QuotaLimits[0].Used5h)
 }

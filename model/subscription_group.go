@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -11,8 +12,12 @@ import (
 	"gorm.io/gorm"
 )
 
-// SaveSubscriptionPlan binds a plan once. Reassigning a sold plan would
-// silently move every outstanding subscription and payment to another group.
+var (
+	ErrSubscriptionQuotaInsufficient = errors.New("subscription quota insufficient")
+	ErrNoActiveSubscription          = errors.New("no active subscription")
+)
+
+// A subscription follows its plan when the administrator changes the group.
 func SaveSubscriptionPlan(plan *SubscriptionPlan) error {
 	if plan.PricingGroupId <= 0 {
 		return errors.New("请选择订阅专属定价分组")
@@ -38,6 +43,9 @@ func SaveSubscriptionPlan(plan *SubscriptionPlan) error {
 		if count > 0 {
 			return errors.New("此定价分组已绑定其他套餐")
 		}
+		if err := ValidateSubscriptionLimits(tx, plan); err != nil {
+			return err
+		}
 		if plan.Id == 0 {
 			plan.NormalizeDefaults()
 			return tx.Create(plan).Error
@@ -45,9 +53,6 @@ func SaveSubscriptionPlan(plan *SubscriptionPlan) error {
 		var current SubscriptionPlan
 		if err := lockForUpdate(tx).First(&current, plan.Id).Error; err != nil {
 			return err
-		}
-		if current.PricingGroupId > 0 && current.PricingGroupId != plan.PricingGroupId {
-			return errors.New("套餐已绑定定价分组，不能更换")
 		}
 		if plan.AllowBalancePay == nil {
 			plan.AllowBalancePay = current.AllowBalancePay
@@ -64,11 +69,13 @@ func AdminResetSubscriptionWeek(id int) (*UserSubscription, error) {
 			return err
 		}
 		now := common.GetTimestamp()
-		if sub.Status != "active" || sub.StartTime > now || sub.EndTime <= now || sub.Quota7d <= 0 {
+		_, weekly := sub.quotaWindows()
+		if sub.Status != "active" || sub.StartTime > now || sub.EndTime <= now || !weekly {
 			return errors.New("订阅未生效或未设置周限额")
 		}
 		sub.Period7d++
-		sub.Used7d, sub.Reset7dAt = 0, 0
+		sub.clearWindowUsage(false, true)
+		sub.Reset7dAt = 0
 		return tx.Save(&sub).Error
 	})
 	if err != nil {
@@ -77,48 +84,107 @@ func AdminResetSubscriptionWeek(id int) (*UserSubscription, error) {
 	return &sub, nil
 }
 
+// The plan and all its limits share one clock for each window, even if
+// only a single model has a cap in that window.
+func (sub *UserSubscription) quotaWindows() (short, weekly bool) {
+	short, weekly = sub.Quota5h > 0, sub.Quota7d > 0
+	for _, limit := range sub.QuotaLimits {
+		short = short || limit.Quota5h > 0
+		weekly = weekly || limit.Quota7d > 0
+	}
+	return
+}
+
+func (sub *UserSubscription) clearWindowUsage(short, weekly bool) {
+	if short {
+		sub.Used5h = 0
+	}
+	if weekly {
+		sub.Used7d = 0
+	}
+	for i := range sub.QuotaLimits {
+		if short {
+			sub.QuotaLimits[i].Used5h = 0
+		}
+		if weekly {
+			sub.QuotaLimits[i].Used7d = 0
+		}
+	}
+}
+
 // Expired windows stay idle until another reservation succeeds.
 func (sub *UserSubscription) expireWindows(now int64) {
-	if sub.Reset5hAt > 0 && sub.Reset5hAt <= now {
-		sub.Used5h, sub.Reset5hAt = 0, 0
+	short := sub.Reset5hAt > 0 && sub.Reset5hAt <= now
+	weekly := sub.Reset7dAt > 0 && sub.Reset7dAt <= now
+	if short || weekly {
+		sub.clearWindowUsage(short, weekly)
+	}
+	if short {
+		sub.Reset5hAt = 0
 		sub.Period5h++
 	}
-	if sub.Reset7dAt > 0 && sub.Reset7dAt <= now {
-		sub.Used7d, sub.Reset7dAt = 0, 0
+	if weekly {
+		sub.Reset7dAt = 0
 		sub.Period7d++
 	}
 }
 
-func quotaFits(used, limit, delta int64, settle bool) bool {
-	return delta <= math.MaxInt64-used && (settle || limit == 0 || delta <= limit-used)
+func (limit *SubscriptionQuotaLimit) matchesReservation(record *SubscriptionPreConsumeRecord) bool {
+	switch limit.Scope {
+	case "vendor":
+		return limit.Target == strconv.Itoa(record.VendorID)
+	case "model":
+		return limit.Target == record.ModelName
+	}
+	return false
 }
 
 // Callers hold the subscription row lock. Check every affected counter before
 // mutating any of them, without adding an unbounded amount to an int64.
-func (sub *UserSubscription) applySubscriptionDelta(delta int64, periods SubscriptionQuotaPeriods, settle bool) bool {
-	total := sub.TotalPeriod == periods.TotalPeriod
-	short := sub.Quota5h > 0 && sub.Period5h == periods.Period5h
-	weekly := sub.Quota7d > 0 && sub.Period7d == periods.Period7d
-	if delta > 0 && (total && !quotaFits(sub.AmountUsed, sub.AmountTotal, delta, settle) ||
-		short && !quotaFits(sub.Used5h, sub.Quota5h, delta, settle) ||
-		weekly && !quotaFits(sub.Used7d, sub.Quota7d, delta, settle)) {
-		return false
+func (sub *UserSubscription) applySubscriptionDelta(delta int64, record *SubscriptionPreConsumeRecord, settle bool) bool {
+	type counter struct {
+		used  *int64
+		limit int64
 	}
-	if total {
-		sub.AmountUsed = max(0, sub.AmountUsed+delta)
+	// A charge can match one vendor and one model.
+	counters := make([]counter, 0, 7)
+	if sub.TotalPeriod == record.TotalPeriod {
+		counters = append(counters, counter{&sub.AmountUsed, sub.AmountTotal})
 	}
-	if short {
-		sub.Used5h = max(0, sub.Used5h+delta)
+	short := sub.Period5h == record.Period5h
+	weekly := sub.Period7d == record.Period7d
+	if short && sub.Quota5h > 0 {
+		counters = append(counters, counter{&sub.Used5h, sub.Quota5h})
 	}
-	if weekly {
-		sub.Used7d = max(0, sub.Used7d+delta)
+	if weekly && sub.Quota7d > 0 {
+		counters = append(counters, counter{&sub.Used7d, sub.Quota7d})
+	}
+	for i := range sub.QuotaLimits {
+		limit := &sub.QuotaLimits[i]
+		if !limit.matchesReservation(record) {
+			continue
+		}
+		if short && limit.Quota5h > 0 {
+			counters = append(counters, counter{&limit.Used5h, limit.Quota5h})
+		}
+		if weekly && limit.Quota7d > 0 {
+			counters = append(counters, counter{&limit.Used7d, limit.Quota7d})
+		}
+	}
+	for _, c := range counters {
+		if delta > 0 && (delta > math.MaxInt64-*c.used || (!settle && c.limit > 0 && delta > c.limit-*c.used)) {
+			return false
+		}
+	}
+	for _, c := range counters {
+		*c.used = max(0, *c.used+delta)
 	}
 	return true
 }
 
 // PreConsumeGroupSubscription reserves only against the plan bound to the chosen group.
 // Multiple purchases of that plan are spent in expiry order.
-func PreConsumeGroupSubscription(requestId string, userId, groupID int, amount int64) (*SubscriptionPreConsumeResult, error) {
+func PreConsumeGroupSubscription(requestId string, userId, groupID int, modelName string, amount int64) (*SubscriptionPreConsumeResult, error) {
 	if userId <= 0 || groupID <= 0 || strings.TrimSpace(requestId) == "" || amount <= 0 {
 		return nil, errors.New("invalid subscription reservation")
 	}
@@ -127,7 +193,7 @@ func PreConsumeGroupSubscription(requestId string, userId, groupID int, amount i
 		var plan SubscriptionPlan
 		if err := tx.Where("pricing_group_id = ?", groupID).First(&plan).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return errors.New("no active subscription")
+				return ErrNoActiveSubscription
 			}
 			return err
 		}
@@ -139,7 +205,7 @@ func PreConsumeGroupSubscription(requestId string, userId, groupID int, amount i
 			return err
 		}
 		if len(subs) == 0 {
-			return errors.New("no active subscription")
+			return ErrNoActiveSubscription
 		}
 		// Check idempotency after acquiring the subscription lock, so concurrent
 		// duplicate reservations see the committed record at READ COMMITTED.
@@ -153,7 +219,7 @@ func PreConsumeGroupSubscription(requestId string, userId, groupID int, amount i
 				return errors.New("subscription pre-consume already refunded")
 			}
 			for _, sub := range subs {
-				if existing.UserId == userId && existing.UserSubscriptionId == sub.Id {
+				if existing.UserId == userId && existing.UserSubscriptionId == sub.Id && existing.PricingGroupID == groupID && existing.ModelName == modelName {
 					result = SubscriptionPreConsumeResult{
 						UserSubscriptionId: sub.Id, PreConsumed: existing.PreConsumed, AmountTotal: sub.AmountTotal,
 						AmountUsedBefore: sub.AmountUsed, AmountUsedAfter: sub.AmountUsed,
@@ -161,9 +227,14 @@ func PreConsumeGroupSubscription(requestId string, userId, groupID int, amount i
 					return nil
 				}
 			}
-			return errors.New("subscription reservation does not match user or group")
+			return errors.New("subscription reservation does not match user, group or model")
 		}
 		now = common.GetTimestamp()
+		record := SubscriptionPreConsumeRecord{
+			RequestId: requestId, UserId: userId, PreConsumed: amount, Status: "consumed",
+			PricingGroupID: groupID, ModelName: modelName,
+		}
+		vendorResolved := false
 		for _, sub := range subs {
 			if sub.EndTime <= now {
 				continue
@@ -172,19 +243,32 @@ func PreConsumeGroupSubscription(requestId string, userId, groupID int, amount i
 				return err
 			}
 			sub.expireWindows(now)
+			for _, limit := range sub.QuotaLimits {
+				if (limit.Scope == "vendor" || limit.Scope == "model") && modelName == "" {
+					return errors.New("missing model for subscription reservation")
+				}
+				if limit.Scope == "vendor" && !vendorResolved {
+					vendorID, err := SubscriptionVendorID(tx, modelName)
+					if err != nil {
+						return err
+					}
+					record.VendorID = vendorID
+					vendorResolved = true
+					break
+				}
+			}
+			record.UserSubscriptionId = sub.Id
+			record.SubscriptionQuotaPeriods = sub.SubscriptionQuotaPeriods
 			before := sub.AmountUsed
-			if !sub.applySubscriptionDelta(amount, sub.SubscriptionQuotaPeriods, false) {
+			if !sub.applySubscriptionDelta(amount, &record, false) {
 				continue
 			}
-			if sub.Quota5h > 0 && sub.Reset5hAt == 0 {
+			short, weekly := sub.quotaWindows()
+			if short && sub.Reset5hAt == 0 {
 				sub.Reset5hAt = now + 5*3600
 			}
-			if sub.Quota7d > 0 && sub.Reset7dAt == 0 {
+			if weekly && sub.Reset7dAt == 0 {
 				sub.Reset7dAt = now + 7*24*3600
-			}
-			record := SubscriptionPreConsumeRecord{
-				RequestId: requestId, UserId: userId, UserSubscriptionId: sub.Id, PreConsumed: amount,
-				Status: "consumed", SubscriptionQuotaPeriods: sub.SubscriptionQuotaPeriods,
 			}
 			if err := tx.Create(&record).Error; err != nil {
 				return err
@@ -198,7 +282,7 @@ func PreConsumeGroupSubscription(requestId string, userId, groupID int, amount i
 			}
 			return nil
 		}
-		return fmt.Errorf("subscription quota insufficient, need=%d", amount)
+		return fmt.Errorf("%w, need=%d", ErrSubscriptionQuotaInsufficient, amount)
 	})
 	if err != nil {
 		return nil, err
@@ -269,7 +353,7 @@ func updateSubscriptionReservation(requestId string, subscriptionId int, delta i
 		if action == reserveQuota && delta > 0 {
 			now := common.GetTimestamp()
 			if sub.Status != "active" || sub.EndTime <= now {
-				return errors.New("no active subscription")
+				return ErrNoActiveSubscription
 			}
 			// New funds cannot be reserved against an already closed window.
 			// Settlement and refunds still use the original period counters.
@@ -278,8 +362,8 @@ func updateSubscriptionReservation(requestId string, subscriptionId int, delta i
 				return errors.New("subscription reservation window has reset")
 			}
 		}
-		if !sub.applySubscriptionDelta(delta, record.SubscriptionQuotaPeriods, action == settleQuota) {
-			return errors.New("subscription quota insufficient")
+		if !sub.applySubscriptionDelta(delta, &record, action == settleQuota) {
+			return ErrSubscriptionQuotaInsufficient
 		}
 		if err := tx.Save(&sub).Error; err != nil {
 			return err

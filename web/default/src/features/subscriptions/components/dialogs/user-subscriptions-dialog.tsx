@@ -57,6 +57,7 @@ import {
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { formatQuota } from '@/lib/format'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   getAdminPlans,
@@ -68,7 +69,7 @@ import {
   resetUserSubscriptionsByPlan,
   resetSubscriptionWeek,
 } from '../../api'
-import { formatTimestamp } from '../../lib'
+import { formatSubscriptionAmount, formatTimestamp } from '../../lib'
 import type { PlanRecord, UserSubscriptionRecord } from '../../types'
 
 interface Props {
@@ -116,6 +117,7 @@ function SubscriptionStatusBadge(props: {
 export function UserSubscriptionsDialog(props: Props) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  useSystemConfigStore((s) => s.config.currency)
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
   const [plans, setPlans] = useState<PlanRecord[]>([])
@@ -133,7 +135,12 @@ export function UserSubscriptionsDialog(props: Props) {
     subId: number
   } | null>(null)
 
-  const boundPlans = plans.filter(({ plan }) => plan.pricing_group_id)
+  const planOptions = plans
+    .filter(({ plan }) => plan.pricing_group_id)
+    .map(({ plan }) => ({
+      value: String(plan.id),
+      label: `${plan.title} (${formatSubscriptionAmount(plan.price_quota)})`,
+    }))
   const planTitleMap = useMemo(() => {
     const map = new Map<number, string>()
     plans.forEach((p) => {
@@ -283,15 +290,7 @@ export function UserSubscriptionsDialog(props: Props) {
           <div className={sideDrawerFormClassName()}>
             <div className='flex gap-2'>
               <Select
-                items={boundPlans.map((p) => ({
-                  value: String(p.plan.id),
-                  label: (
-                    <>
-                      {p.plan.title}($
-                      {Number(p.plan.price_amount || 0).toFixed(2)})
-                    </>
-                  ),
-                }))}
+                items={planOptions}
                 value={selectedPlanId}
                 onValueChange={(v) => v !== null && setSelectedPlanId(v)}
               >
@@ -300,10 +299,9 @@ export function UserSubscriptionsDialog(props: Props) {
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
                   <SelectGroup>
-                    {boundPlans.map((p) => (
-                      <SelectItem key={p.plan.id} value={String(p.plan.id)}>
-                        {p.plan.title} ($
-                        {Number(p.plan.price_amount || 0).toFixed(2)})
+                    {planOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -401,6 +399,35 @@ export function UserSubscriptionsDialog(props: Props) {
                             {formatQuota(sub.quota_7d)}
                           </div>
                         )}
+                        {!!sub.quota_limits?.length && (
+                          <details>
+                            <summary className='text-muted-foreground cursor-pointer'>
+                              独立限额（{sub.quota_limits.length}）
+                            </summary>
+                            {sub.quota_limits.map((limit) => (
+                              <div
+                                key={`${limit.scope}:${limit.target}`}
+                                className='mt-1'
+                              >
+                                <div className='font-medium wrap-anywhere'>
+                                  {limit.label || limit.target}
+                                </div>
+                                {limit.quota_5h > 0 && (
+                                  <div>
+                                    5 小时 {formatQuota(limit.used_5h)}/
+                                    {formatQuota(limit.quota_5h)}
+                                  </div>
+                                )}
+                                {limit.quota_7d > 0 && (
+                                  <div>
+                                    7 天 {formatQuota(limit.used_7d)}/
+                                    {formatQuota(limit.quota_7d)}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </details>
+                        )}
                       </div>
                     )
                   },
@@ -436,7 +463,10 @@ export function UserSubscriptionsDialog(props: Props) {
                             <RotateCcw size={16} />
                           </DropdownMenuShortcut>
                         </DropdownMenuItem>
-                        {sub.quota_7d > 0 && (
+                        {(sub.quota_7d > 0 ||
+                          sub.quota_limits?.some(
+                            (limit) => limit.quota_7d > 0
+                          )) && (
                           <DropdownMenuItem
                             disabled={!isActive}
                             onClick={() => setWeekResetId(sub.id)}
@@ -514,7 +544,7 @@ export function UserSubscriptionsDialog(props: Props) {
           open
           onOpenChange={(open) => !open && setWeekResetId(null)}
           title='重置周限额窗口'
-          desc={`将订阅 #${weekResetId} 的 7 天用量清零，下一次使用时重新计时。5 小时用量和总额度保持不变。`}
+          desc={`将订阅 #${weekResetId} 的 7 天用量及各项独立周用量清零，下一次使用时重新计时。5 小时用量和总额度保持不变。`}
           confirmText='确认重置'
           handleConfirm={handleWeeklyReset}
           isLoading={resetting}

@@ -89,16 +89,11 @@ func getPricingGroupModelCandidates(tx *gorm.DB, groups []string) (map[string][]
 			if len(entries) == 0 {
 				continue
 			}
-			var channelIDs, forcePriorityIDs []int
+			channelIDs := make([]int, 0, len(entries))
 			for _, entry := range entries {
-				if entry.Weight == 0 {
-					forcePriorityIDs = append(forcePriorityIDs, entry.ChannelId)
-				} else {
-					channelIDs = append(channelIDs, entry.ChannelId)
-				}
+				channelIDs = append(channelIDs, entry.ChannelId)
 			}
-			condition = condition.Where(tx.Where("abilities.channel_id IN ?", channelIDs).
-				Or("abilities.channel_id IN ? AND channels.force_priority = ?", forcePriorityIDs, true))
+			condition = condition.Where("abilities.channel_id IN ?", channelIDs)
 		}
 		if groupConditions == nil {
 			groupConditions = tx.Where(condition)

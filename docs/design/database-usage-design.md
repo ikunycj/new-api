@@ -33,6 +33,29 @@
 
 先对恢复副本运行 `psql -X -v ON_ERROR_STOP=1 -f scripts/migrate-pricing-groups.sql`，通过环境指定目标主库。按 `sort_order, id` 核对分组名、倍率、启用状态、显示名称、备注、模型白名单、重试规则及策略。检查用户和订阅余额、旧套餐绑定安排，尤其是尚未到期的订阅。正式执行前停止写入、清理在途请求，确认备份可恢复。脚本在事务中创建新表、校验并删除原配置，失败会回滚。切换后在接入流量前完成套餐绑定并核对授权。需要回退时，在恢复写入前同时恢复原库和旧服务版本。
 
+## 订阅套餐绑定与额度窗口
+
+每个套餐通过 `subscription_plans.pricing_group_id` 绑定一个订阅专属定价分组，唯一索引阻止其他套餐占用同一个组。旧的未绑定套餐在绑定前无法销售。更换分组时，已有订阅跟随套餐切换，旧组可重新分配。已选旧组的 API Key 需要用户重新选择分组。关闭分组只停止销售，已购用户仍可使用。
+
+空库由 `cmd/db-init` 建表。已有主库需先完成定价分组 ID、单分组绑定和下述套餐价格升级，启动迁移会补齐厂商、模型限额与预扣记录字段。
+
+套餐售价用 `subscription_plans.price_quota` 存储整数 Quota。创建和编辑套餐必须提交 `plan.price_quota`，免费套餐显式填 0。余额购买精确扣除该值，`total_amount` 单独决定套餐总额度。站内按当前显示币种折算，Waffo 产品和收银台按每美元 500,000 Quota 换算，四舍五入到美分。换算后为零的价格不能发起在线支付。
+
+若主库仍有 `subscription_plans.price_amount`，先在恢复副本试跑[套餐价格迁移脚本](../../scripts/migrate-subscription-price-quota.sql)。正式切换时停止写入，核实备份可恢复，再在目标主库执行 `psql -X -v ON_ERROR_STOP=1 -f scripts/migrate-subscription-price-quota.sql`。脚本按旧余额购买规则将美元金额乘 500,000 并向上取整，移除原价格和币种列。存在非美元价格或超出 0 至 9999 美元范围的记录时事务会回滚。核对各套餐价格和绑定分组后同步更新前后端。
+
+只有使用过多分组中间版本、存在 `subscription_plan_groups` 的主库需要执行[恢复单分组脚本](../../scripts/migrate-subscription-single-group.sql)。先在恢复副本演练，正式切换前停止写入、清空在途请求并核实可恢复备份。先查出多组套餐，再在同一数据库连接中指定每个套餐要保留的分组。下面示例表示套餐 1 保留分组 4，执行前按实际结果替换。
+
+```sql
+SELECT plan_id, array_agg(pricing_group_id ORDER BY pricing_group_id)
+FROM subscription_plan_groups GROUP BY plan_id HAVING count(*) > 1;
+SET migration.subscription_groups = '{"1":4}';
+\i scripts/migrate-subscription-single-group.sql
+```
+
+用 `psql -X -v ON_ERROR_STOP=1` 执行。单组自动保留，未指定或所选分组不属于该套餐会回滚。原有分组限额中仅保留选中组的限制，与套餐对应窗口取较小的非零上限。套餐已有窗口用量继续计入，原套餐窗口不限时沿用所选组的窗口用量。核对套餐绑定、已购权益、累计用量、刷新时间和模型规则后再接入流量。
+
+套餐、厂商和模型可分别配置 5 小时和 7 天的整数 Quota 上限，0 表示该窗口不限。独立规则至少一个窗口需大于 0。一次请求只按当前分组倍率扣费一次，同时累计命中的限额。额度不足时停止，不自动转扣其他订阅或钱包。已购订阅保留开通时的额度规则，结算和退款按原预扣记录调整。
+
 ## 存量环境一次性切换
 
 旧版渠道日汇总和控制台重算结果曾来自不同的历史链路。日志留存缩短后，旧日总量无法还原每一笔的用户、模型、退款、耗时或路径。切换仅导入有证据的明细，不以旧日总数补造事件。旧汇总可用于离线对照，不参与新服务查询。

@@ -18,9 +18,41 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { TFunction } from 'i18next'
 
+import { getCurrencyDisplay, formatQuotaWithCurrency } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
+import { formatNumber } from '@/lib/format'
 
 import type { SubscriptionPlan } from '../types'
+
+export function formatSubscriptionAmount(quota: number): string {
+  const { config } = getCurrencyDisplay()
+  if (config.quotaDisplayType === 'TOKENS') {
+    return `${formatNumber(quota)} Quota`
+  }
+  const formatted = formatQuotaWithCurrency(quota, {
+    digitsLarge: 2,
+    digitsSmall: 6,
+    minimumFractionDigits: 2,
+    abbreviate: false,
+  })
+  return formatted
+}
+
+export function formatSubscriptionPaymentAmount(
+  quota: number,
+  currency: 'CNY' | 'USD'
+): string {
+  const { config } = getCurrencyDisplay()
+  const amountUSD = quota / config.quotaPerUnit
+  const amount = currency === 'CNY' ? amountUSD * config.usdExchangeRate : amountUSD
+  return new Intl.NumberFormat(undefined, {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount)
+}
 
 export function formatDuration(
   plan: Partial<SubscriptionPlan>,

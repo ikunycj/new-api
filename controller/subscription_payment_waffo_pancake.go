@@ -12,12 +12,12 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/gin-gonic/gin"
-	"github.com/shopspring/decimal"
 	"github.com/thanhpk/randstr"
 )
 
 type SubscriptionWaffoPancakePayRequest struct {
-	PlanId int `json:"plan_id"`
+	PlanId   int    `json:"plan_id"`
+	Currency string `json:"currency" binding:"omitempty,oneof=USD CNY"`
 }
 
 func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
@@ -45,8 +45,17 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		common.ApiErrorMsg(c, "套餐未启用或订阅分组已关闭")
 		return
 	}
-	if strings.TrimSpace(plan.WaffoPancakeProductId) == "" {
-		common.ApiErrorMsg(c, "该套餐未配置 WaffoPancakeProductId")
+	price, currency, err := subscriptionCheckoutPriceForCurrency(plan.PriceQuota, req.Currency)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	productID := strings.TrimSpace(plan.WaffoPancakeProductId)
+	if productID == "" {
+		productID = strings.TrimSpace(setting.WaffoPancakeProductID)
+	}
+	if productID == "" {
+		common.ApiErrorMsg(c, "该套餐未配置 Waffo Pancake 商品，且钱包未配置默认商品")
 		return
 	}
 	// Plan targets its own Pancake product, so we only require credentials
@@ -88,7 +97,8 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 	order := &model.SubscriptionOrder{
 		UserId:            userId,
 		PlanId:            plan.Id,
-		Money:             plan.PriceAmount,
+		Money:             price.InexactFloat64(),
+		PaymentCurrency:   currency,
 		TradeNo:           tradeNo,
 		PaymentMethod:     model.PaymentMethodWaffoPancake,
 		PaymentProvider:   model.PaymentProviderWaffoPancake,
@@ -104,11 +114,11 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 
 	expiresInSeconds := 45 * 60
 	session, err := service.CreateWaffoPancakeCheckoutSession(c.Request.Context(), &service.WaffoPancakeCreateSessionParams{
-		ProductID:     plan.WaffoPancakeProductId,
+		ProductID:     productID,
 		BuyerIdentity: buyerIdentity,
-		Currency:      "USD",
+		Currency:      currency,
 		PriceSnapshot: &service.WaffoPancakePriceSnapshot{
-			Amount:      decimal.NewFromFloat(plan.PriceAmount).StringFixed(2),
+			Amount:      price.StringFixed(2),
 			TaxCategory: "saas",
 		},
 		BuyerEmail:              getWaffoPancakeBuyerEmail(user),
@@ -122,7 +132,7 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "拉起支付失败"})
 		return
 	}
-	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 订阅订单创建成功 user_id=%d plan_id=%d trade_no=%s session_id=%s money=%.2f", userId, plan.Id, tradeNo, session.SessionID, plan.PriceAmount))
+	logger.LogInfo(c.Request.Context(), fmt.Sprintf("Waffo Pancake 订阅订单创建成功 user_id=%d plan_id=%d trade_no=%s session_id=%s money=%.2f currency=%s", userId, plan.Id, tradeNo, session.SessionID, price.InexactFloat64(), currency))
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "success",

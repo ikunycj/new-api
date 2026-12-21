@@ -315,7 +315,11 @@ func ResolveWaffoPancakeSubscriptionTradeNo(event *WaffoPancakeWebhookEvent) (st
 	if !matchesWaffoPancakeBuyerIdentity(event.Data.MerchantProvidedBuyerIdentity, order.BuyerIdentityHash, order.UserId) {
 		return "", fmt.Errorf("waffo pancake buyer identity mismatch for subscription tradeNo=%s", tradeNo)
 	}
-	if !strings.EqualFold(strings.TrimSpace(event.Data.Currency), "USD") || !matchesWaffoPancakePrice(event.Data, order.Money) {
+	expectedCurrency := strings.TrimSpace(order.PaymentCurrency)
+	if expectedCurrency == "" {
+		expectedCurrency = "USD"
+	}
+	if !strings.EqualFold(strings.TrimSpace(event.Data.Currency), expectedCurrency) || !matchesWaffoPancakePrice(event.Data, order.Money) {
 		return "", fmt.Errorf("waffo pancake currency or subtotal mismatch for subscription tradeNo=%s", tradeNo)
 	}
 	return tradeNo, nil
