@@ -3265,6 +3265,7 @@
     "Maximum tokens per user": "每個用戶的最大令牌數",
     "maxRequests ≥ 0, maxSuccess ≥ 1, both ≤ 2,147,483,647": "maxRequests ≥ 0, maxSuccess ≥ 1，兩者均 ≤ 2,147,483,647",
     "May be used for training by upstream provider": "可能被上游供應商用於訓練",
+    "May use your quota": "可能消耗你的額度",
     "Meaning": "含義",
     "Media pricing": "媒體定價",
     "Median time-to-first-token (TTFT) sampled hourly per group": "按小時採樣的各分組首 token 延遲（TTFT）中位數",

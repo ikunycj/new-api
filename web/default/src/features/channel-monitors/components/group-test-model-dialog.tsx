@@ -202,12 +202,25 @@ export function GroupTestModelDialog(props: GroupTestModelDialogProps) {
             </Command>
           </PopoverContent>
         </Popover>
-        <DialogFooter className='mt-1 flex-row justify-end'>
-          <Button type='button' variant='outline' onClick={props.onClose}>
+        <DialogFooter className='mt-1 flex-row items-stretch justify-end'>
+          <Button
+            type='button'
+            variant='outline'
+            className='h-auto min-h-11'
+            onClick={props.onClose}
+          >
             {t('Cancel')}
           </Button>
-          <Button type='button' disabled={props.disabled} onClick={start}>
-            {t('Start test')}
+          <Button
+            type='button'
+            className='h-auto min-h-11 min-w-0 shrink flex-col gap-0.5 px-4 py-1.5 leading-5 whitespace-normal'
+            disabled={props.disabled}
+            onClick={start}
+          >
+            <span>{t('Start test')}</span>
+            <span className='text-xs leading-4 font-normal'>
+              {t('May use your quota')}
+            </span>
           </Button>
         </DialogFooter>
       </DialogContent>

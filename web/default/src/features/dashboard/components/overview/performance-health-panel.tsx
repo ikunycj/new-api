@@ -93,9 +93,10 @@ export function PerformanceHealthPanel() {
     >
       <div className='grid grid-cols-[1fr_auto_auto] items-center gap-x-2 gap-y-3 @[696px]/health:flex @[696px]/health:flex-wrap @[696px]/health:gap-3'>
         <div className='me-auto flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1'>
-          <span className='grid size-8 shrink-0 place-items-center rounded-[9px] bg-emerald-600/10 text-emerald-700 dark:text-emerald-400'>
-            <HeartPulse aria-hidden='true' className='size-5' />
-          </span>
+          <HeartPulse
+            aria-hidden='true'
+            className='size-[22px] shrink-0 text-emerald-700 dark:text-emerald-400'
+          />
           <h3 className='shrink-0 text-[17px] font-semibold @[696px]/health:text-lg'>
             {t('Performance health')}
           </h3>
@@ -179,9 +180,9 @@ export function PerformanceHealthPanel() {
         </Alert>
       )}
       {statusQuery.isLoading && (
-        <div className='grid gap-4 @[696px]/health:grid-cols-2 @[1021px]/health:grid-cols-3'>
+        <div className='grid gap-3.5 @[696px]/health:grid-cols-2 @[1021px]/health:grid-cols-3'>
           {[0, 1, 2].map((index) => (
-            <Skeleton key={index} className='h-60 w-full' />
+            <Skeleton key={index} className='h-[200px] w-full rounded-[8px]' />
           ))}
         </div>
       )}
