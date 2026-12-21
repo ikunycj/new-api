@@ -4668,6 +4668,8 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  'May use your quota',
+  'Your test model is remembered in this browser only. Group monitoring stays unchanged.',
   'Wallet First',
   'Wallet Only',
   'Subscription First',
@@ -5217,13 +5219,13 @@ for (const [locale, labels] of Object.entries(tourLabels)) {
 }
 
 const healthLabels = {
-  "Your test model is remembered in this browser only. Group monitoring stays unchanged.": [
-    "测试模型仅保存在此浏览器，不影响分组监控。",
-    "測試模型僅儲存在此瀏覽器，不影響群組監控。",
-    "Le modèle de test est mémorisé dans ce navigateur uniquement. La surveillance du groupe reste inchangée.",
-    "テスト用モデルはこのブラウザにのみ保存され、グループの監視には影響しません。",
-    "Модель для тестов сохраняется только в этом браузере и не влияет на мониторинг группы.",
-    "Mô hình thử nghiệm chỉ được lưu trong trình duyệt này và không ảnh hưởng đến việc giám sát nhóm."
+  "This test will use your own balance.": [
+    "测试会消耗您自己的余额",
+    "測試會消耗您自己的餘額",
+    "Le coût de ce test sera déduit de votre solde personnel.",
+    "このテストの料金はご自身の残高から差し引かれます。",
+    "Стоимость теста будет списана с вашего личного баланса.",
+    "Chi phí kiểm tra sẽ được trừ vào số dư của chính bạn."
   ],
   "This browser could not remember the test model.": [
     "此浏览器无法保存测试模型。",

@@ -43,7 +43,6 @@ type GroupTestButtonProps = Pick<
 > & {
   monitor?: GroupStatusMonitor
   label?: string
-  groupName?: string
 }
 
 export function GroupTestButton(props: GroupTestButtonProps) {
@@ -157,7 +156,6 @@ export function GroupTestButton(props: GroupTestButtonProps) {
       {choosingModel && props.monitor && (
         <GroupTestModelDialog
           monitor={props.monitor}
-          groupName={props.groupName}
           title={t('Availability test')}
           disabled={disabled}
           onClose={() => setChoosingModel(false)}

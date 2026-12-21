@@ -355,14 +355,12 @@ function PerformanceHealthRow(props: {
         )}
       >
         <GroupTestButton
-          groupName={props.groupName}
           monitor={monitor}
           label={t('Availability test')}
           className={testButton}
           size='sm'
         />
         <GroupIQTestButton
-          groupName={props.groupName}
           monitor={monitor}
           className={cn(
             testButton,

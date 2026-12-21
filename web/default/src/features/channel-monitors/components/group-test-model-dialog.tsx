@@ -52,7 +52,6 @@ import type { GroupStatusMonitor } from '../types'
 
 type GroupTestModelDialogProps = {
   monitor: GroupStatusMonitor
-  groupName?: string
   title: string
   disabled: boolean
   onClose: () => void
@@ -103,16 +102,9 @@ export function GroupTestModelDialog(props: GroupTestModelDialogProps) {
     >
       <DialogContent className='max-h-[90dvh] grid-cols-[minmax(0,1fr)] gap-3 overflow-y-auto sm:max-w-sm'>
         <DialogHeader className='gap-1.5 pe-8'>
-          <DialogTitle className='flex items-center gap-2 leading-6'>
-            <span className='shrink-0'>{props.title}</span>
-            <span className='text-muted-foreground truncate text-sm font-normal'>
-              {props.groupName || monitor.pricing_group}
-            </span>
-          </DialogTitle>
+          <DialogTitle className='leading-6'>{props.title}</DialogTitle>
           <DialogDescription className='text-xs leading-5'>
-            {t(
-              'Your test model is remembered in this browser only. Group monitoring stays unchanged.'
-            )}
+            {t('This test will use your own balance.')}
           </DialogDescription>
         </DialogHeader>
         <div className='flex min-w-0 items-center gap-2'>
@@ -202,25 +194,22 @@ export function GroupTestModelDialog(props: GroupTestModelDialogProps) {
             </Command>
           </PopoverContent>
         </Popover>
-        <DialogFooter className='mt-1 flex-row items-stretch justify-end'>
+        <DialogFooter className='mt-1 flex-row justify-end'>
           <Button
             type='button'
             variant='outline'
-            className='h-auto min-h-11'
+            className='h-9 pointer-coarse:h-11'
             onClick={props.onClose}
           >
             {t('Cancel')}
           </Button>
           <Button
             type='button'
-            className='h-auto min-h-11 min-w-0 shrink flex-col gap-0.5 px-4 py-1.5 leading-5 whitespace-normal'
+            className='h-9 px-4 pointer-coarse:h-11'
             disabled={props.disabled}
             onClick={start}
           >
-            <span>{t('Start test')}</span>
-            <span className='text-xs leading-4 font-normal'>
-              {t('May use your quota')}
-            </span>
+            {t('Start test')}
           </Button>
         </DialogFooter>
       </DialogContent>

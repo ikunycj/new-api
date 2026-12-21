@@ -56,7 +56,6 @@ type GroupIQTestButtonProps = Pick<
   'className' | 'size'
 > & {
   monitor: GroupStatusMonitor
-  groupName: string
 }
 
 export function GroupIQTestButton(props: GroupIQTestButtonProps) {
@@ -182,7 +181,6 @@ export function GroupIQTestButton(props: GroupIQTestButtonProps) {
       {engine && (
         <GroupTestModelDialog
           monitor={monitor}
-          groupName={props.groupName}
           title={
             engine === 'pelican' ? t('Pelican test') : t('Fingerprint test')
           }
