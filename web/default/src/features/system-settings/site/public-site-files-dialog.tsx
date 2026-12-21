@@ -40,9 +40,14 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  getDocumentExtension,
+  getDocumentTitle,
+} from '@/features/docs/docs-navigation'
 import { useDebounce } from '@/hooks/use-debounce'
 
 import {
@@ -109,17 +114,21 @@ type PublicSiteFileDialogProps = {
 export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
   const [fileId, setFileId] = useState(props.file?.id)
   const isDocsHome = props.file?.path === '/docs'
-  const { control, register, handleSubmit, formState } = useForm<FileForm>({
-    resolver: zodResolver(fileSchema),
-    defaultValues: {
-      name: props.file?.name ?? '',
-      path: props.file?.path ?? '',
-      content: props.file?.content ?? '',
-      show_in_docs: props.file?.show_in_docs ?? false,
-      category: props.file?.category ?? '',
-      priority: String(props.file?.priority ?? 0),
-    },
-  })
+  const { control, register, handleSubmit, formState, setValue } =
+    useForm<FileForm>({
+      resolver: zodResolver(fileSchema),
+      defaultValues: {
+        name: props.file?.name ?? '',
+        path: props.file?.path ?? '',
+        content: props.file?.content ?? '',
+        show_in_docs: props.file?.show_in_docs ?? false,
+        category: props.file?.category ?? '',
+        priority: String(props.file?.priority ?? 0),
+      },
+    })
+  const name = useWatch({ control, name: 'name' }).trim()
+  const extension = getDocumentExtension(name).toLowerCase()
+  const format = extension === '.yml' ? '.yaml' : extension
   const path = useWatch({ control, name: 'path' }).trim()
   const debouncedPath = useDebounce(path, 300)
   const shouldCheck = path !== '' && path !== props.file?.path
@@ -195,7 +204,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
           onSubmit={handleSubmit((file) => submitFile(file, false))}
         >
           <FieldGroup className='gap-4'>
-            <div className='grid gap-4 sm:grid-cols-2'>
+            <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'>
               <Field data-invalid={!!formState.errors.name}>
                 <FieldLabel htmlFor='public-site-file-name'>文档名</FieldLabel>
                 <Input
@@ -211,7 +220,37 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
                   errors={[formState.errors.name]}
                 />
               </Field>
-              <Field data-invalid={!!formState.errors.path || !!pathError}>
+              <Field>
+                <FieldLabel htmlFor='public-site-file-format'>
+                  内容格式
+                </FieldLabel>
+                <NativeSelect
+                  id='public-site-file-format'
+                  disabled={!name || save.isPending}
+                  value={!format || format === '.markdown' ? '.md' : format}
+                  onChange={(event) =>
+                    setValue(
+                      'name',
+                      getDocumentTitle(name) + event.target.value,
+                      {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      }
+                    )
+                  }
+                >
+                  <NativeSelectOption value='.md'>Markdown</NativeSelectOption>
+                  <NativeSelectOption value='.html'>HTML</NativeSelectOption>
+                  <NativeSelectOption value='.json'>JSON</NativeSelectOption>
+                  <NativeSelectOption value='.txt'>TXT</NativeSelectOption>
+                  <NativeSelectOption value='.xml'>XML</NativeSelectOption>
+                  <NativeSelectOption value='.yaml'>YAML</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <Field
+                className='col-span-2 sm:col-span-1'
+                data-invalid={!!formState.errors.path || !!pathError}
+              >
                 <FieldLabel htmlFor='public-site-file-path'>路由</FieldLabel>
                 <Input
                   id='public-site-file-path'

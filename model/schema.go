@@ -97,8 +97,5 @@ func SeedMainDatabase(db *gorm.DB) error {
 	if err := db.Create(&UserGroup{Name: DefaultUserGroup}).Error; err != nil {
 		return err
 	}
-	if err := seedPricingGroups(db); err != nil {
-		return err
-	}
-	return seedPublicSiteDocuments(db)
+	return seedPricingGroups(db)
 }

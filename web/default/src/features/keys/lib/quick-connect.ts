@@ -24,17 +24,27 @@ import {
   type CCSwitchModelField,
 } from './model-catalog'
 
-const manualGuides: Partial<Record<CCSwitchApp, string>> = {
-  claude: '/docs/tools/claude-code#manual-configuration',
+const manualGuides: Record<CCSwitchApp, string> = {
   codex: '/docs/tools/codex#manual-config',
+  dsh: '/docs/tools/deepseek-harness#manual-configuration',
+  claude: '/docs/tools/claude-code#manual-configuration',
   gemini: '/docs/tools/gemini#manual',
+  'claude-desktop': '/docs/tools/claude-desktop#manual-configuration',
+  grokbuild: '/docs/tools/grok-build#manual-configuration',
+  agy: '/docs/tools/antigravity-cli#manual-configuration',
+  copilot: '/docs/tools/copilot-cli#manual-configuration',
   opencode: '/docs/tools/opencode#config',
   openclaw: '/docs/tools/openclaw#config',
   hermes: '/docs/tools/hermes#manual',
+  pi: '/docs/tools/pi#manual-configuration',
+  mcode: '/docs/tools/minimax-code#manual-configuration',
+  kimi: '/docs/tools/kimi-code#manual-configuration',
+  omp: '/docs/tools/oh-my-pi#manual-configuration',
+  workbuddy: '/docs/tools/workbuddy#manual-configuration',
 }
 
 export function getManualGuide(app: CCSwitchApp): string {
-  return manualGuides[app] ?? '/docs/integrations#prepare'
+  return manualGuides[app]
 }
 
 export function buildAgentInstructions(config: {

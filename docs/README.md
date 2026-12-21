@@ -28,11 +28,10 @@
 | [计费表达式](../pkg/billingexpr/expr.md) | 表达式语言、Token 归一化、额度换算和版本规则 |
 | [OpenAPI 描述](openapi/README.md) | 管理 API 与模型中转 API 的静态接口描述 |
 
-## 设计、历史记录与素材
+## 设计与历史记录
 
 - [设计方案目录](design/README.md)：当前方案入口与实施状态说明。
 - [历史设计与分析](archive/README.md)：保留计费、返现、新手引导、首屏性能和三协议互转的设计背景；历史运行结果不代表当前环境。
-- [素材索引](assets/README.md)：CC Switch 原始截图，供编辑和重新生成发布资源使用。
 
 ## 维护约定
 

@@ -56,11 +56,9 @@ export function QuickConnectActions(props: {
         <div>
           <h4 className='font-semibold'>{t('Manual configuration')}</h4>
           <p className='text-muted-foreground mt-0.5 text-xs sm:text-sm'>
-            {guide.startsWith('/docs/tools/')
-              ? t('Follow the guide to set up {{client}} locally.', {
-                  client: CC_SWITCH_APPS[props.app].label,
-                })
-              : t('General setup guide')}
+            {t('Follow the guide to set up {{client}} locally.', {
+              client: CC_SWITCH_APPS[props.app].label,
+            })}
           </p>
         </div>
         <a

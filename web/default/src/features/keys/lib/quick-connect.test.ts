@@ -21,6 +21,7 @@ import { before, describe, test } from 'node:test'
 
 import i18next from 'i18next'
 
+import { CC_SWITCH_APPS, type CCSwitchApp } from './model-catalog'
 import { buildAgentInstructions, getManualGuide } from './quick-connect'
 
 describe('Quick connect', () => {
@@ -66,9 +67,28 @@ describe('Quick connect', () => {
     assert.doesNotMatch(prompt, /sonnetModel/)
   })
 
-  test('provides the general guide and full chat endpoint for WorkBuddy', () => {
+  test('links every client to a distinct manual and the same section in its raw guide', () => {
+    const paths = new Set<string>()
+    for (const app of Object.keys(CC_SWITCH_APPS) as CCSwitchApp[]) {
+      const guide = getManualGuide(app)
+      assert.match(guide, /^\/docs\/tools\/[a-z0-9-]+#[a-z0-9-]+$/, app)
+      const [path, anchor] = guide.split('#')
+      assert.ok(!paths.has(path), path)
+      paths.add(path)
+      const prompt = buildAgentInstructions({ ...config, app })
+      assert.ok(
+        prompt.includes(`https://api.example.org${path}?raw=1#${anchor}`),
+        app
+      )
+      assert.doesNotMatch(prompt, /sk-private|private-key-name/)
+    }
+  })
+
+  test('provides the dedicated guide and full chat endpoint for WorkBuddy', () => {
     const prompt = buildAgentInstructions({ ...config, app: 'workbuddy' })
-    assert.ok(prompt.includes('/docs/integrations?raw=1#prepare'))
+    assert.ok(
+      prompt.includes('/docs/tools/workbuddy?raw=1#manual-configuration')
+    )
     assert.ok(prompt.includes('https://api.example.org/v1/chat/completions'))
   })
 })
