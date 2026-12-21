@@ -20,7 +20,7 @@ test('groups documents by their displayed category and preserves server order', 
       },
       {
         id: 2,
-        name: 'Alpha.md',
+        name: 'Alpha.HTML',
         path: '/docs/alpha',
         category: 'Other',
         priority: 5,

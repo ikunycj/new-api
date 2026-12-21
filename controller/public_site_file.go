@@ -90,16 +90,24 @@ func GetPublicSiteDocument(c *gin.Context) {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
-	markup, err := service.RenderPublicSiteDocument(c.Request, doc.Name, doc.Content)
-	if err != nil {
-		common.SysError("render site document: " + err.Error())
-		c.Status(http.StatusInternalServerError)
-		return
-	}
-	common.ApiSuccess(c, struct {
+	page := struct {
 		model.PublicSiteDocumentEntry
-		HTML string `json:"html"`
-	}{doc.PublicSiteDocumentEntry, string(markup)})
+		HTML       string `json:"html"`
+		Standalone bool   `json:"standalone,omitempty"`
+	}{
+		PublicSiteDocumentEntry: doc.PublicSiteDocumentEntry,
+		Standalone:              strings.EqualFold(service.PublicSiteDocumentExtension(doc.Name), ".html"),
+	}
+	if !page.Standalone {
+		markup, err := service.RenderPublicSiteDocument(c.Request, doc.Name, doc.Content)
+		if err != nil {
+			common.SysError("render site document: " + err.Error())
+			c.Status(http.StatusInternalServerError)
+			return
+		}
+		page.HTML = string(markup)
+	}
+	common.ApiSuccess(c, page)
 }
 
 func ListPublicSiteFiles(c *gin.Context) {

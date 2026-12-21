@@ -30,6 +30,7 @@ import (
 
 func TestPublicSiteFileRepresentation(t *testing.T) {
 	markdown := "# API guide\n\n| Model | Protocol |\n| --- | --- |\n| Example | HTTP |\n\n## Sizing {#size style=\"position:fixed\"}\n\n<script>alert(1)</script>"
+	html := `<div style="color:red">Notice</div>`
 	for _, tt := range []struct {
 		name        string
 		fileName    string
@@ -42,6 +43,9 @@ func TestPublicSiteFileRepresentation(t *testing.T) {
 		{"crawler rules", "robots.txt", http.MethodGet, "/robots.txt", "User-agent: *\n", "text/plain", "User-agent: *\n"},
 		{"sitemap", "sitemap.xml", http.MethodGet, "/sitemap.xml", "<urlset/>", "application/xml", "<urlset/>"},
 		{"JSON", "openapi.json", http.MethodGet, "/openapi.json", "{}", "application/json", "{}"},
+		{"standalone HTML", "notice.HTML", http.MethodGet, "/notice", html, "text/html", html},
+		{"raw HTML", "notice.html", http.MethodGet, "/notice?raw=1", html, "text/plain", html},
+		{"HTML headers", "notice.html", http.MethodHead, "/notice", html, "text/html", ""},
 		{"Markdown page", "guide.MD", http.MethodGet, "/docs/guide", markdown, "text/html", ""},
 		{"free title", "API v1.2", http.MethodGet, "/guide", markdown, "text/html", ""},
 		{"extensionless raw", "接入指南", http.MethodGet, "/guide?raw=1", markdown, "text/markdown", markdown},
@@ -58,7 +62,7 @@ func TestPublicSiteFileRepresentation(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 			assert.Equal(t, tt.contentType+"; charset=utf-8", w.Header().Get("Content-Type"))
 			assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
-			if tt.method == http.MethodGet && tt.contentType == "text/html" {
+			if tt.method == http.MethodGet && tt.contentType == "text/html" && tt.body == "" {
 				assert.Contains(t, w.Body.String(), `<h1 id="api-guide">API guide</h1>`)
 				assert.Contains(t, w.Body.String(), `<h2 id="size">Sizing</h2>`)
 				assert.Contains(t, w.Body.String(), "<table>")
@@ -250,6 +254,38 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 	require.NoError(t, model.CreatePublicSiteFile(&model.PublicSiteFile{
 		Name: "schema.xml", Path: "/docs/schema", Content: "<root/>\n\n# Literal", ShowInDocs: true,
 	}))
+	t.Run("HTML under docs stays isolated from the application", func(t *testing.T) {
+		const content = `<style>p { color: red }</style><p>Notice</p><script>alert(1)</script>`
+		require.NoError(t, model.CreatePublicSiteFile(&model.PublicSiteFile{
+			Name: "notice.html", Path: "/docs/notice", Content: content,
+		}))
+		request := httptest.NewRequest(http.MethodGet, "/docs/notice", nil)
+		request.Header.Set("Accept", "text/html")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		require.Equal(t, http.StatusOK, response.Code)
+		assert.Equal(t, content, response.Body.String())
+		assert.Equal(t, "text/html; charset=utf-8", response.Header().Get("Content-Type"))
+		policy := response.Header().Get("Content-Security-Policy")
+		assert.Regexp(t, `(?:^|;)\s*sandbox\s*(?:;|$)`, policy)
+		assert.Contains(t, policy, "default-src 'none'")
+		assert.Contains(t, policy, "style-src 'unsafe-inline'")
+
+		response = httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/site-documents/page?path=/docs/notice", nil))
+		require.Equal(t, http.StatusOK, response.Code)
+		var page struct {
+			Data struct {
+				Path       string `json:"path"`
+				Standalone bool   `json:"standalone"`
+				HTML       string `json:"html"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &page))
+		assert.True(t, page.Data.Standalone)
+		assert.Equal(t, "/docs/notice", page.Data.Path)
+		assert.Empty(t, page.Data.HTML)
+	})
 	setDocsVisibility := func(fileID int, showInDocs bool) {
 		body, err := common.Marshal(map[string]bool{"show_in_docs": showInDocs})
 		require.NoError(t, err)

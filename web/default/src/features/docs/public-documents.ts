@@ -31,7 +31,10 @@ export type PublicDocument = {
   priority: number
 }
 
-type PublicDocumentPage = PublicDocument & { html: string }
+type PublicDocumentPage = PublicDocument & {
+  html: string
+  standalone?: boolean
+}
 
 type PublicDocumentsResponse<Data> = {
   data: Data

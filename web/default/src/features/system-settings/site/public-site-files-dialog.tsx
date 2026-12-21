@@ -200,7 +200,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
                 <FieldLabel htmlFor='public-site-file-name'>文档名</FieldLabel>
                 <Input
                   id='public-site-file-name'
-                  placeholder='例如 Claude Code 接入指南'
+                  placeholder='例如 接入指南.md 或 地区声明.html'
                   disabled={save.isPending}
                   aria-invalid={!!formState.errors.name}
                   aria-describedby='public-site-file-name-error'

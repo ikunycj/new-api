@@ -51,7 +51,7 @@ func ReplacePublicSiteMarkdownAddresses(r *http.Request, content string) string 
 func PublicSiteDocumentExtension(name string) string {
 	ext := path.Ext(name)
 	switch strings.ToLower(ext) {
-	case ".md", ".markdown", ".xml", ".json", ".yaml", ".yml", ".txt":
+	case ".md", ".markdown", ".html", ".xml", ".json", ".yaml", ".yml", ".txt":
 		if len(ext) < len(name) {
 			return ext
 		}
