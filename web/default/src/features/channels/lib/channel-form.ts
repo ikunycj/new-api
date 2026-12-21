@@ -158,8 +158,9 @@ export const channelFormSchema = z
     upstream_max_retries: z.number().int().min(0).max(100).nullable(),
     max_concurrency: z.number().int().min(1).max(10000).nullable(),
     price_multiplier: z.number().finite().min(0).max(1000),
+    price_per_request_cny: z.number().finite().nullable(),
     price_multiplier_auto_sync: z.boolean(),
-    price_multiplier_mode: z.enum(['usd', 'cny']),
+    price_multiplier_mode: z.enum(['usd', 'cny', 'count']),
     force_priority: z.boolean(),
     force_priority_scope: z.enum(['group', 'cross_group']),
     status: z.number(),
@@ -225,6 +226,16 @@ export const channelFormSchema = z
     upstream_model_update_ignored_models: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    if (
+      data.price_multiplier_mode === 'count' &&
+      (data.price_per_request_cny === null || data.price_per_request_cny <= 0)
+    ) {
+      addRequiredIssue(
+        ctx,
+        'price_per_request_cny',
+        '请填写大于 0 的单次扣费金额'
+      )
+    }
     if ([3, 8, 36, 45].includes(data.type) && !data.base_url?.trim()) {
       addRequiredIssue(
         ctx,
@@ -335,6 +346,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   upstream_max_retries: 0,
   max_concurrency: 1000,
   price_multiplier: 1,
+  price_per_request_cny: null,
   price_multiplier_auto_sync: true,
   price_multiplier_mode: 'usd',
   force_priority: false,
@@ -512,8 +524,14 @@ export function transformChannelToFormDefaults(
         : channel.max_concurrency,
     price_multiplier:
       channel.price_multiplier ?? CHANNEL_FORM_DEFAULT_VALUES.price_multiplier,
+    price_per_request_cny:
+      channel.price_per_request_cny ??
+      CHANNEL_FORM_DEFAULT_VALUES.price_per_request_cny,
     price_multiplier_mode:
-      channel.price_multiplier_mode === 'cny' ? 'cny' : 'usd',
+      channel.price_multiplier_mode === 'cny' ||
+      channel.price_multiplier_mode === 'count'
+        ? channel.price_multiplier_mode
+        : 'usd',
     price_multiplier_auto_sync: channel.price_multiplier_auto_sync ?? false,
     force_priority: channel.force_priority ?? false,
     force_priority_scope:
@@ -734,6 +752,7 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     upstream_max_retries: formData.upstream_max_retries,
     max_concurrency: formData.max_concurrency,
     price_multiplier: formData.price_multiplier,
+    price_per_request_cny: formData.price_per_request_cny,
     price_multiplier_auto_sync: formData.price_multiplier_auto_sync,
     price_multiplier_mode: formData.price_multiplier_mode,
     force_priority: formData.force_priority,
@@ -799,6 +818,7 @@ export function transformFormDataToUpdatePayload(
     ...(!formData.price_multiplier_auto_sync && {
       price_multiplier: formData.price_multiplier,
     }),
+    price_per_request_cny: formData.price_per_request_cny,
     price_multiplier_auto_sync: formData.price_multiplier_auto_sync,
     price_multiplier_mode: formData.price_multiplier_mode,
     force_priority: formData.force_priority,

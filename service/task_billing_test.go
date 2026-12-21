@@ -30,6 +30,13 @@ type taskUsageEvent struct {
 
 func (taskUsageEvent) TableName() string { return "usage_events" }
 
+type serviceGroupFixture struct {
+	ID        int
+	DeletedAt gorm.DeletedAt
+}
+
+func (serviceGroupFixture) TableName() string { return "pricing_groups" }
+
 func TestMain(m *testing.M) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -56,7 +63,7 @@ func TestMain(m *testing.M) {
 		&model.Log{},
 		&taskUsageEvent{},
 		&model.UsageIncident{},
-		&model.Channel{},
+		&model.Channel{}, &model.ChannelPricingGroup{}, &serviceGroupFixture{},
 		&model.TopUp{},
 		&model.UserSubscription{},
 		&model.SystemTask{},
@@ -65,6 +72,9 @@ func TestMain(m *testing.M) {
 		panic("failed to migrate: " + err.Error())
 	}
 
+	if err := db.Create(&[]serviceGroupFixture{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}, {ID: 5}, {ID: 6}, {ID: 7}, {ID: 8}, {ID: 9041}}).Error; err != nil {
+		panic(err)
+	}
 	os.Exit(m.Run())
 }
 
@@ -301,7 +311,7 @@ func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 	require.NotNil(t, log)
 	var other map[string]interface{}
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
-	assert.Equal(t, "USD", other["quota_currency"])
+	assert.NotContains(t, other, "quota_currency")
 }
 
 func TestRecalculateLegacyTaskQuotaUsesBaseGroupRatio(t *testing.T) {
@@ -391,6 +401,30 @@ func countLogs(t *testing.T) int64 {
 	return count
 }
 
+func TestLogTaskConsumptionSubscription(t *testing.T) {
+	truncate(t)
+	seedUser(t, 1, 0)
+	seedChannel(t, 1)
+	info := newFixedPriceBillingRelayInfo(1, 1)
+	info.TaskRelayInfo = &relaycommon.TaskRelayInfo{Action: "generate"}
+	info.PriceData.Quota = fixedPriceBillingQuota
+	info.BillingSource = BillingSourceSubscription
+	info.SubscriptionId = 2
+	info.SubscriptionPreConsumed = fixedPriceBillingQuota
+
+	LogTaskConsumption(newBillingCurrencyTestContext(), info, "subscription-task")
+
+	log := getLastLog(t)
+	require.NotNil(t, log)
+	assert.Equal(t, fixedPriceBillingQuota, log.Quota)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.NotContains(t, other, "quota_currency")
+	assert.Equal(t, BillingSourceSubscription, other["billing_source"])
+	assert.Equal(t, 0.0, other["wallet_quota_deducted"])
+	assert.Equal(t, 0.05, other["group_ratio"])
+}
+
 // ===========================================================================
 // RefundTaskQuota tests
 // ===========================================================================
@@ -408,6 +442,7 @@ func TestRefundTaskQuota_Wallet(t *testing.T) {
 	seedChannel(t, channelID)
 
 	task := makeTask(userID, channelID, preConsumed, tokenID, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.GroupRatio = 0.05
 
 	RefundTaskQuota(ctx, task, "task failed: upstream error")
 
@@ -424,6 +459,10 @@ func TestRefundTaskQuota_Wallet(t *testing.T) {
 	assert.Equal(t, model.LogTypeRefund, log.Type)
 	assert.Equal(t, preConsumed, log.Quota)
 	assert.Equal(t, "test-model", log.ModelName)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.Equal(t, BillingSourceWallet, other["billing_source"])
+	assert.Equal(t, 0.05, other["group_ratio"])
 	var refund model.UsageEvent
 	require.NoError(t, model.LOG_DB.First(&refund, "event_id = ?", "task:refund:"+task.TaskID).Error)
 	assert.Equal(t, refund.EventID, log.EventID)
@@ -458,6 +497,9 @@ func TestRefundTaskQuota_Subscription(t *testing.T) {
 	log := getLastLog(t)
 	require.NotNil(t, log)
 	assert.Equal(t, model.LogTypeRefund, log.Type)
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.Equal(t, BillingSourceSubscription, other["billing_source"])
 }
 
 func TestRefundTaskQuota_ZeroQuota(t *testing.T) {

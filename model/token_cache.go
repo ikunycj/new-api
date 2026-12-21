@@ -10,7 +10,7 @@ import (
 
 // Version the hash namespace so newly added Token fields cannot be read as
 // zero values from hashes written by an older binary.
-const tokenCacheKeyPrefix = "token:v3:"
+const tokenCacheKeyPrefix = "token:v4:"
 
 func cacheSetToken(token Token) error {
 	key := common.GenerateHMAC(token.Key)

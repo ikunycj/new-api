@@ -95,7 +95,7 @@ func loadFingerprintDetector(ctx context.Context) (*lmfpd.Detector, error) {
 	return detector, nil
 }
 
-func testChannelWithFingerprint(ctx context.Context, channel *model.Channel, testUserID int, testModel, endpointType string, origin model.UsageOrigin, logGroupRatio *float64) testResult {
+func testChannelWithFingerprint(ctx context.Context, channel *model.Channel, testUserID int, testModel, endpointType string, origin model.UsageOrigin, pricingGroup string, logGroupRatio *float64) testResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -125,7 +125,7 @@ func testChannelWithFingerprint(ctx context.Context, channel *model.Channel, tes
 			}
 			break
 		}
-		result := testChannelWithPromptEngine(ctx, channel, testUserID, testModel, endpointType, false, origin, "", challenge.Prompt, channelIQTestEngineFingerprint, logGroupRatio)
+		result := testChannelWithPromptEngine(ctx, channel, testUserID, testModel, endpointType, false, origin, pricingGroup, challenge.Prompt, channelIQTestEngineFingerprint, logGroupRatio)
 		if result.localErr != nil {
 			lastFailure = result
 			continue
@@ -370,11 +370,14 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 		tokenName = channelProbeTokenName
 	}
 	tik := time.Now()
-	defer func() {
-		if err := model.RecordChannelTestSample(channel.Id, origin, time.Now().UnixMilli(), float64(outcome.ttftMs)); err != nil {
-			common.SysError("记录渠道测试样本失败: " + err.Error())
-		}
-	}()
+	recordSample := !service.IsCustomMonitorTest(ctx)
+	if recordSample {
+		defer func() {
+			if err := model.RecordChannelTestSample(channel.Id, origin, time.Now().UnixMilli(), float64(outcome.ttftMs)); err != nil {
+				common.SysError("记录渠道测试样本失败: " + err.Error())
+			}
+		}()
+	}
 	if !supportsChannelTest(channel.Type) {
 		channelTypeName := constant.GetChannelTypeName(channel.Type)
 		return testResult{
@@ -878,7 +881,9 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 		Group:               info.UsingGroup,
 		Other:               other,
 	})
-	model.UpdateCachedChannelTestTTFT(channel.Id, float64(ttftMs))
+	if recordSample {
+		model.UpdateCachedChannelTestTTFT(channel.Id, float64(ttftMs))
+	}
 	if prompt == "" {
 		common.SysLog(fmt.Sprintf("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
 	} else {
@@ -1863,7 +1868,7 @@ func TestChannel(c *gin.Context) {
 		case channelIQTestEnginePelican:
 			result = testChannelWithPrompt(requestCtx, channel, testUserID, testModel, endpointType, false, model.UsageManual, "", channelIQTestPrompt)
 		case channelIQTestEngineFingerprint:
-			result = testChannelWithFingerprint(requestCtx, channel, testUserID, testModel, endpointType, model.UsageManual, nil)
+			result = testChannelWithFingerprint(requestCtx, channel, testUserID, testModel, endpointType, model.UsageManual, "", nil)
 		default:
 			common.ApiError(c, errors.New("无效的降智测试引擎"))
 			return

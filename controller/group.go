@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -50,10 +51,9 @@ func applyDefaultAPITokenGroups(token *model.Token, userGroup, value string) err
 		return nil
 	}
 	groups := []string{value}
-	// A configured literal group name may start with '[' in an older setting.
-	if strings.HasPrefix(strings.TrimSpace(value), "[") && !ratio_setting.ContainsGroupRatio(value) {
+	if strings.HasPrefix(strings.TrimSpace(value), "[") {
 		if err := common.UnmarshalJsonStr(value, &groups); err != nil {
-			return errors.New("默认 API 分组必须是分组名称或 JSON 字符串数组")
+			return errors.New("默认 API 分组必须是分组 ID 或 ID 字符串数组")
 		}
 	}
 	if slices.Contains(groups, setting.AllPricingGroups) {
@@ -69,10 +69,11 @@ func GetPricingGroups(c *gin.Context) {
 		return
 	}
 	displayNames := make(map[string]string, len(groups))
+
 	availableToNewUsers := make([]string, 0, len(groups))
 	for _, group := range groups {
 		displayNames[group] = ratio_setting.GetPricingGroupDisplayNameOrName(group)
-		if service.ValidateTokenGroup(defaultUserGroup, group) == nil {
+		if service.SubscriptionAccess(nil).ValidateTokenGroup(defaultUserGroup, group) == nil {
 			availableToNewUsers = append(availableToNewUsers, group)
 		}
 	}
@@ -80,6 +81,8 @@ func GetPricingGroups(c *gin.Context) {
 		"success":                true,
 		"message":                "",
 		"data":                   groups,
+		"group_types":            ratio_setting.GetPricingGroupTypesCopy(),
+		"group_logo_types":       ratio_setting.GetPricingGroupLogoTypesCopy(),
 		"display_names":          displayNames,
 		"available_to_new_users": availableToNewUsers,
 	})
@@ -158,21 +161,32 @@ func DeleteManagedUserGroup(c *gin.Context) {
 
 func GetUserGroups(c *gin.Context) {
 	usableGroups := make(map[string]map[string]interface{})
-	userGroup := ""
 	userId := c.GetInt("id")
 	// Group permissions can be changed outside the application (for example
 	// during an operational SSH repair). Read the persisted value here so the
 	// API-key selector does not keep serving a stale Redis group.
-	userGroup, _ = model.GetUserGroup(userId, true)
-	pricingGroups := service.GetUserGroupPricingGroups(userGroup)
-	for order, groupName := range ratio_setting.GetPricingGroupOrder() {
+	userGroup, err := model.GetUserGroup(userId, true)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	orderNames := ratio_setting.GetPricingGroupOrder()
+	access, err := service.LoadSubscriptionAccess(userId, orderNames)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	pricingGroups := access.PricingGroups(userGroup, false)
+	types := ratio_setting.GetPricingGroupTypesCopy()
+	for order, groupName := range orderNames {
 		if _, ok := pricingGroups[groupName]; ok {
 			remark := ratio_setting.GetPricingGroupRemark(groupName)
 			usableGroups[groupName] = map[string]interface{}{
-				"ratio":  ratio_setting.GetGroupRatio(groupName),
-				"desc":   ratio_setting.GetPricingGroupDisplayNameOrName(groupName),
-				"remark": remark,
-				"order":  order,
+				"ratio":      ratio_setting.GetGroupRatio(groupName),
+				"desc":       ratio_setting.GetPricingGroupDisplayNameOrName(groupName),
+				"remark":     remark,
+				"order":      order,
+				"group_type": types[groupName],
 			}
 		}
 	}
@@ -181,4 +195,23 @@ func GetUserGroups(c *gin.Context) {
 		"message": "",
 		"data":    usableGroups,
 	})
+}
+
+func GetSubscriptionSettings(c *gin.Context) {
+	common.ApiSuccess(c, gin.H{"allow_mixed_groups": service.AllowMixedGroups()})
+}
+
+func UpdateSubscriptionSettings(c *gin.Context) {
+	var req struct {
+		AllowMixedGroups *bool `json:"allow_mixed_groups"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil || req.AllowMixedGroups == nil {
+		common.ApiErrorMsg(c, "请选择是否允许混合分组")
+		return
+	}
+	if err := model.UpdateOption(service.AllowMixedGroupsOption, strconv.FormatBool(*req.AllowMixedGroups)); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	GetSubscriptionSettings(c)
 }

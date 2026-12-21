@@ -45,6 +45,17 @@ export function useAnnouncementPopup() {
     const next = items.find(
       (item) => item.pinned && !acknowledged?.includes(getAnnouncementKey(item))
     )
+    // Ending a tour can leave the key editor or CC Switch dialog open.
+    // Defer the popup until the existing modal has closed.
+    if (next && document.querySelector('[role="dialog"]')) {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('[role="dialog"]')) return
+        observer.disconnect()
+        setActive({ reader, key: getAnnouncementKey(next) })
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+      return () => observer.disconnect()
+    }
     setActive(next ? { reader, key: getAnnouncementKey(next) } : null)
   }, [acknowledged, announcement, fetched, items, reader])
 

@@ -16,12 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 
+import {
+  getSubscriptionSettings,
+  subscriptionSettingsKey,
+  updateSubscriptionSettings,
+} from './api'
 import { SubscriptionsDialogs } from './components/subscriptions-dialogs'
 import { SubscriptionsPrimaryButtons } from './components/subscriptions-primary-buttons'
 import {
@@ -32,7 +41,22 @@ import { SubscriptionsTable } from './components/subscriptions-table'
 
 function SubscriptionsContent() {
   const { t } = useTranslation()
-  const { complianceConfirmed } = useSubscriptions()
+  const { complianceConfirmed, loadFailed, isLoading } = useSubscriptions()
+  const queryClient = useQueryClient()
+  const settings = useQuery({
+    queryKey: subscriptionSettingsKey,
+    queryFn: getSubscriptionSettings,
+  })
+  const updateSettings = useMutation({
+    mutationFn: updateSubscriptionSettings,
+    onSuccess: (_, allowMixedGroups) => {
+      queryClient.setQueryData(subscriptionSettingsKey, {
+        allow_mixed_groups: allowMixedGroups,
+      })
+      toast.success('订阅设置已保存')
+    },
+    onError: (error) => toast.error(error.message || '保存订阅设置失败'),
+  })
 
   return (
     <>
@@ -55,7 +79,30 @@ function SubscriptionsContent() {
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div className='flex h-full min-h-0 flex-col gap-4'>
-            {!complianceConfirmed ? (
+            <div className='flex shrink-0 items-center justify-between gap-4 rounded-xl border px-4 py-3'>
+              <div className='space-y-1'>
+                <Label htmlFor='allow-mixed-groups'>允许分组混用</Label>
+                <p className='text-muted-foreground text-xs'>
+                  {settings.isError
+                    ? '读取订阅设置失败，请刷新重试。'
+                    : '关闭后，创建或编辑 API Key 时只能选择同一类型。已有 API Key 的调用顺序保持不变。'}
+                </p>
+              </div>
+              <Switch
+                id='allow-mixed-groups'
+                checked={settings.data?.allow_mixed_groups ?? false}
+                disabled={!settings.data || updateSettings.isPending}
+                onCheckedChange={(checked) => updateSettings.mutate(checked)}
+              />
+            </div>
+            {loadFailed && (
+              <Alert variant='destructive' className='shrink-0'>
+                <AlertDescription>
+                  套餐、分组或支付设置加载失败，请刷新后重试。
+                </AlertDescription>
+              </Alert>
+            )}
+            {!isLoading && !loadFailed && !complianceConfirmed ? (
               <Alert variant='destructive' className='shrink-0'>
                 <AlertDescription>
                   {t(

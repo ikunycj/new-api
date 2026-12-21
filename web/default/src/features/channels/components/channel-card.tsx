@@ -26,24 +26,23 @@ import { CHANNEL_STATUS } from '../constants'
 import { isTagAggregateRow } from '../lib'
 import type { Channel } from '../types'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
-import { useChannels } from './channels-provider'
-
-const SENSITIVE_MASK = '••••'
 
 function ChannelMetric({
   label,
   children,
   valueClassName,
+  showTitle = true,
 }: {
   label: string
   children: ReactNode
   valueClassName?: string
+  showTitle?: boolean
 }) {
   return (
     <div className='flex min-w-0 items-center justify-between gap-2'>
       <span
         className='text-muted-foreground min-w-0 truncate text-[11px] font-medium select-none'
-        title={label}
+        title={showTitle ? label : undefined}
       >
         {label}
       </span>
@@ -65,7 +64,7 @@ function ChannelMetric({
  * preserved: row selection, provider/multi-key/IO.NET type badge, id,
  * name/remark + warning icons, status (with tooltips), groups
  * and price multiplier spinners, channel cost/usage, response/test
- * times, previous-day probe rate, tag
+ * times, 24-hour probe rate, tag
  * expand-collapse, and the per-row (or per-tag) actions menu.
  */
 function ChannelCardComponent({
@@ -76,7 +75,6 @@ function ChannelCardComponent({
   isSelected: boolean
 }) {
   const { t } = useTranslation()
-  const { sensitiveVisible } = useChannels()
   const isTagRow = isTagAggregateRow(row.original)
   const cells = row.getAllCells()
 
@@ -89,16 +87,17 @@ function ChannelCardComponent({
   }
 
   const fieldLabels: Record<string, string> = {
-    daily_cost_cny: '日成本 / 总成本（¥）',
-    daily_tokens: `${t('Daily Usage')} / ${t('Total Usage')}`,
+    daily_cost_cny: '日成本（¥）',
+    daily_tokens: t('Daily Usage'),
+    daily_cache_hit_rate: '日缓存命中',
     response_time: t('Response'),
-    test_time: t('Last Tested'),
+    test_time: '上次测试时间',
     price_multiplier: t('Channel price multiplier'),
     priority_score: '优先级得分',
     test_model: t('Test Model'),
     upstream_max_retries: t('Retry Times'),
     max_concurrency: '并发',
-    previous_day_probe_success_rate: t('Previous-day probe success rate'),
+    last_24h_probe_success_rate: '24小时成功率',
     last_test_ttft_ms: t('TTFT'),
   }
 
@@ -108,6 +107,7 @@ function ChannelCardComponent({
   const actionsCell = renderCell('actions')
   const costCell = renderCell('daily_cost_cny')
   const tokenUsageCell = renderCell('daily_tokens')
+  const cacheHitCell = renderCell('daily_cache_hit_rate')
   const responseCell = renderCell('response_time')
   const priceMultiplierCell = renderCell('price_multiplier')
   const priorityScoreCell = renderCell('priority_score')
@@ -115,9 +115,7 @@ function ChannelCardComponent({
   const upstreamMaxRetriesCell = renderCell('upstream_max_retries')
   const concurrencyCell = renderCell('max_concurrency')
   const testCell = renderCell('test_time')
-  const previousDayProbeSuccessRateCell = renderCell(
-    'previous_day_probe_success_rate'
-  )
+  const probeSuccessRateCell = renderCell('last_24h_probe_success_rate')
   const lastTestTTFTCell = renderCell('last_test_ttft_ms')
   const groupCell = renderCell('group')
 
@@ -140,14 +138,7 @@ function ChannelCardComponent({
             {!isTagRow && selectCell && (
               <span className='shrink-0'>{selectCell}</span>
             )}
-            <div className='min-w-0 text-sm leading-tight'>
-              {!isTagRow && (
-                <div className='text-muted-foreground text-[11px] font-medium select-none'>
-                  #{sensitiveVisible ? row.original.id : SENSITIVE_MASK}
-                </div>
-              )}
-              {nameCell}
-            </div>
+            <div className='min-w-0 text-sm leading-tight'>{nameCell}</div>
           </div>
           <div className='flex shrink-0 items-center gap-1.5'>
             {showStatusBadge && statusCell}
@@ -161,8 +152,8 @@ function ChannelCardComponent({
           </ChannelMetric>
 
           <div className='grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2'>
-            <ChannelMetric label={fieldLabels.previous_day_probe_success_rate}>
-              {previousDayProbeSuccessRateCell}
+            <ChannelMetric label={fieldLabels.priority_score}>
+              {priorityScoreCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.last_test_ttft_ms}>
               {lastTestTTFTCell}
@@ -170,11 +161,17 @@ function ChannelCardComponent({
             <ChannelMetric label={fieldLabels.test_time}>
               {testCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.daily_cost_cny}>
+            <ChannelMetric label={fieldLabels.daily_cost_cny} showTitle={false}>
               {costCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.daily_tokens}>
+            <ChannelMetric label={fieldLabels.daily_tokens} showTitle={false}>
               {tokenUsageCell}
+            </ChannelMetric>
+            <ChannelMetric
+              label={fieldLabels.daily_cache_hit_rate}
+              showTitle={false}
+            >
+              {cacheHitCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.response_time}>
               {responseCell}
@@ -182,8 +179,8 @@ function ChannelCardComponent({
             <ChannelMetric label={fieldLabels.price_multiplier}>
               {priceMultiplierCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.priority_score}>
-              {priorityScoreCell}
+            <ChannelMetric label={fieldLabels.last_24h_probe_success_rate}>
+              {probeSuccessRateCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.upstream_max_retries}>
               {upstreamMaxRetriesCell}

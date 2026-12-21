@@ -30,6 +30,7 @@ import (
 
 func TestPublicSiteFileRepresentation(t *testing.T) {
 	markdown := "# API guide\n\n| Model | Protocol |\n| --- | --- |\n| Example | HTTP |\n\n## Sizing {#size style=\"position:fixed\"}\n\n<script>alert(1)</script>"
+	html := `<div style="color:red">Notice</div>`
 	for _, tt := range []struct {
 		name        string
 		fileName    string
@@ -42,7 +43,12 @@ func TestPublicSiteFileRepresentation(t *testing.T) {
 		{"crawler rules", "robots.txt", http.MethodGet, "/robots.txt", "User-agent: *\n", "text/plain", "User-agent: *\n"},
 		{"sitemap", "sitemap.xml", http.MethodGet, "/sitemap.xml", "<urlset/>", "application/xml", "<urlset/>"},
 		{"JSON", "openapi.json", http.MethodGet, "/openapi.json", "{}", "application/json", "{}"},
+		{"standalone HTML", "notice.HTML", http.MethodGet, "/notice", html, "text/html", html},
+		{"raw HTML", "notice.html", http.MethodGet, "/notice?raw=1", html, "text/plain", html},
+		{"HTML headers", "notice.html", http.MethodHead, "/notice", html, "text/html", ""},
 		{"Markdown page", "guide.MD", http.MethodGet, "/docs/guide", markdown, "text/html", ""},
+		{"free title", "API v1.2", http.MethodGet, "/guide", markdown, "text/html", ""},
+		{"extensionless raw", "接入指南", http.MethodGet, "/guide?raw=1", markdown, "text/markdown", markdown},
 		{"raw Markdown", "guide.md", http.MethodGet, "/docs/guide?raw=1", markdown, "text/markdown", markdown},
 		{"no response body for HEAD", "guide.md", http.MethodHead, "/docs/guide.md", markdown, "text/html", ""},
 	} {
@@ -56,7 +62,7 @@ func TestPublicSiteFileRepresentation(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 			assert.Equal(t, tt.contentType+"; charset=utf-8", w.Header().Get("Content-Type"))
 			assert.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
-			if tt.method == http.MethodGet && tt.contentType == "text/html" {
+			if tt.method == http.MethodGet && tt.contentType == "text/html" && tt.body == "" {
 				assert.Contains(t, w.Body.String(), `<h1 id="api-guide">API guide</h1>`)
 				assert.Contains(t, w.Body.String(), `<h2 id="size">Sizing</h2>`)
 				assert.Contains(t, w.Body.String(), "<table>")
@@ -85,7 +91,10 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 	schema := fmt.Sprintf("public_site_document_test_%d", time.Now().UnixNano())
 	require.NoError(t, tx.Exec(`CREATE SCHEMA "`+schema+`"`).Error)
 	require.NoError(t, tx.Exec(`SET LOCAL search_path TO "`+schema+`"`).Error)
-	require.NoError(t, tx.AutoMigrate(&model.PublicSiteFile{}, &model.PublicSiteDocumentImage{}))
+	require.NoError(t, tx.AutoMigrate(&model.PublicSiteFile{}, &model.PublicSiteDocumentImage{}, &model.User{}, &model.AffiliateUserOverride{}))
+	require.NoError(t, tx.Create(&model.User{
+		Id: 42, Username: "managed-docs-test", Role: common.RoleRootUser, Status: common.UserStatusEnabled,
+	}).Error)
 
 	previousDB, previousSetup, previousAddress := model.DB, constant.Setup, system_setting.ServerAddress
 	model.DB, constant.Setup, system_setting.ServerAddress = tx, true, ""
@@ -125,7 +134,7 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 		{model.PublicSiteFile{Name: "agent.json", Path: "/.well-known/agent", Content: "{}"}, "/.well-known/agent"},
 		{
 			model.PublicSiteFile{
-				Name: "getting-started.md", Path: "/docs/tools/getting-started", Category: "Guides", Priority: 5, ShowInDocs: true,
+				Name: "配置 / API v1.2", Path: "/docs/tools/getting-started", Category: "Guides", Priority: 5, ShowInDocs: true,
 				Content: "## Start here {#setup}\n\n`__NEW_API_SERVER_ADDRESS__/v1`\n\n`__NEW_API_WEBSOCKET_ADDRESS__/v1/realtime`",
 			},
 			"/docs/tools/getting-started",
@@ -157,6 +166,47 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 		}
 	}
 	require.Positive(t, doc.ID)
+	t.Run("check route ownership before saving", func(t *testing.T) {
+		require.NoError(t, model.CreatePublicSiteFile(&model.PublicSiteFile{
+			Name: "隐藏文档", Path: "/hidden", Hidden: true,
+		}))
+		for _, tc := range []struct {
+			query string
+			want  string
+		}{
+			{"path=/agent/system-info", "系统"},
+			{"path=/hidden", "隐藏文档"},
+			{"path=/Pricing/model", "系统"},
+			{"path=/docs", "文档首页"},
+			{"path=docs/tools/getting-started/", doc.Name},
+			{"path=/guide&id=" + fmt.Sprint(doc.ID), "guide.txt"},
+			{"path=" + doc.Path + "&id=" + fmt.Sprint(doc.ID), ""},
+			{"path=/docs/free", ""},
+			{"path=/docs/../guide", "格式"},
+		} {
+			request := httptest.NewRequest(http.MethodGet, "/api/option/public-site-files/check-path?"+tc.query, nil)
+			request.Header.Set("New-Api-User", "42")
+			for _, signedCookie := range rootCookies {
+				request.AddCookie(signedCookie)
+			}
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			var result struct {
+				Success bool `json:"success"`
+				Data    struct {
+					Message string `json:"message"`
+				} `json:"data"`
+			}
+			require.Equal(t, http.StatusOK, response.Code)
+			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
+			require.True(t, result.Success, response.Body.String())
+			if tc.want == "" {
+				assert.Empty(t, result.Data.Message, tc.query)
+			} else {
+				assert.Contains(t, result.Data.Message, tc.want, tc.query)
+			}
+		}
+	})
 	home := model.PublicSiteFile{
 		Name: "docs.md", Path: "/docs", Content: "# Docs home", Priority: 10, ShowInDocs: true,
 	}
@@ -204,6 +254,38 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 	require.NoError(t, model.CreatePublicSiteFile(&model.PublicSiteFile{
 		Name: "schema.xml", Path: "/docs/schema", Content: "<root/>\n\n# Literal", ShowInDocs: true,
 	}))
+	t.Run("HTML under docs stays isolated from the application", func(t *testing.T) {
+		const content = `<style>p { color: red }</style><p>Notice</p><script>alert(1)</script>`
+		require.NoError(t, model.CreatePublicSiteFile(&model.PublicSiteFile{
+			Name: "notice.html", Path: "/docs/notice", Content: content,
+		}))
+		request := httptest.NewRequest(http.MethodGet, "/docs/notice", nil)
+		request.Header.Set("Accept", "text/html")
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, request)
+		require.Equal(t, http.StatusOK, response.Code)
+		assert.Equal(t, content, response.Body.String())
+		assert.Equal(t, "text/html; charset=utf-8", response.Header().Get("Content-Type"))
+		policy := response.Header().Get("Content-Security-Policy")
+		assert.Regexp(t, `(?:^|;)\s*sandbox\s*(?:;|$)`, policy)
+		assert.Contains(t, policy, "default-src 'none'")
+		assert.Contains(t, policy, "style-src 'unsafe-inline'")
+
+		response = httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/site-documents/page?path=/docs/notice", nil))
+		require.Equal(t, http.StatusOK, response.Code)
+		var page struct {
+			Data struct {
+				Path       string `json:"path"`
+				Standalone bool   `json:"standalone"`
+				HTML       string `json:"html"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &page))
+		assert.True(t, page.Data.Standalone)
+		assert.Equal(t, "/docs/notice", page.Data.Path)
+		assert.Empty(t, page.Data.HTML)
+	})
 	setDocsVisibility := func(fileID int, showInDocs bool) {
 		body, err := common.Marshal(map[string]bool{"show_in_docs": showInDocs})
 		require.NoError(t, err)
@@ -225,7 +307,7 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 		body       string
 	}{
 		{"/docs", "text/html", http.StatusOK, `<h1 id="docs-home">Docs home</h1>`},
-		{doc.Path, "text/html", http.StatusOK, `<title>getting-started |`},
+		{doc.Path, "text/html", http.StatusOK, `<title>配置 / API v1.2 |`},
 		{doc.Path, "*/*", http.StatusOK, `<h2 id="setup">Start here</h2>`},
 		{doc.Path + "?raw=1", "text/html", http.StatusOK, "https://gateway.example.com/v1"},
 		{"/docs/unlisted", "text/html", http.StatusOK, `<h1 id="unlisted">Unlisted</h1>`},

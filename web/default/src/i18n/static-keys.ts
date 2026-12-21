@@ -19,6 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  // Order history status labels.
+  'Awaiting payment',
+  'Payment failed',
+  'Payment successful',
   // Rich text, headings and screenshot captions in the Codex tutorial.
   'ChatGPT download',
   'Windows version',
@@ -415,10 +419,6 @@ export const STATIC_I18N_KEYS = [
   'Limit Reached',
   'No plans available',
   'Select payment method',
-  'Wallet First',
-  'Wallet Only',
-  'Subscription First',
-  'Subscription Only',
   'No Active',
   'No Reset',
   'Remaining',
@@ -489,7 +489,6 @@ export const STATIC_I18N_KEYS = [
   'Priority',
   'Payment Channel',
   'Downgrade to this group after the subscription expires',
-  'Allow wallet balance after quota used up',
   'Unlimited',
   'Update plan info',
   'Create new subscription plan',

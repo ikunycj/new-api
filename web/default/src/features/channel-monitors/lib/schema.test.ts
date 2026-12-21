@@ -26,7 +26,6 @@ const validMonitor = {
   interval_seconds: 60,
   timeout_seconds: 15,
   enabled: true,
-  visible: true,
   availability_boost_percent: 0,
 }
 

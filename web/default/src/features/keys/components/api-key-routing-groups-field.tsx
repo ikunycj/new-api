@@ -62,6 +62,7 @@ import type {
 } from '@/features/channel-monitors/types'
 import { getUserModels } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { MAX_GROUP_CANDIDATES } from '../lib'
@@ -70,6 +71,7 @@ export type ApiKeyRoutingGroupOption = {
   value: string
   label: string
   remark?: string
+  groupType?: 'subscription' | 'normal'
   recentResults?: ChannelMonitorResult[]
   monitor?: GroupStatusMonitor
   ratio?: number | string
@@ -80,6 +82,7 @@ type ApiKeyRoutingGroupsFieldProps = Pick<
   'id' | 'aria-describedby' | 'aria-invalid' | 'onBlur' | 'ref'
 > & {
   disabled?: boolean
+  allowMixedGroups: boolean
   modelsByGroup?: Record<string, string[]>
   onValueChange: (value: string[]) => void
   options: ApiKeyRoutingGroupOption[]
@@ -136,8 +139,9 @@ function GroupRatioBadge(props: { ratio?: number | string }) {
 
 function GroupModelList(props: { group: string }) {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const models = useQuery({
-    queryKey: ['user-models', props.group],
+    queryKey: ['user-models', userId, props.group],
     queryFn: () => getUserModels(props.group),
   })
 
@@ -206,6 +210,11 @@ function RoutingGroupCard(props: RoutingGroupCardProps) {
           !option.recentResults && 'row-span-2'
         )}
       >
+        {option.groupType === 'subscription' && (
+          <Badge variant='outline' className='text-primary mr-1.5 shrink-0'>
+            {t('Subscription')}
+          </Badge>
+        )}
         <GroupName name={option.label} remark={option.remark} />
       </div>
       <div
@@ -570,7 +579,13 @@ export function ApiKeyRoutingGroupsField(props: ApiKeyRoutingGroupsFieldProps) {
                       disabled={
                         props.disabled ||
                         (!selected &&
-                          props.value.length >= MAX_GROUP_CANDIDATES)
+                          (props.value.length >= MAX_GROUP_CANDIDATES ||
+                            (!props.allowMixedGroups &&
+                              props.value.some(
+                                (name) =>
+                                  optionByValue.get(name)?.groupType !==
+                                  option.groupType
+                              ))))
                       }
                       onSelect={() => handleSelect(option.value)}
                       showTestButton={props.modelsByGroup !== undefined}

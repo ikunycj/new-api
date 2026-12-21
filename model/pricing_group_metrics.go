@@ -83,7 +83,7 @@ func GetPricingGroupUsageAt(now time.Time) (map[string]PricingGroupUsage, error)
 func GetPricingGroupChannelCounts() (map[string]PricingGroupChannelCount, error) {
 	var channels []Channel
 	if err := DB.Model(&Channel{}).
-		Select("id", "status", commonGroupCol).
+		Select("id", "status").
 		Find(&channels).Error; err != nil {
 		return nil, err
 	}

@@ -197,8 +197,7 @@ export async function getSelf() {
 
 /**
  * Reflect a completed playground request immediately in the local snapshot.
- * The dashboard reconciles this optimistic count with the server on refresh;
- * this keeps the onboarding step responsive when accounting is batched.
+ * The dashboard reconciles the count when batched accounting catches up.
  */
 export function markUserRequestCompleted(): void {
   const currentUser = useAuthStore.getState().auth.user
@@ -246,6 +245,7 @@ export async function getUserGroups(): Promise<{
     string,
     {
       desc: string
+      group_type: 'normal' | 'subscription'
       remark?: string
       ratio: number | string
       order?: number

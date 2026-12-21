@@ -147,6 +147,7 @@ topup.order_not_exists: "Top-up order does not exist"
 topup.order_status: "Top-up order status error"
 topup.failed: "Top-up failed, please try again later"
 topup.invalid_quota: "Invalid top-up quota"
+topup.invoice_unavailable: "The invoice for this order is temporarily unavailable. Please try again later."
 
 # Channel messages
 channel.not_exists: "Channel does not exist"
@@ -160,6 +161,8 @@ channel.query_failed: "Failed to query channel"
 channel.no_valid_upstream: "No valid upstream channel"
 channel.upstream_saturated: "Current group upstream load is saturated, please try again later"
 channel.get_available_failed: "Failed to get available channels for model {{.Model}} under group {{.Group}}"
+
+channel.test_model_unavailable: "The selected model is unavailable for this test. Choose another model."
 
 # Model messages
 model.name_empty: "Model name cannot be empty"

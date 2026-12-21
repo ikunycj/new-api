@@ -167,7 +167,7 @@ export function useChatHandler({
   )
 
   // A stream can deliver its terminal event more than once while it is being
-  // closed. Keep the optimistic onboarding counter idempotent per request.
+  // closed. Keep the optimistic request counter idempotent per request.
   const markRequestCompletedOnce = useCallback((requestId: number) => {
     if (completedRequestIdsRef.current.has(requestId)) return
     completedRequestIdsRef.current.add(requestId)

@@ -22,12 +22,31 @@ import { z } from 'zod'
 // Subscription Plan Schema & Types
 // ============================================================================
 
+export const quotaLimitSchema = z.object({
+  scope: z.enum(['vendor', 'model']),
+  target: z.string().min(1),
+  label: z.string().optional(),
+  quota_5h: z.number(),
+  quota_7d: z.number(),
+})
+
+const subscriptionModelSchema = z.object({
+  name: z.string(),
+  group_id: z.number(),
+  vendor_id: z.number(),
+})
+
+export type QuotaLimit = z.infer<typeof quotaLimitSchema>
+export type LimitOptions = {
+  vendors: { id: number; name: string }[]
+  models: z.infer<typeof subscriptionModelSchema>[]
+}
+
 export const subscriptionPlanSchema = z.object({
   id: z.number(),
   title: z.string(),
   subtitle: z.string().optional(),
-  price_amount: z.number(),
-  currency: z.string().default('USD'),
+  price_quota: z.int().nonnegative(),
   duration_unit: z.enum(['year', 'month', 'day', 'hour', 'custom']),
   duration_value: z.number(),
   custom_seconds: z.number().optional(),
@@ -36,7 +55,10 @@ export const subscriptionPlanSchema = z.object({
   enabled: z.boolean(),
   sort_order: z.number(),
   allow_balance_pay: z.boolean().optional().default(true),
-  allow_wallet_overflow: z.boolean().optional().default(true),
+  pricing_group_id: z.number().optional(),
+  quota_limits: z.array(quotaLimitSchema).optional(),
+  quota_5h: z.number(),
+  quota_7d: z.number(),
   max_purchase_per_user: z.number(),
   total_amount: z.number(),
   stripe_price_id: z.string().optional(),
@@ -64,7 +86,22 @@ export const userSubscriptionSchema = z.object({
   end_time: z.number(),
   amount_total: z.number(),
   amount_used: z.number(),
+  quota_5h: z.number(),
+  quota_7d: z.number(),
+  used_5h: z.number(),
+  used_7d: z.number(),
+  reset_5h_at: z.number(),
+  reset_7d_at: z.number(),
   next_reset_time: z.number().optional(),
+  quota_limits: z
+    .array(
+      quotaLimitSchema.extend({
+        used_5h: z.number(),
+        used_7d: z.number(),
+      })
+    )
+    .optional(),
+  available_models: z.array(subscriptionModelSchema).optional(),
 })
 
 export type UserSubscription = z.infer<typeof userSubscriptionSchema>
@@ -84,12 +121,13 @@ export interface ApiResponse<T = unknown> {
 }
 
 export interface PlanPayload {
-  plan: Partial<SubscriptionPlan>
+  plan: Omit<SubscriptionPlan, 'id'>
 }
 
 export interface SubscriptionPayRequest {
   plan_id: number
   payment_method?: string
+  currency?: 'CNY' | 'USD'
 }
 
 export interface SubscriptionPayResponse {
@@ -137,7 +175,6 @@ export interface SubscriptionResetResult {
 // ============================================================================
 
 export interface SelfSubscriptionData {
-  billing_preference: string
   subscriptions: UserSubscriptionRecord[]
   all_subscriptions: UserSubscriptionRecord[]
 }

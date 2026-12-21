@@ -16,7 +16,47 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { QuotaDataItem } from '@/features/dashboard/types'
+import type { BalanceUsage, QuotaDataItem } from '@/features/dashboard/types'
+import {
+  formatCurrencyFromUSD,
+  formatQuotaWithCurrency,
+  getCurrencyDisplay,
+} from '@/lib/currency'
+import { formatPercent } from '@/lib/format'
+
+export function formatBalanceUsage(usage?: BalanceUsage): {
+  spent: string
+  savings?: { official: string; amount: string; percent: string }
+} {
+  const { config, meta } = getCurrencyDisplay()
+  const options = { minimumFractionDigits: 2, digitsSmall: 6 }
+  const spent = formatQuotaWithCurrency(usage?.wallet_quota, options)
+  if (
+    !usage?.official_usd ||
+    usage.wallet_quota <= 0 ||
+    meta.kind === 'tokens'
+  ) {
+    return { spent }
+  }
+
+  const savedUSD = usage.official_usd - usage.wallet_quota / config.quotaPerUnit
+  const official = formatCurrencyFromUSD(usage.official_usd, options)
+  if (savedUSD <= 0 || spent === official) return { spent }
+
+  const percent = Math.round((savedUSD / usage.official_usd) * 100)
+  // Rounding should never imply that a paid request was free.
+  let percentDisplay = formatPercent(percent)
+  if (percent === 100) percentDisplay = '>99%'
+  if (percent === 0) percentDisplay = '<1%'
+  return {
+    spent,
+    savings: {
+      official,
+      amount: formatCurrencyFromUSD(savedUSD, options),
+      percent: percentDisplay,
+    },
+  }
+}
 
 /**
  * Safe division: handles NaN and Infinity cases
@@ -27,7 +67,7 @@ export function safeDivide(
   precision: number = 3
 ): number {
   const result = value / divisor
-  if (isNaN(result) || !isFinite(result)) return 0
+  if (Number.isNaN(result) || !Number.isFinite(result)) return 0
   const factor = Math.pow(10, precision)
   return Math.round(result * factor) / factor
 }

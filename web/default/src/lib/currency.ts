@@ -21,62 +21,17 @@ For commercial licensing, please contact support@quantumnous.com
  * Currency Formatting Library
  * ============================================================================
  *
- * This module provides currency formatting utilities that handle the conversion
- * between system USD amounts, local currency, and token displays based on
- * admin-configured settings.
- *
- * ## Key Concepts
- *
- * 1. **System USD**: Internal currency unit used throughout the system (e.g., 10 USD)
- * 2. **Local Currency**: Admin-configured display currency (e.g., CNY, custom currency)
- * 3. **Exchange Rate (usdExchangeRate)**: Conversion rate from USD to local currency
- *    - Example: usdExchangeRate = 7 means 1 USD = 7 CNY
- * 4. **Recharge Price (priceRatio)**: Cost in local currency to purchase 1 system USD
- *    - Example: priceRatio = 5 means user pays 5 CNY to get 1 USD credit
- * 5. **Tokens**: Alternative display unit (e.g., 500,000 tokens = 1 USD)
+ * Balances and charges are stored in quota units. For monetary display,
+ * divide quota by quotaPerUnit, then apply the CNY rate once for Simplified
+ * Chinese. Other languages show USD. Payment amounts keep their own currency.
  *
  * ## When to Use Each Function
  *
- * - `formatCurrencyFromUSD()`: Use for quota/balance display (stored as USD, converted for display)
+ * - `formatCurrencyFromUSD()`: Use for amounts already converted from quota to USD
  * - `formatBillingCurrencyFromUSD()`: Use for billing/pricing displays (never shows tokens)
  * - `formatLocalCurrencyAmount()`: Use for payment amounts already in local currency
  * - `formatQuotaWithCurrency()`: Use for raw quota values (converts to USD first)
  *
- * ## Example Scenario
- *
- * Admin Configuration:
- * - quotaDisplayType: 'CNY'
- * - usdExchangeRate: 7 (1 USD = 7 CNY)
- * - priceRatio: 5 (5 CNY per 1 USD credit)
- * - quotaPerUnit: 500000 (tokens per USD)
- *
- * User Flow:
- * 1. Recharge option: 10 USD
- *    - Display: formatCurrencyFromUSD(10) → "¥70"
- * 2. Payment amount: 10 × 5 = 50 (already in CNY)
- *    - Display: formatLocalCurrencyAmount(50) → "¥50"
- * 3. User receives: 10 USD credit
- *    - Balance display: formatCurrencyFromUSD(10) → "¥70"
- *
- * ## Quick Reference Guide
- *
- * | Scenario | Input Type | Function to Use | Why |
- * |----------|-----------|-----------------|-----|
- * | User balance display | USD (from DB) | `formatCurrencyFromUSD()` | Needs conversion to display currency |
- * | Recharge option button | Face value in the selected currency | Wallet formatting | Display the value directly |
- * | Payment confirmation | Already local currency | `formatLocalCurrencyAmount()` | Already converted via priceRatio |
- * | Billing history Amount | USD (from DB) | `formatCurrencyFromUSD()` | Historical USD needs conversion |
- * | Billing history Payment | Local currency | `formatNumber()` | Just show number, no symbol |
- * | Model pricing | USD | `formatBillingCurrencyFromUSD()` | Never show as tokens |
- * | Raw quota from API | Tokens | `formatQuotaWithCurrency()` | Convert tokens → USD → display |
- *
- * ## Critical Rules
- *
- * 1. **Never double-convert**: If you multiply by exchangeRate, use formatLocalCurrencyAmount()
- * 2. **Database USD values**: Always use formatCurrencyFromUSD() for amounts stored as USD
- * 3. **Payment amounts**: Always use formatLocalCurrencyAmount() for priceRatio-calculated values
- * 4. **Billing displays**: Use formatBillingCurrencyFromUSD() to avoid token display
- * 5. **Effective exchange rate**: When quotaDisplayType is 'USD', use rate of 1 regardless of config
  */
 import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
@@ -102,10 +57,9 @@ export function getDefaultDisplayCurrency(
   }
 }
 
-export function useDisplayCurrency(initialCurrency?: 'USD' | 'CNY') {
-  const preferred = useSystemConfigStore((state) => state.preferredCurrency)
+export function useDisplayCurrency() {
   const { i18n } = useTranslation()
-  return preferred ?? initialCurrency ?? getDefaultDisplayCurrency(i18n.language)
+  return getDefaultDisplayCurrency(i18n.language)
 }
 
 export interface CurrencyFormatOptions {
@@ -191,16 +145,14 @@ export function parseCurrencyDisplayType(
 }
 
 function getConfig(): CurrencyConfig {
-  const { config, preferredCurrency } = useSystemConfigStore.getState()
+  const { config } = useSystemConfigStore.getState()
   const currency = config?.currency ?? DEFAULT_CURRENCY_CONFIG
   return {
     ...DEFAULT_CURRENCY_CONFIG,
     ...currency,
     quotaDisplayType:
-      (preferredCurrency || i18next.language) &&
-      (currency.quotaDisplayType === 'CNY' ||
-        currency.quotaDisplayType === 'USD')
-        ? preferredCurrency ?? getDefaultDisplayCurrency()
+      currency.quotaDisplayType === 'CNY' || currency.quotaDisplayType === 'USD'
+        ? getDefaultDisplayCurrency()
         : currency.quotaDisplayType,
     quotaPerUnit:
       currency?.quotaPerUnit && currency.quotaPerUnit > 0
@@ -392,12 +344,10 @@ export function getCurrencyDisplay() {
 }
 
 /**
- * Format a USD amount according to the admin-configured display settings.
+ * Format an amount already expressed in USD for the current display language.
+ * Use formatQuotaWithCurrency for balances and charges in quota units.
  *
- * This is the PRIMARY function for displaying quota/balance/credit amounts
- * that are stored in the system as USD values.
- *
- * @param amountUSD - Amount in system USD units (e.g., user balance, quota)
+ * @param amountUSD - Amount in USD
  * @param options - Optional formatting configuration
  * @returns Formatted string with currency symbol or token count
  *
@@ -417,15 +367,6 @@ export function getCurrencyDisplay() {
  * // With quotaDisplayType: 'CUSTOM', customCurrencySymbol: '€', customCurrencyExchangeRate: 0.9
  * formatCurrencyFromUSD(10) → "€9"
  *
- * @remarks
- * Use this function for:
- * - User balance/quota display
- * - Transaction amounts in billing history
- * - Any value stored in database as USD
- *
- * DO NOT use for:
- * - Payment amounts already converted via priceRatio → use formatLocalCurrencyAmount()
- * - Raw token values → use formatQuotaWithCurrency()
  */
 export function formatCurrencyFromUSD(
   amountUSD: number | null | undefined,
@@ -517,13 +458,9 @@ export function formatBillingCurrencyFromUSD(
 }
 
 /**
- * Format raw quota values (token units) to display currency.
+ * Convert a quota balance or charge to its display value.
  *
- * Converts raw quota/token amounts to USD first, then formats according
- * to display settings. Use when you have quota in token units (e.g., 5000000)
- * and need to display it as currency (e.g., "$10").
- *
- * @param quota - Raw quota amount in token units (e.g., 5000000)
+ * @param quota - Raw quota amount (e.g., 5000000)
  * @param options - Optional formatting configuration
  * @returns Formatted string with currency symbol or token count
  *
@@ -537,8 +474,7 @@ export function formatBillingCurrencyFromUSD(
  *
  * @remarks
  * Use this function for:
- * - Raw quota values from database (stored as tokens)
- * - When you need to convert tokens → USD → display currency
+ * - Raw balances and charges in quota units
  *
  * DO NOT use for:
  * - Values already in USD → use formatCurrencyFromUSD()

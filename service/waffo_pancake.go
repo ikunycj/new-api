@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -26,6 +27,7 @@ type WaffoPancakeCreateSessionParams struct {
 	ProductID               string
 	BuyerIdentity           string
 	Currency                string
+	PaymentMethod           string
 	PriceSnapshot           *WaffoPancakePriceSnapshot
 	BuyerEmail              string
 	ExpiresInSeconds        *int
@@ -99,6 +101,43 @@ func newWaffoPancakeClientFromCreds(merchantID, privateKey string) (*pancake.Cli
 	})
 }
 
+// GetWaffoPancakeInvoiceURL resolves one paid checkout on demand. Anyone
+// holding the returned URL can read the invoice, so keep it out of logs.
+func GetWaffoPancakeInvoiceURL(ctx context.Context, tradeNo string) (string, error) {
+	client, err := newWaffoPancakeClient()
+	if err != nil {
+		return "", err
+	}
+	type queryShape struct {
+		Payments []struct {
+			ID                      string `json:"id"`
+			OrderMerchantExternalID string `json:"orderMerchantExternalId"`
+			Status                  string `json:"status"`
+			InvoiceToken            string `json:"invoiceToken"`
+		} `json:"payments"`
+	}
+	resp, err := pancake.GraphQLQuery[queryShape](ctx, client, pancake.GraphQLParams{
+		Query: `query($ref: String!) {
+			payments(filter: {orderMerchantExternalId: {eq: $ref}, status: {eq: "succeeded"}}, limit: 2) {
+				id orderMerchantExternalId status invoiceToken
+			}
+		}`,
+		Variables: map[string]any{"ref": tradeNo},
+	})
+	if err != nil {
+		return "", err
+	}
+	if len(resp.Errors) != 0 || len(resp.Data.Payments) != 1 {
+		return "", fmt.Errorf("could not resolve a unique Waffo Pancake payment")
+	}
+	payment := resp.Data.Payments[0]
+	if payment.OrderMerchantExternalID != tradeNo || payment.Status != "succeeded" ||
+		!strings.HasPrefix(payment.ID, "PAY_") || payment.InvoiceToken == "" {
+		return "", fmt.Errorf("Waffo Pancake invoice unavailable")
+	}
+	return "https://pancake.waffo.ai/invoice/" + url.PathEscape(payment.ID) + "?token=" + url.QueryEscape(payment.InvoiceToken), nil
+}
+
 // CreateWaffoPancakeCheckoutSession binds the order to the merchant-provided
 // BuyerIdentity even if the buyer edits the email on Waffo's checkout form.
 func CreateWaffoPancakeCheckoutSession(ctx context.Context, params *WaffoPancakeCreateSessionParams) (*WaffoPancakeCheckoutSession, error) {
@@ -126,8 +165,11 @@ func CreateWaffoPancakeCheckoutSession(ctx context.Context, params *WaffoPancake
 		},
 		BuyerIdentity: params.BuyerIdentity,
 	}
+	if params.PaymentMethod != "" {
+		sdkParams.IncludePaymentMethods = []pancake.PaymentMethod{pancake.PaymentMethod(params.PaymentMethod)}
+	}
 	if params.PriceSnapshot != nil {
-		sdkParams.PriceSnapshot = &pancake.PriceInfo{
+		sdkParams.PriceSnapshot = &pancake.PriceSnapshot{
 			Amount:      params.PriceSnapshot.Amount,
 			TaxCategory: pancake.TaxCategory(params.PriceSnapshot.TaxCategory),
 		}
@@ -273,7 +315,11 @@ func ResolveWaffoPancakeSubscriptionTradeNo(event *WaffoPancakeWebhookEvent) (st
 	if !matchesWaffoPancakeBuyerIdentity(event.Data.MerchantProvidedBuyerIdentity, order.BuyerIdentityHash, order.UserId) {
 		return "", fmt.Errorf("waffo pancake buyer identity mismatch for subscription tradeNo=%s", tradeNo)
 	}
-	if !strings.EqualFold(strings.TrimSpace(event.Data.Currency), "USD") || !matchesWaffoPancakePrice(event.Data, order.Money) {
+	expectedCurrency := strings.TrimSpace(order.PaymentCurrency)
+	if expectedCurrency == "" {
+		expectedCurrency = "USD"
+	}
+	if !strings.EqualFold(strings.TrimSpace(event.Data.Currency), expectedCurrency) || !matchesWaffoPancakePrice(event.Data, order.Money) {
 		return "", fmt.Errorf("waffo pancake currency or subtotal mismatch for subscription tradeNo=%s", tradeNo)
 	}
 	return tradeNo, nil

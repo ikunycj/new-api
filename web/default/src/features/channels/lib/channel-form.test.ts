@@ -69,6 +69,57 @@ describe('channel form API mapping', () => {
     assert.equal(defaults.price_multiplier, 0)
   })
 
+  test('round-trips a per-request CNY cost without changing the channel multiplier', () => {
+    const values = channelFormSchema.parse({
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      name: 'metered',
+      models: 'image-model',
+      group: ['default'],
+      test_model: 'image-model',
+      price_multiplier: 3,
+      price_multiplier_auto_sync: false,
+      price_multiplier_mode: 'count',
+      price_per_request_cny: 0.005,
+    })
+    const created = transformFormDataToCreatePayload(values).channel
+    const updated = transformFormDataToUpdatePayload(values, 42)
+    const defaults = transformChannelToFormDefaults(
+      channel({
+        price_multiplier: 3,
+        price_multiplier_mode: 'count',
+        price_per_request_cny: 0.005,
+      })
+    )
+
+    for (const payload of [created, updated]) {
+      assert.equal(payload.price_multiplier_mode, 'count')
+      assert.equal(payload.price_per_request_cny, 0.005)
+      assert.equal(payload.price_multiplier, 3)
+    }
+    assert.equal(defaults.price_per_request_cny, 0.005)
+  })
+
+  test('requires a positive per-request cost when count mode is selected', () => {
+    const values = {
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      name: 'metered',
+      models: 'image-model',
+      group: ['default'],
+      test_model: 'image-model',
+      price_multiplier_mode: 'count' as const,
+    }
+
+    assert.throws(() => channelFormSchema.parse(values), /单次扣费/)
+    assert.throws(
+      () =>
+        channelFormSchema.parse({
+          ...values,
+          price_per_request_cny: 0,
+        }),
+      /单次扣费/
+    )
+  })
+
   test('round-trips an inherited upstream retry limit as null', () => {
     const defaults = transformChannelToFormDefaults(
       channel({ upstream_max_retries: null })

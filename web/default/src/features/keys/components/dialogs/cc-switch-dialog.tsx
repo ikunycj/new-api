@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Radio } from '@base-ui/react/radio'
 import {
   AlertCircleIcon,
   ArrowDown01Icon,
@@ -27,9 +26,11 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
+import { KeyRound, Layers } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import ccSwitchLogo from '@/assets/home/cc-switch-logo.png'
 import { Dialog } from '@/components/dialog'
 import {
   Alert,
@@ -46,7 +47,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Collapsible,
@@ -58,19 +58,17 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { RadioGroup } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { TourComplete } from '@/features/onboarding/tour-tip'
 import { useStatus } from '@/hooks/use-status'
-import { getUserGroups } from '@/lib/api'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { authorizeCCSwitchUsage, type ApiKeyModelsResult } from '../../api'
 import { useApiKeyModelCatalog } from '../../hooks/use-api-key-model-catalog'
+import { useAvailableApiKeys } from '../../hooks/use-available-api-keys'
 import {
   buildCCSwitchImportUrl,
   getCCSwitchUsageBaseUrl,
@@ -83,14 +81,16 @@ import {
   type CCSwitchModelField,
 } from '../../lib/model-catalog'
 import type { ApiKey } from '../../types'
+import { ApiKeyCombobox } from '../api-key-combobox'
 import {
   ApiKeyModelCombobox,
   type ApiKeyModelSelectionSource,
 } from '../api-key-model-combobox'
-import { CCSwitchAppIcon } from '../cc-switch-app-icon'
+import { useApiKeys } from '../api-keys-provider'
+import { QuickConnectActions } from '../quick-connect-actions'
+import { QuickConnectClients } from '../quick-connect-clients'
 
 const CCSWITCH_WEBSITE = 'https://ccswitch.io/'
-const APP_IDS = Object.keys(CC_SWITCH_APPS) as CCSwitchApp[]
 
 type ModelSelection = {
   source: ApiKeyModelSelectionSource
@@ -103,18 +103,18 @@ type AppDraft = {
 }
 
 type CCSwitchDialogProps = {
+  tour?: { finish: () => void; busy: boolean } | null
   apiBaseUrl: string
   apiKey: ApiKey | null
   onOpenChange: (open: boolean) => void
   open: boolean
   serverAddress: string
-  tokenKey: string
 }
 
 function getModelFieldLabel(t: TFunction, field: CCSwitchModelField): string {
   switch (field) {
     case 'model':
-      return t('Primary Model')
+      return t('Default model')
     case 'haikuModel':
       return t('Haiku Model')
     case 'sonnetModel':
@@ -122,22 +122,6 @@ function getModelFieldLabel(t: TFunction, field: CCSwitchModelField): string {
     case 'opusModel':
       return t('Opus Model')
   }
-}
-
-function getRoutingLabel(
-  t: TFunction,
-  apiKey: ApiKey | null,
-  groupLabels: Record<string, string>
-): string {
-  if (!apiKey) return t('Not available')
-  if (apiKey.group_candidates.length > 0) {
-    return apiKey.group_candidates
-      .map((group) => groupLabels[group] || group)
-      .join(' -> ')
-  }
-  if (apiKey.group === 'auto') return t('System routing')
-  if (apiKey.group) return groupLabels[apiKey.group] || apiKey.group
-  return t('User group')
 }
 
 export function CCSwitchDialog(props: CCSwitchDialogProps) {
@@ -163,49 +147,41 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
   const primaryModelRef = useRef<HTMLInputElement>(null)
   const launchCleanupRef = useRef<() => void>(() => {})
   const normalizedServerAddress = props.serverAddress.trim().replace(/\/+$/, '')
-  const isConfigurationReady = Boolean(
-    props.apiKey &&
-    props.tokenKey &&
-    normalizedServerAddress &&
-    props.apiBaseUrl.trim()
+  const { resolvedKeys, loadingKeys, resolveRealKey } = useApiKeys()
+  const [apiKey, setApiKey] = useState(props.apiKey)
+  const { availableApiKeys, apiKeysQuery } = useAvailableApiKeys(
+    props.open,
+    apiKey
   )
+  const tokenId = apiKey?.id
+  const tokenKey = tokenId ? (resolvedKeys[tokenId] ?? '') : ''
+  const loadingKey = Boolean(tokenId && loadingKeys[tokenId])
+  const isConfigurationReady = Boolean(tokenKey && normalizedServerAddress)
   const supportsUsageQuery = Boolean(
     getCCSwitchUsageBaseUrl(normalizedServerAddress)
   )
   const usageTokenId =
     props.open && isConfigurationReady && supportsUsageQuery
-      ? props.apiKey?.id
+      ? tokenId
       : undefined
   const usageAuthorization = useQuery({
     queryKey: ['cc-switch-usage-authorization', usageTokenId],
     queryFn: usageTokenId
       ? ({ signal }) => authorizeCCSwitchUsage(usageTokenId, signal)
       : skipToken,
+    enabled: false,
     // Keep the credential in memory for this open dialog only.
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
   })
-  const canImport =
-    isConfigurationReady && (!supportsUsageQuery || !!usageAuthorization.data)
+  const launching = launchState === 'opening' || usageAuthorization.isFetching
   const modelsQuery = useApiKeyModelCatalog({
     apiBaseUrl: props.apiBaseUrl,
-    apiKey: props.apiKey,
+    apiKey,
     enabled: props.open && isConfigurationReady,
-    tokenKey: props.tokenKey,
+    tokenKey,
   })
-  const groupsQuery = useQuery({
-    queryKey: ['user-groups'],
-    queryFn: getUserGroups,
-    enabled: props.open,
-    staleTime: 0,
-  })
-  const groupLabels = Object.fromEntries(
-    Object.entries(groupsQuery.data?.data ?? {}).map(([group, info]) => [
-      group,
-      info.desc || group,
-    ])
-  )
   const currentConfig = CC_SWITCH_APPS[app]
   const [primaryField, ...optionalFields] = currentConfig.modelFields
   const defaultNames: Partial<Record<CCSwitchApp, string>> = {
@@ -214,7 +190,7 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
     gemini: t('My Gemini'),
   }
   const currentDefaultName = resolveCCSwitchDefaultName(
-    props.apiKey?.name,
+    apiKey?.name,
     defaultNames[app] ?? currentConfig.label
   )
   const currentDraft = drafts[app] ?? { name: currentDefaultName, models: {} }
@@ -293,26 +269,35 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
     setApp(nextApp)
   }
 
-  const handleSubmit = () => {
-    if (!canImport || launchState !== 'idle') return
-    if (primaryField.required && !primaryModelValue) {
-      setPrimaryModelError(true)
-      requestAnimationFrame(() => primaryModelRef.current?.focus())
-      return
+  const models = Object.fromEntries(
+    Object.entries(currentDraft.models)
+      .map(([field, selection]) => [field, selection?.value.trim() ?? ''])
+      .filter(([, value]) => value)
+  )
+
+  const validateModel = () => {
+    if (primaryModelValue) return true
+    setPrimaryModelError(true)
+    requestAnimationFrame(() => primaryModelRef.current?.focus())
+    return false
+  }
+
+  const handleSubmit = async () => {
+    if (!isConfigurationReady || launching || !validateModel()) return
+    let authorization = usageAuthorization.data
+    if (supportsUsageQuery && !authorization) {
+      const result = await usageAuthorization.refetch()
+      if (!result.isSuccess) return
+      authorization = result.data
     }
-    const models = Object.fromEntries(
-      Object.entries(currentDraft.models)
-        .map(([field, selection]) => [field, selection?.value.trim() ?? ''])
-        .filter(([, value]) => value)
-    )
     const url = buildCCSwitchImportUrl({
       app,
-      apiKey: props.tokenKey,
+      apiKey: tokenKey,
       models,
       name: currentDraft.name.trim() || currentDefaultName,
       serverAddress: normalizedServerAddress,
       logoUrl: status?.logo,
-      usageAuthorization: usageAuthorization.data,
+      usageAuthorization: authorization,
     })
 
     setLaunchState('opening')
@@ -369,16 +354,11 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
       <Field key={`${app}-${field.key}`} data-invalid={isPrimaryInvalid}>
         <FieldLabel htmlFor={fieldId}>
           {getModelFieldLabel(t, field.key)}
-          {field.required ? (
-            <span className='text-destructive' aria-hidden='true'>
-              *
-            </span>
-          ) : null}
         </FieldLabel>
         <ApiKeyModelCombobox
           app={app}
           describedBy={isPrimaryInvalid ? errorId : undefined}
-          disabled={launchState === 'opening' || !isConfigurationReady}
+          disabled={launching || !normalizedServerAddress}
           field={field.key}
           id={fieldId}
           inputRef={field.key === 'model' ? primaryModelRef : undefined}
@@ -407,91 +387,90 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
     <Dialog
       open={props.open}
       onOpenChange={props.onOpenChange}
-      title={t('Import to CC Switch')}
-      contentClassName='sm:max-w-2xl'
-      contentHeight='auto'
+      title={t('Quick connect')}
+      titleClassName='text-xl font-semibold'
+      contentClassName='sm:max-w-[38.5rem] sm:px-7 [&>div.overflow-y-auto]:max-h-none [&>[data-slot=dialog-close]]:top-4 [&>[data-slot=dialog-close]]:end-4'
       bodyClassName='space-y-5'
-      footer={
-        <>
-          <Button variant='outline' onClick={() => props.onOpenChange(false)}>
-            {t('Cancel')}
-          </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={launchState === 'opening' || !canImport}
-          >
-            {launchState === 'opening' || usageAuthorization.isFetching ? (
-              <Spinner data-icon='inline-start' aria-label={t('Loading')} />
-            ) : null}
-            {t('One-click import')}
-          </Button>
-        </>
-      }
     >
-      <div className='bg-muted/40 flex min-w-0 flex-col gap-2 rounded-lg px-3 py-2.5 sm:flex-row sm:items-center'>
-        <div className='min-w-0 flex-1'>
-          <div className='truncate text-sm font-medium'>
-            {props.apiKey?.name ?? t('API Key')}
-          </div>
-          <div className='text-muted-foreground mt-0.5 truncate text-xs'>
-            {getRoutingLabel(t, props.apiKey, groupLabels)}
-          </div>
-        </div>
-        <div className='flex shrink-0 items-center gap-2' aria-live='polite'>
-          {modelsQuery.isPending && isConfigurationReady ? (
+      {props.tour && <TourComplete {...props.tour} />}
+      <ApiKeyCombobox
+        id='quick-connect-key'
+        apiKeys={availableApiKeys}
+        value={apiKey ?? undefined}
+        disabled={launching}
+        onValueChange={(nextKey) => {
+          if (nextKey.id === tokenId) return
+          setApiKey(nextKey)
+          setDrafts({})
+          setPrimaryModelError(false)
+          void resolveRealKey(nextKey.id)
+        }}
+      >
+        <span className='sr-only'>{t('Select API Key')}</span>
+        <KeyRound aria-hidden className='size-4 shrink-0' />
+        <span className='flex min-w-0 flex-col text-start min-[380px]:flex-row min-[380px]:items-center min-[380px]:gap-2'>
+          <span className='truncate font-medium'>
+            {apiKey?.name || t('API Key')}
+          </span>
+          {apiKey?.key && (
+            <span className='text-muted-foreground shrink-0 text-xs sm:text-sm'>
+              sk-••••{apiKey.key.slice(-4)}
+            </span>
+          )}
+        </span>
+        <span
+          className='text-muted-foreground ms-auto flex shrink-0 items-center gap-1.5 text-xs sm:text-sm'
+          aria-live='polite'
+        >
+          {loadingKey || (modelsQuery.isPending && isConfigurationReady) ? (
             <Skeleton className='h-5 w-20' />
           ) : null}
-          {modelsCount !== null ? (
-            <Badge variant='secondary'>
-              {t('{{count}} models', { count: modelsCount })}
-            </Badge>
-          ) : null}
+          {modelsCount !== null && (
+            <>
+              <Layers aria-hidden className='size-4' />
+              {t('{{count}} available models', { count: modelsCount })}
+            </>
+          )}
           {modelsQuery.isFetching && !modelsQuery.isPending ? (
             <Spinner aria-label={t('Loading')} />
           ) : null}
-        </div>
-      </div>
+        </span>
+      </ApiKeyCombobox>
+      {(apiKeysQuery.isError || apiKeysQuery.data?.success === false) && (
+        <Alert variant='destructive'>
+          <HugeiconsIcon icon={AlertCircleIcon} aria-hidden='true' />
+          <AlertTitle>{t('Failed to load API keys')}</AlertTitle>
+          <AlertAction>
+            <Button
+              variant='ghost'
+              size='sm'
+              disabled={apiKeysQuery.isFetching}
+              onClick={() => void apiKeysQuery.refetch()}
+            >
+              {t('Retry')}
+            </Button>
+          </AlertAction>
+        </Alert>
+      )}
 
-      {!isConfigurationReady ? (
+      {!isConfigurationReady && !loadingKey ? (
         <Alert variant='destructive'>
           <HugeiconsIcon icon={AlertCircleIcon} aria-hidden='true' />
           <AlertTitle>{t('CC Switch import unavailable')}</AlertTitle>
           <AlertDescription>
             {t('The API key or server address is missing.')}
           </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {usageAuthorization.isError ? (
-        <Alert variant='destructive'>
-          <HugeiconsIcon icon={AlertCircleIcon} aria-hidden='true' />
-          <AlertTitle>
-            {t('Failed to prepare the CC Switch usage query')}
-          </AlertTitle>
-          <AlertAction>
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              aria-label={t('Retry')}
-              disabled={usageAuthorization.isFetching}
-              onClick={() => void usageAuthorization.refetch()}
-            >
-              {usageAuthorization.isFetching ? (
-                <Spinner aria-label={t('Loading')} />
-              ) : (
-                <HugeiconsIcon icon={ReloadIcon} aria-hidden='true' />
-              )}
-            </Button>
-          </AlertAction>
-        </Alert>
-      ) : null}
-
-      {isConfigurationReady && !supportsUsageQuery ? (
-        <Alert>
-          <HugeiconsIcon icon={InformationCircleIcon} aria-hidden='true' />
-          <AlertTitle>
-            {t('CC Switch usage queries require an HTTPS server address')}
-          </AlertTitle>
+          {tokenId && !tokenKey && (
+            <AlertAction>
+              <Button
+                size='sm'
+                variant='ghost'
+                onClick={() => void resolveRealKey(tokenId)}
+              >
+                {t('Retry')}
+              </Button>
+            </AlertAction>
+          )}
         </Alert>
       ) : null}
 
@@ -530,34 +509,21 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
         </Alert>
       ) : null}
 
-      <FieldGroup>
-        <FieldSet disabled={launchState === 'opening'}>
-          <FieldLegend variant='label'>{t('Application')}</FieldLegend>
-          <RadioGroup
-            value={app}
-            onValueChange={handleAppChange}
-            aria-label={t('Application')}
-            disabled={launchState === 'opening'}
-            className='flex flex-wrap gap-2'
-          >
-            {APP_IDS.map((appKey) => (
-              <Radio.Root
-                key={appKey}
-                value={appKey}
-                className='border-input bg-background text-foreground hover:bg-muted data-checked:border-primary data-checked:bg-primary/10 focus-visible:ring-ring/50 inline-flex min-h-9 max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none'
-              >
-                <CCSwitchAppIcon app={appKey} />
-                {CC_SWITCH_APPS[appKey].label}
-              </Radio.Root>
-            ))}
-          </RadioGroup>
-        </FieldSet>
+      <FieldGroup className='gap-4 [&_[data-slot=input-group]]:h-10'>
+        <QuickConnectClients
+          app={app}
+          onChange={handleAppChange}
+          disabled={launching}
+        />
 
-        <Field data-disabled={launchState === 'opening'}>
-          <FieldLabel htmlFor={`cc-switch-${app}-name`}>{t('Name')}</FieldLabel>
+        <Field data-disabled={launching}>
+          <FieldLabel htmlFor={`cc-switch-${app}-name`}>
+            {t('Configuration name')}
+          </FieldLabel>
           <Input
+            className='h-10'
             id={`cc-switch-${app}-name`}
-            disabled={launchState === 'opening'}
+            disabled={launching}
             placeholder={currentDefaultName}
             value={currentDraft.name}
             onChange={(event) => updateName(event.target.value)}
@@ -569,7 +535,7 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
         {optionalFields.length > 0 ? (
           <Collapsible className='border-border border-t pt-2'>
             <CollapsibleTrigger
-              disabled={launchState === 'opening'}
+              disabled={launching}
               render={
                 <Button variant='ghost' size='sm' className='group -ml-2' />
               }
@@ -591,6 +557,60 @@ function CCSwitchDialogContent(props: CCSwitchDialogProps) {
           </Collapsible>
         ) : null}
       </FieldGroup>
+
+      <div className='space-y-2'>
+        {usageAuthorization.isError && (
+          <Alert variant='destructive'>
+            <HugeiconsIcon icon={AlertCircleIcon} aria-hidden='true' />
+            <AlertTitle>
+              {t('Failed to prepare the CC Switch usage query')}
+            </AlertTitle>
+          </Alert>
+        )}
+        {isConfigurationReady && !supportsUsageQuery && (
+          <Alert>
+            <HugeiconsIcon icon={InformationCircleIcon} aria-hidden='true' />
+            <AlertTitle>
+              {t('CC Switch usage queries require an HTTPS server address')}
+            </AlertTitle>
+          </Alert>
+        )}
+        <Button
+          className='hover:bg-primary/90 h-auto min-h-11 w-full gap-2 py-2 text-[0.9375rem] font-semibold whitespace-normal'
+          onClick={() => void handleSubmit()}
+          disabled={launching || !isConfigurationReady}
+        >
+          {launching ? (
+            <Spinner aria-label={t('Loading')} />
+          ) : (
+            <img
+              src={ccSwitchLogo}
+              alt=''
+              className='size-5 rounded bg-white p-px'
+            />
+          )}
+          {t('One-click import with CC Switch')}
+        </Button>
+        <a
+          href={CCSWITCH_WEBSITE}
+          target='_blank'
+          rel='noopener noreferrer'
+          className='text-muted-foreground hover:text-primary focus-visible:ring-ring mx-auto flex min-h-6 w-fit items-center gap-1 rounded-sm text-xs underline-offset-4 transition-colors hover:underline focus-visible:ring-2 focus-visible:outline-none'
+        >
+          {t('Visit the CC Switch website')}
+          <HugeiconsIcon
+            icon={ArrowUpRight01Icon}
+            className='size-3.5'
+            aria-hidden='true'
+          />
+        </a>
+      </div>
+      <QuickConnectActions
+        app={app}
+        serverAddress={normalizedServerAddress}
+        models={models}
+        validateModel={validateModel}
+      />
 
       <AlertDialog
         open={launchState === 'help'}

@@ -33,9 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
-import { useSystemConfig } from '@/hooks/use-system-config'
-import { formatQuota } from '@/lib/format'
-import { DEFAULT_CURRENCY_CONFIG } from '@/stores/system-config-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   paySubscriptionStripe,
@@ -44,8 +42,15 @@ import {
   paySubscriptionWaffoPancake,
   paySubscriptionBalance,
 } from '../../api'
-import { formatDuration, formatResetPeriod } from '../../lib'
+import {
+  formatDuration,
+  formatResetPeriod,
+  formatSubscriptionAmount,
+  formatSubscriptionPaymentAmount,
+} from '../../lib'
 import type { PlanRecord } from '../../types'
+import { PlanLimitDetails } from '../subscription-limit-details'
+import { SubscriptionQuota } from '../subscription-quota'
 
 interface PaymentMethod {
   type: string
@@ -65,11 +70,12 @@ interface Props {
   purchaseCount?: number
   userQuota?: number
   onPurchaseSuccess?: () => void | Promise<void>
+  paymentCurrency?: 'CNY' | 'USD'
 }
 
 export function SubscriptionPurchaseDialog(props: Props) {
   const { t } = useTranslation()
-  const { currency } = useSystemConfig()
+  useSystemConfigStore((s) => s.config.currency)
   const [paying, setPaying] = useState(false)
   const [selectedEpayMethod, setSelectedEpayMethod] = useState('')
 
@@ -86,8 +92,10 @@ export function SubscriptionPurchaseDialog(props: Props) {
 
   const hasStripe = props.enableStripe && !!plan.stripe_price_id
   const hasCreem = props.enableCreem && !!plan.creem_product_id
-  const hasWaffoPancake =
-    props.enableWaffoPancake && !!plan.waffo_pancake_product_id
+  // The backend uses the plan product first and falls back to the wallet's
+  // default Pancake product. The payment option therefore depends on the
+  // gateway being enabled, rather than on every plan carrying its own product.
+  const hasWaffoPancake = props.enableWaffoPancake
   const hasEpay =
     props.enableOnlineTopUp && (props.epayMethods || []).length > 0
   const hasAnyPayment = hasStripe || hasCreem || hasWaffoPancake || hasEpay
@@ -97,18 +105,13 @@ export function SubscriptionPurchaseDialog(props: Props) {
     selectedEpayMethod ||
     t('Select payment method')
   const totalAmount = Number(plan.total_amount || 0)
-  const price = Number(plan.price_amount || 0).toFixed(2)
-  const quotaPerUnit =
-    currency?.quotaPerUnit && currency.quotaPerUnit > 0
-      ? currency.quotaPerUnit
-      : DEFAULT_CURRENCY_CONFIG.quotaPerUnit
-  const balanceCost = Math.max(
-    0,
-    Math.ceil(Number(plan.price_amount || 0) * quotaPerUnit)
-  )
+  const paymentCurrency = props.paymentCurrency || 'USD'
+  const price = formatSubscriptionPaymentAmount(plan.price_quota, paymentCurrency)
   const userQuota = Math.max(0, Number(props.userQuota || 0))
   const allowBalancePay = plan.allow_balance_pay !== false
-  const insufficientBalance = userQuota < balanceCost
+  const insufficientBalance = userQuota < plan.price_quota
+  const available = formatSubscriptionAmount(userQuota)
+  const showExactQuota = insufficientBalance && available === price
   const limitReached =
     (props.purchaseLimit || 0) > 0 &&
     (props.purchaseCount || 0) >= (props.purchaseLimit || 0)
@@ -162,7 +165,10 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const handlePayWaffoPancake = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionWaffoPancake({ plan_id: plan.id })
+      const res = await paySubscriptionWaffoPancake({
+        plan_id: plan.id,
+        currency: paymentCurrency,
+      })
       if (res.message === 'success' && res.data?.checkout_url) {
         toast.success(t('Redirecting to payment page...'))
         window.location.href = res.data.checkout_url
@@ -302,13 +308,28 @@ export function SubscriptionPurchaseDialog(props: Props) {
             </span>
             <span className='flex items-center gap-1 text-sm'>
               <Package className='h-3.5 w-3.5' />
-              {totalAmount > 0 ? formatQuota(totalAmount) : t('Unlimited')}
+              <SubscriptionQuota quota={totalAmount} inline />
             </span>
           </div>
+          {plan.quota_5h > 0 && (
+            <div className='flex justify-between text-sm'>
+              <span className='text-muted-foreground'>{t('5-hour limit')}</span>
+              <SubscriptionQuota quota={plan.quota_5h} inline />
+            </div>
+          )}
+          {plan.quota_7d > 0 && (
+            <div className='flex justify-between text-sm'>
+              <span className='text-muted-foreground'>{t('7-day limit')}</span>
+              <SubscriptionQuota quota={plan.quota_7d} inline />
+            </div>
+          )}
+          {!!plan.quota_limits?.length && (
+            <PlanLimitDetails limits={plan.quota_limits} />
+          )}
           <Separator />
           <div className='flex items-center justify-between'>
             <span className='text-sm font-medium'>{t('Amount Due')}</span>
-            <span className='text-primary text-lg font-bold'>${price}</span>
+            <span className='text-primary text-lg font-bold'>{price}</span>
           </div>
         </div>
 
@@ -324,11 +345,19 @@ export function SubscriptionPurchaseDialog(props: Props) {
         <div className='flex flex-col gap-2 rounded-md border p-3'>
           <div className='flex items-center justify-between gap-2 text-xs'>
             <span className='text-muted-foreground'>{t('Required')}</span>
-            <span>{formatQuota(balanceCost)}</span>
+            <span>
+              {price}
+              {showExactQuota &&
+                ` (${plan.price_quota.toLocaleString()} ${t('Quota')})`}
+            </span>
           </div>
           <div className='flex items-center justify-between gap-2 text-xs'>
             <span className='text-muted-foreground'>{t('Available')}</span>
-            <span>{formatQuota(userQuota)}</span>
+            <span>
+              {available}
+              {showExactQuota &&
+                ` (${userQuota.toLocaleString()} ${t('Quota')})`}
+            </span>
           </div>
           {!allowBalancePay ? (
             <Alert variant='destructive'>
@@ -339,7 +368,14 @@ export function SubscriptionPurchaseDialog(props: Props) {
           ) : (
             insufficientBalance && (
               <Alert variant='destructive'>
-                <AlertDescription>{t('Insufficient balance')}</AlertDescription>
+                <AlertDescription>
+                  {t('Insufficient balance')}
+                  <span className='mt-1 block text-xs'>
+                    {t('Short by {{quota}} Quota', {
+                      quota: (plan.price_quota - userQuota).toLocaleString(),
+                    })}
+                  </span>
+                </AlertDescription>
               </Alert>
             )
           )}

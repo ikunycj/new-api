@@ -29,6 +29,7 @@ import {
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -85,6 +86,7 @@ interface AffiliateCenterDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   customerService?: string
+  affiliateLink: string
   summary?: AffiliateSummary
   topUps: AffiliateInviteeTopUp[]
   topUpsTotal: number
@@ -290,6 +292,29 @@ export function AffiliateCenterDialog(props: AffiliateCenterDialogProps) {
   const account = props.summary?.account
   const cashAccount = props.summary?.cash_account
   const rule = props.summary?.rule
+  let rewardDescription = ''
+  if (rule?.reward_mode === 'fixed') {
+    const amount = formatQuotaAsCNY(rule.fixed_reward_quota)
+    if (rule.cashback_frequency === 'every_topup') {
+      rewardDescription = t('Fixed cashback {{amount}} on every top-up', {
+        amount,
+      })
+    } else {
+      rewardDescription = t(
+        'Fixed cashback {{amount}} after first qualification',
+        { amount }
+      )
+    }
+  } else if (rule?.cashback_frequency === 'every_topup') {
+    rewardDescription = t('{{rate}}% cashback on every top-up', {
+      rate: rule.reward_rate_bps / 100,
+    })
+  } else if (rule) {
+    rewardDescription = t('{{rate}}% cashback after first qualification', {
+      rate: rule.reward_rate_bps / 100,
+    })
+  }
+
   const queryKeyword = props.topUpQuery.keyword ?? ''
   const queryStatus = props.topUpQuery.status
   const queryStartAt = props.topUpQuery.startAt
@@ -361,7 +386,54 @@ export function AffiliateCenterDialog(props: AffiliateCenterDialogProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>
+        <div className='grid min-w-0 gap-3 sm:grid-cols-[minmax(12rem,1fr)_2fr]'>
+          {[
+            [
+              t('Invitation Code'),
+              props.summary?.referral_code,
+              t('Copy invitation code'),
+            ],
+            [
+              t('Invitation Link'),
+              props.affiliateLink,
+              t('Copy invitation link'),
+            ],
+          ].map(([label, value, copyLabel]) => (
+            <div className='min-w-0 space-y-1' key={label}>
+              <div className='text-muted-foreground text-xs'>{label}</div>
+              <div className='bg-background flex min-h-9 items-center gap-2 rounded-md border ps-3 pe-1'>
+                <span className='min-w-0 flex-1 py-1 font-mono text-xs break-all'>
+                  {value || '—'}
+                </span>
+                {value && (
+                  <CopyButton
+                    value={value}
+                    className='size-8'
+                    iconClassName='size-4'
+                    tooltip={copyLabel}
+                  />
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className='flex flex-wrap items-center gap-x-5 gap-y-1 text-sm'>
+          {props.summary?.enabled ? (
+            rewardDescription
+          ) : (
+            <Badge variant='outline'>{t('Disabled')}</Badge>
+          )}
+          {props.summary && props.summary.next_available_at > 0 && (
+            <span className='text-muted-foreground text-xs'>
+              {t('Unlocks {{time}}', {
+                time: formatTimestampToDate(props.summary.next_available_at),
+              })}
+            </span>
+          )}
+        </div>
+
+        <div className='grid grid-cols-3 gap-3 rounded-md border px-3 py-2'>
           {[
             [
               t('Frozen'),
@@ -373,7 +445,10 @@ export function AffiliateCenterDialog(props: AffiliateCenterDialogProps) {
             ],
             [t('Invites'), String(props.summary?.referral_count ?? 0)],
           ].map(([label, value]) => (
-            <div key={String(label)} className='border-border border-l-2 pl-3'>
+            <div
+              key={String(label)}
+              className='min-w-0 [overflow-wrap:anywhere]'
+            >
               <div className='text-muted-foreground text-xs'>{label}</div>
               <div className='mt-1 font-semibold tabular-nums'>{value}</div>
             </div>

@@ -47,11 +47,16 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useTour } from '@/features/onboarding/tour-provider'
+import { TourTip } from '@/features/onboarding/tour-tip'
+import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { useStatus } from '@/hooks/use-status'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
+import { useOnboardingStore } from '@/stores/onboarding-store'
 
 import { getApiKeys, searchApiKeys } from '../api'
 import {
@@ -206,9 +211,69 @@ function ApiKeysMobileList({
   )
 }
 
+function ApiKeysTour({ table }: { table: TanstackTable<ApiKey> }) {
+  const { t } = useTranslation()
+  const { open } = useApiKeys()
+  const { progress, advance } = useOnboardingStore()
+  const tour = useTour()
+  const navigate = route.useNavigate()
+  const showPlayground = useIsSidebarModuleVisible('/playground')
+  if (!tour || open) return null
+
+  const key = table
+    .getRowModel()
+    .rows.find((row) => !isDisabledApiKeyRow(row.original))
+  if (progress?.keys === 'import' && key) {
+    return (
+      <TourTip
+        step={7}
+        target={`[data-tour="import-key-${key.original.id}"]`}
+        busy={tour.busy}
+        title={t('Quick connect')}
+        description={t(
+          'Choose Quick connect next to a key to set up your client.'
+        )}
+        previous={() => advance({ keys: 'create' })}
+        onSkip={tour.finish}
+      />
+    )
+  }
+  return (
+    <TourTip
+      step={6}
+      target='[data-tour="create-key"]'
+      busy={tour.busy}
+      title={t('Create API Key')}
+      description={
+        key
+          ? t(
+              'You can create separate keys for different apps. Click Next to use an existing key.'
+            )
+          : t(
+              'No API keys available. Create your first API key to get started.'
+            )
+      }
+      previous={() => {
+        advance({ overview: 'navigate', keys: 'create' })
+        if (showPlayground) {
+          void navigate({ to: '/playground' })
+        } else {
+          void navigate({
+            to: '/dashboard/$section',
+            params: { section: 'overview' },
+          })
+        }
+      }}
+      next={key ? () => advance({ keys: 'import' }) : undefined}
+      onSkip={tour.finish}
+    />
+  )
+}
+
 export function ApiKeysTable() {
   const { t } = useTranslation()
   const { status } = useStatus()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { refreshTrigger, setVisibleApiKeys } = useApiKeys()
   const [now, setNow] = useState(() => Date.now())
   const columns = useApiKeysColumns(now)
@@ -266,11 +331,15 @@ export function ApiKeysTable() {
   const { data, isLoading, isFetching } = useQuery({
     queryKey: [
       'keys',
+      userId,
       pagination.pageIndex + 1,
       pagination.pageSize,
       globalFilter,
       refreshTrigger,
     ],
+    // Returning to this page resets refreshTrigger. Revalidate the list
+    // so a key created before navigating away is immediately available.
+    staleTime: 0,
     queryFn: async () => {
       const result = shouldSearch
         ? await searchApiKeys({
@@ -331,7 +400,7 @@ export function ApiKeysTable() {
     ensurePageInRange,
   })
 
-  return (
+  const page = (
     <DataTablePage
       table={table}
       columns={columns}
@@ -389,5 +458,12 @@ export function ApiKeysTable() {
       }
       bulkActions={<DataTableBulkActions table={table} />}
     />
+  )
+
+  return (
+    <>
+      {page}
+      {!isLoading && <ApiKeysTour table={table} />}
+    </>
   )
 }

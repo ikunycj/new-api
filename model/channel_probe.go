@@ -583,29 +583,14 @@ func persistChannelProbeResult(tx *gorm.DB, channelID int, result ChannelProbeHi
 		Delete(&ChannelProbeHistory{}).Error
 }
 
-func PreviousNaturalDayBounds(now time.Time) (int64, int64) {
-	localNow := now.In(time.Local)
-	year, month, day := localNow.Date()
-	todayStart := time.Date(year, month, day, 0, 0, 0, 0, time.Local)
-	return todayStart.AddDate(0, 0, -1).Unix(), todayStart.Unix()
-}
-
-// GetPreviousDayChannelProbeSuccessRates returns percentages for the previous
-// local calendar day. Channels without records default to 100 percent so new
-// channels are not penalized before their first complete day.
-func GetPreviousDayChannelProbeSuccessRates(channelIDs []int, now time.Time) (map[int]float64, error) {
-	rates, _, err := GetPreviousDayChannelProbeStats(channelIDs, now)
-	return rates, err
-}
-
-// Missing channels have zero samples. A measured 0% is different from no probe.
-func GetPreviousDayChannelProbeStats(channelIDs []int, now time.Time) (map[int]float64, map[int]int, error) {
+// A measured 0% is different from no probe. The window includes its start and excludes now.
+func last24hChannelProbeStats(channelIDs []int, now time.Time) (map[int]float64, map[int]int, error) {
+	start, end := now.Add(-24*time.Hour).Unix(), now.Unix()
 	rates := make(map[int]float64, len(channelIDs))
 	samples := make(map[int]int, len(channelIDs))
 	if len(channelIDs) == 0 {
 		return rates, samples, nil
 	}
-	start, end := PreviousNaturalDayBounds(now)
 	var rows []struct {
 		ChannelID          int
 		Samples, Successes int
@@ -618,12 +603,4 @@ func GetPreviousDayChannelProbeStats(channelIDs []int, now time.Time) (map[int]f
 		rates[row.ChannelID] = 100 * float64(row.Successes) / float64(row.Samples)
 	}
 	return rates, samples, nil
-}
-
-func GetPreviousDayChannelProbeSuccessRate(channelID int, now time.Time) (float64, error) {
-	rates, err := GetPreviousDayChannelProbeSuccessRates([]int{channelID}, now)
-	if err != nil {
-		return 0, err
-	}
-	return rates[channelID], nil
 }

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>不支持服务的地区提醒 | ikun.love</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      padding: 24px 16px;
+      background: #f6f7f9;
+      color: #292628;
+      font: 16px/1.75 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    main {
+      --inset: 32px;
+      margin: auto;
+      width: 100%;
+      max-width: 520px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      background: white;
+      border: 1px solid #e9e4df;
+      border-top: 4px solid #ce4924;
+      border-radius: 8px;
+      box-shadow: 0 8px 28px rgb(32 38 46 / 6%);
+    }
+    header { padding: 26px var(--inset) 20px; }
+    .brand, .region, .contact {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 12px;
+    }
+    .brand { font-size: 18px; color: #b73b19; gap: 10px; }
+    .brand img { border-radius: 8px; }
+    h1 { margin: 16px 0 0; font-size: 24px; line-height: 1.4; }
+    .region { padding: 12px var(--inset); background: #fff4eb; }
+    .region span { color: #795242; font-size: 14px; }
+    .content { padding: 20px var(--inset); }
+    p { margin: 0; }
+    .unaffected { margin-top: 4px; color: #086674; font-weight: 600; }
+    h2 { margin: 20px 0 4px; font-size: 17px; }
+    .contact { margin-top: 20px; }
+    a { color: #b23b19; text-underline-offset: 4px; }
+    footer {
+      margin: 0 var(--inset);
+      padding: 14px 0 18px;
+      border-top: 1px solid #e9e4df;
+      font-size: 14px;
+      color: #6b6060;
+    }
+    @media (max-width: 480px) {
+      body { padding: 16px 12px; font-size: 15px; }
+      main { --inset: 20px; }
+      header { padding-block: 20px 16px; }
+      h1 { margin-top: 12px; font-size: 21px; }
+      .content { padding-block: 16px; }
+      h2, .contact { margin-top: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <img src="https://ikun.love/logo/ikun.love.logo.webp" alt="" width="36" height="36">
+        <strong>ikun.love</strong>
+      </div>
+      <h1>不支持服务的地区提醒</h1>
+    </header>
+    <p class="region"><span>不支持地区</span><strong>中国大陆地区</strong></p>
+    <div class="content">
+      <p>位于上述地区的用户无法访问 ikun.love 网站或调用 API。</p>
+      <p class="unaffected">其他地区用户不受影响。</p>
+      <h2>使用规则</h2>
+      <p>用户须遵守所在地法律法规及本站服务条款，不得通过代理、VPN、虚报所在地等方式绕过地区限制。对违规用户，本站有权限制访问、暂停或终止服务。</p>
+      <p class="contact"><strong>联系我们</strong><a href="mailto:help@ikun.love">help@ikun.love</a></p>
+    </div>
+    <footer>ikun.love 运营团队</footer>
+  </main>
+</body>
+</html>

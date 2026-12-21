@@ -100,7 +100,7 @@ export function PublicSiteFilesSection() {
   const setHidden = useMutation({
     mutationFn: setPublicSiteFileHidden,
     onSuccess: (_data, input) => {
-      toast.success(input.hidden ? '文件已隐藏' : '文件已公开')
+      toast.success(input.hidden ? '文档已隐藏' : '文档已公开')
       return refreshFiles()
     },
     onError: (error) => toast.error(publicSiteFileErrorMessage(error)),
@@ -128,7 +128,7 @@ export function PublicSiteFilesSection() {
     mutationFn: deletePublicSiteFile,
     onSuccess: () => {
       setDeleteTarget(null)
-      toast.success('文件已删除')
+      toast.success('文档已删除')
       return refreshFiles()
     },
     onError: (error) => toast.error(publicSiteFileErrorMessage(error)),
@@ -145,7 +145,7 @@ export function PublicSiteFilesSection() {
       <SettingsPageActionsPortal>
         <Button size='sm' onClick={() => setDialog({})} disabled={busy}>
           <Plus data-icon='inline-start' />
-          添加文件
+          添加文档
         </Button>
       </SettingsPageActionsPortal>
       <form
@@ -153,8 +153,8 @@ export function PublicSiteFilesSection() {
         onSubmit={search}
       >
         <Input
-          aria-label='搜索文件名、路由或目录'
-          placeholder='搜索文件名、路由或目录'
+          aria-label='搜索文档名、路由或目录'
+          placeholder='搜索文档名、路由或目录'
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
         />
@@ -167,7 +167,7 @@ export function PublicSiteFilesSection() {
         <Table aria-label='文档'>
           <TableHeader>
             <TableRow>
-              <TableHead className='pl-4'>文件名</TableHead>
+              <TableHead className='pl-4'>文档名</TableHead>
               <TableHead>路由</TableHead>
               <TableHead>目录</TableHead>
               <TableHead>优先级</TableHead>
@@ -184,7 +184,7 @@ export function PublicSiteFilesSection() {
                     className='text-muted-foreground inline-flex items-center gap-2'
                     role='status'
                   >
-                    <Spinner /> 加载文件中
+                    <Spinner /> 加载文档中
                   </span>
                 </TableCell>
               </TableRow>
@@ -212,7 +212,7 @@ export function PublicSiteFilesSection() {
                   colSpan={7}
                   className='text-muted-foreground py-8 text-center'
                 >
-                  {keyword ? '未找到匹配的文件' : '暂无文件'}
+                  {keyword ? '未找到匹配的文档' : '暂无文档'}
                 </TableCell>
               </TableRow>
             )}
@@ -306,7 +306,7 @@ export function PublicSiteFilesSection() {
           <div className='text-muted-foreground flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between'>
             <span aria-live='polite' className='tabular-nums'>
               {files.data
-                ? `共 ${total} 个文件 · 第 ${page} / ${totalPages} 页`
+                ? `共 ${total} 个文档 · 第 ${page} / ${totalPages} 页`
                 : '正在加载分页信息'}
             </span>
             <div className='flex items-center justify-between gap-3 sm:justify-end'>
@@ -374,8 +374,8 @@ export function PublicSiteFilesSection() {
         onOpenChange={(open) => {
           if (!open && !remove.isPending) setDeleteTarget(null)
         }}
-        title='删除文件'
-        desc={`确定删除「${deleteTarget?.name ?? ''}」？删除后，该路由将不再提供此文件。`}
+        title='删除文档'
+        desc={`确定删除「${deleteTarget?.name ?? ''}」？删除后，该路由将不再提供此文档。`}
         cancelBtnText='取消'
         confirmText='删除'
         destructive

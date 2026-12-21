@@ -1,12 +1,15 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -15,7 +18,7 @@ const (
 	BillingSourceSubscription = "subscription"
 )
 
-// PreConsumeBilling 根据用户计费偏好创建 BillingSession 并执行预扣费。
+// PreConsumeBilling 根据实际定价分组创建 BillingSession 并执行预扣费。
 // 会话存储在 relayInfo.Billing 上，供后续 Settle / Refund 使用。
 func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycommon.RelayInfo) *types.NewAPIError {
 	if relayInfo != nil && relayInfo.QuotaClamp != nil {
@@ -93,6 +96,47 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 	quotaDelta := actualQuota - relayInfo.FinalPreConsumedQuota
 	if quotaDelta != 0 {
 		return PostConsumeQuota(relayInfo, quotaDelta, relayInfo.FinalPreConsumedQuota, true)
+	}
+	return nil
+}
+
+// ReserveGroupBilling is shared by synchronous and asynchronous relays. Keep
+// one wallet reservation across ordinary groups. When the business funding
+// source changes, replace that reservation while retaining the API-key hold.
+func ReserveGroupBilling(c *gin.Context, info *relaycommon.RelayInfo, quota int, free bool) *types.NewAPIError {
+	if current, ok := info.Billing.(*BillingSession); ok {
+		sub, wasSubscription := current.funding.(*SubscriptionFunding)
+		isSubscription := ratio_setting.IsSubscriptionGroup(info.UsingGroup)
+		fundingChanged := current.funding == nil || wasSubscription != isSubscription ||
+			wasSubscription && (sub.groupID != ratio_setting.PricingGroupID(info.UsingGroup) || sub.modelName != info.OriginModelName)
+		if free {
+			return current.SwitchFunding(c, nil, 0)
+		}
+		if fundingChanged {
+			var funding FundingSource
+			if isSubscription {
+				funding = &SubscriptionFunding{
+					requestId: common.GetUUID(), userId: info.UserId, groupID: ratio_setting.PricingGroupID(info.UsingGroup),
+					modelName: info.OriginModelName,
+				}
+			} else {
+				funding = &WalletFunding{userId: info.UserId}
+			}
+			return current.SwitchFunding(c, funding, quota)
+		}
+	}
+	if free {
+		return nil
+	}
+	if info.Billing == nil {
+		return PreConsumeBilling(c, quota, info)
+	}
+	if err := info.Billing.Reserve(quota); err != nil {
+		var apiErr *types.NewAPIError
+		if errors.As(err, &apiErr) {
+			return apiErr
+		}
+		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
 	return nil
 }

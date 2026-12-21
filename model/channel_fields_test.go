@@ -40,19 +40,34 @@ func TestChannelEstimateCostCNYUsesUpstreamCreditPurchaseMode(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			channel := &Channel{PriceMultiplier: 0.2, PriceMultiplierMode: tt.mode}
-			cost := channel.EstimateCostCNY(25, 175)
+			cost := channel.EstimateCostCNY(25, 175, 10)
 			require.NotNil(t, cost)
 			assert.InDelta(t, tt.want, *cost, 1e-9)
 		})
 	}
 }
 
+func TestChannelEstimateCostCNYUsesPerRequestPriceWithoutMultiplier(t *testing.T) {
+	channel := &Channel{
+		PriceMultiplier:     100,
+		PriceMultiplierMode: ChannelPriceMultiplierModeCount,
+		PricePerRequestCNY:  0.005,
+	}
+	cost := channel.EstimateCostCNY(25, 175, 10)
+	require.NotNil(t, cost)
+	assert.InDelta(t, 0.05, *cost, 1e-9)
+	assert.Nil(t, channel.EstimateCostCNY(25, 175, -1))
+
+	channel.PricePerRequestCNY = 0
+	assert.Nil(t, channel.EstimateCostCNY(25, 175, 10))
+}
+
 func TestChannelEstimateCostCNYRejectsInvalidAmounts(t *testing.T) {
 	channel := &Channel{PriceMultiplier: 0.2}
 	for _, base := range []float64{-1, math.Inf(1), math.NaN()} {
-		assert.Nil(t, channel.EstimateCostCNY(base, base))
+		assert.Nil(t, channel.EstimateCostCNY(base, base, 1))
 	}
-	cost := channel.EstimateCostCNY(0, 0)
+	cost := channel.EstimateCostCNY(0, 0, 1)
 	require.NotNil(t, cost)
 	assert.Zero(t, *cost)
 }

@@ -16,12 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Search, Copy, Check, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Search, ReceiptText, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Dialog } from '@/components/dialog'
-import { StatusBadge } from '@/components/status-badge'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,8 +31,13 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -44,16 +47,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
-import {
-  getStatusConfig,
-  getPaymentMethodName,
-  formatTimestamp,
-} from '../../lib/billing'
-import { formatCurrency } from '../../lib/format'
+import { BillingHistoryRow } from './billing-history-row'
 
 interface BillingHistoryDialogProps {
   open: boolean
@@ -65,13 +62,14 @@ export function BillingHistoryDialog({
   onOpenChange,
 }: BillingHistoryDialogProps) {
   const { t } = useTranslation()
+  const isSystemConfigLoading = useSystemConfigStore((state) => state.loading)
   const {
     records,
     total,
     page,
     pageSize,
     keyword,
-    loading,
+    loading: ordersLoading,
     completing,
     isAdmin,
     handlePageChange,
@@ -81,8 +79,8 @@ export function BillingHistoryDialog({
   } = useBillingHistory()
 
   const [confirmTradeNo, setConfirmTradeNo] = useState<string | null>(null)
-  const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
 
+  const loading = ordersLoading || isSystemConfigLoading
   const totalPages = Math.ceil(total / pageSize)
 
   const handleConfirmComplete = async () => {
@@ -96,74 +94,42 @@ export function BillingHistoryDialog({
 
   return (
     <>
-      <Dialog
-        open={open}
-        onOpenChange={onOpenChange}
-        title={t('Billing History')}
-        description={t(
-          'View your topup transaction records and payment history'
-        )}
-        contentClassName='flex max-h-[calc(100dvh-2rem)] flex-col max-sm:w-screen max-sm:max-w-none max-sm:rounded-none max-sm:p-4 sm:max-w-4xl'
-        contentHeight='auto'
-        bodyClassName='space-y-3'
-      >
-        <div className='min-h-0 space-y-3'>
-          {/* Search and Filter Bar */}
-          <div className='flex items-center gap-2'>
-            <div className='relative flex-1'>
-              <Search className='text-muted-foreground absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2' />
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          initialFocus={false}
+          className='flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-w-[min(62rem,calc(100vw-3rem))] sm:px-7 sm:py-6 [&_[data-slot=dialog-close]]:top-5 [&_[data-slot=dialog-close]]:right-4 sm:[&_[data-slot=dialog-close]]:top-7 sm:[&_[data-slot=dialog-close]]:right-6'
+        >
+          <DialogHeader className='mb-4 shrink-0 gap-4 sm:mb-5 sm:flex-row sm:items-center sm:justify-between'>
+            <DialogTitle className='flex items-center gap-3 text-xl font-semibold'>
+              <span className='bg-primary/10 text-primary grid size-9 place-items-center rounded-lg'>
+                <ReceiptText className='size-5' aria-hidden='true' />
+              </span>
+              {t('Order History')}
+            </DialogTitle>
+            <div className='relative w-full sm:mr-10 sm:w-64'>
+              <Search
+                className='text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2'
+                aria-hidden='true'
+              />
               <Input
+                type='search'
+                aria-label={t('Search by order number...')}
                 placeholder={t('Search by order number...')}
                 value={keyword}
                 onChange={(e) => handleSearch(e.target.value)}
                 className='h-9 pl-10'
               />
             </div>
-            <Select
-              items={[
-                { value: '10', label: t('10 / page') },
-                { value: '20', label: t('20 / page') },
-                { value: '50', label: t('50 / page') },
-                { value: '100', label: t('100 / page') },
-              ]}
-              value={pageSize.toString()}
-              onValueChange={(value) =>
-                value !== null && handlePageSizeChange(Number.parseInt(value))
-              }
-            >
-              <SelectTrigger className='h-9 w-[92px] sm:w-32'>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger={false}>
-                <SelectGroup>
-                  <SelectItem value='10'>{t('10 / page')}</SelectItem>
-                  <SelectItem value='20'>{t('20 / page')}</SelectItem>
-                  <SelectItem value='50'>{t('50 / page')}</SelectItem>
-                  <SelectItem value='100'>{t('100 / page')}</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Records List */}
-          <div className='max-h-[min(54vh,520px)] overflow-y-auto pr-1'>
+          </DialogHeader>
+          <div className='min-h-0 overflow-y-auto overscroll-contain max-sm:flex-1'>
             {loading && (
-              <div className='space-y-3'>
-                {['one', 'two', 'three', 'four', 'five'].map((skeleton) => (
-                  <div key={skeleton} className='rounded-lg border p-3 sm:p-4'>
-                    <div className='flex items-start justify-between'>
-                      <div className='flex-1 space-y-2'>
-                        <Skeleton className='h-4 w-48' />
-                        <Skeleton className='h-3 w-32' />
-                      </div>
-                      <Skeleton className='h-5 w-16' />
-                    </div>
-                    <div className='mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4'>
-                      <Skeleton className='h-3 w-full' />
-                      <Skeleton className='h-3 w-full' />
-                      <Skeleton className='h-3 w-full' />
-                    </div>
-                  </div>
+              <div
+                className='space-y-3 py-2'
+                aria-label={t('Loading...')}
+                role='status'
+              >
+                {[1, 2, 3, 4].map((skeleton) => (
+                  <Skeleton key={skeleton} className='h-16 w-full' />
                 ))}
               </div>
             )}
@@ -180,156 +146,105 @@ export function BillingHistoryDialog({
               </div>
             )}
             {!loading && records.length > 0 && (
-              <div className='space-y-3'>
-                {records.map((record) => {
-                  const statusConfig = getStatusConfig(record.status)
-                  return (
-                    <div
-                      key={record.id}
-                      className='rounded-lg border p-3 sm:p-4'
+              <table
+                aria-label={t('Order History')}
+                className='w-full text-sm max-lg:block lg:table-fixed'
+              >
+                <thead className='bg-muted text-muted-foreground sticky top-0 z-10 text-left text-xs max-lg:sr-only [&_th]:h-10 [&_th]:font-medium'>
+                  <tr>
+                    <th scope='col' className='w-[25%] rounded-l-lg pl-4'>
+                      {t('Order time')} / {t('Order number')}
+                    </th>
+                    <th scope='col' className='w-[18%]'>
+                      {t('Payment Method')}
+                    </th>
+                    <th scope='col' className='text-right'>
+                      {t('Top-up amount')}
+                    </th>
+                    <th scope='col' className='text-right'>
+                      {t('Payment amount')}
+                    </th>
+                    <th scope='col' className='w-[16%] text-center'>
+                      {t('Status')}
+                    </th>
+                    <th
+                      scope='col'
+                      className='w-[16%] rounded-r-lg pr-4 text-right'
                     >
-                      {/* Header Row */}
-                      <div className='flex items-start justify-between gap-2'>
-                        <div className='flex-1 space-y-1'>
-                          <div className='flex min-w-0 items-center gap-2'>
-                            <code className='text-foreground truncate font-mono text-sm'>
-                              {record.trade_no}
-                            </code>
-                            <Button
-                              variant='ghost'
-                              size='sm'
-                              className='h-5 w-5 p-0'
-                              onClick={() => copyToClipboard(record.trade_no)}
-                            >
-                              {copiedText === record.trade_no ? (
-                                <Check className='h-3 w-3' />
-                              ) : (
-                                <Copy className='h-3 w-3' />
-                              )}
-                            </Button>
-                            {isAdmin && record.user_id != null && (
-                              <StatusBadge
-                                label={`${t('User ID')}: ${record.user_id}`}
-                                variant='neutral'
-                                size='sm'
-                                copyText={String(record.user_id)}
-                              />
-                            )}
-                          </div>
-                          <div className='text-muted-foreground text-xs'>
-                            {formatTimestamp(record.create_time)}
-                          </div>
-                        </div>
-                        <StatusBadge
-                          label={statusConfig.label}
-                          variant={statusConfig.variant}
-                          showDot
-                          copyable={false}
-                        />
-                      </div>
-
-                      {/* Details Grid */}
-                      <div className='mt-3 grid grid-cols-2 gap-3 sm:mt-4 sm:grid-cols-3 sm:gap-4'>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
-                            {t('Payment Method')}
-                          </Label>
-                          <div className='text-sm font-medium'>
-                            {getPaymentMethodName(record.payment_method, t)}
-                          </div>
-                        </div>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
-                            {t('Amount')}
-                          </Label>
-                          <div className='text-sm font-semibold'>
-                            {(record.credited_quota != null &&
-                              (record.status === 'success' ||
-                                record.credited_quota > 0)) ||
-                            record.payment_method === 'creem'
-                              ? formatQuotaWithCurrency(
-                                  record.credited_quota ?? record.amount,
-                                  {
-                                    digitsLarge: 2,
-                                    digitsSmall: 2,
-                                    abbreviate: false,
-                                  }
-                                )
-                              : formatCurrencyFromUSD(record.amount, {
-                                  digitsLarge: 2,
-                                  digitsSmall: 2,
-                                  abbreviate: false,
-                                })}
-                          </div>
-                        </div>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
-                            {t('Payment')}
-                          </Label>
-                          <div className='text-sm font-semibold text-red-600'>
-                            {formatCurrency(
-                              record.money,
-                              record.payment_currency
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Admin Actions */}
-                      {isAdmin && record.status === 'pending' && (
-                        <div className='mt-4 flex justify-end'>
-                          <Button
-                            size='sm'
-                            variant='outline'
-                            onClick={() => setConfirmTradeNo(record.trade_no)}
-                            disabled={completing}
-                          >
-                            {t('Complete Order')}
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
+                      {t('Actions')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className='max-lg:block'>
+                  {records.map((record) => (
+                    <BillingHistoryRow
+                      key={record.id}
+                      record={record}
+                      isAdmin={isAdmin}
+                      onComplete={setConfirmTradeNo}
+                    />
+                  ))}
+                </tbody>
+              </table>
             )}
           </div>
-
-          {/* Pagination */}
-          {!loading && records.length > 0 && (
-            <div className='flex flex-col items-center gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
-              <div className='text-muted-foreground text-xs sm:text-sm'>
-                {t('Showing')} {(page - 1) * pageSize + 1}-
-                {Math.min(page * pageSize, total)} {t('of')} {total}
-              </div>
+          {total > 0 && (
+            <div className='flex w-full shrink-0 flex-wrap items-center justify-between gap-2 border-t pt-4'>
+              <span className='text-muted-foreground text-xs tabular-nums sm:text-sm'>
+                {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} /{' '}
+                {total}
+              </span>
               <div className='flex items-center gap-2'>
+                <Select
+                  items={[
+                    { value: '10', label: t('10 / page') },
+                    { value: '20', label: t('20 / page') },
+                    { value: '50', label: t('50 / page') },
+                    { value: '100', label: t('100 / page') },
+                  ]}
+                  value={pageSize.toString()}
+                  onValueChange={(value) =>
+                    value !== null &&
+                    handlePageSizeChange(Number.parseInt(value))
+                  }
+                >
+                  <SelectTrigger className='h-8 w-[92px] sm:w-28'>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent alignItemWithTrigger={false}>
+                    <SelectGroup>
+                      <SelectItem value='10'>{t('10 / page')}</SelectItem>
+                      <SelectItem value='20'>{t('20 / page')}</SelectItem>
+                      <SelectItem value='50'>{t('50 / page')}</SelectItem>
+                      <SelectItem value='100'>{t('100 / page')}</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
                 <Button
                   variant='outline'
-                  size='sm'
+                  size='icon'
+                  aria-label={t('Previous page')}
                   onClick={() => handlePageChange(page - 1)}
-                  disabled={page <= 1}
-                  className='h-8 w-8 p-0'
+                  disabled={loading || page <= 1}
                 >
-                  <ChevronLeft className='h-4 w-4' />
+                  <ChevronLeft />
                 </Button>
-                <div className='text-muted-foreground flex items-center gap-1 text-sm'>
-                  <span className='font-medium'>{page}</span>
-                  <span>/</span>
-                  <span>{totalPages}</span>
-                </div>
+                <span className='text-muted-foreground text-sm tabular-nums'>
+                  {page} / {totalPages}
+                </span>
                 <Button
                   variant='outline'
-                  size='sm'
+                  size='icon'
+                  aria-label={t('Next page')}
                   onClick={() => handlePageChange(page + 1)}
-                  disabled={page >= totalPages}
-                  className='h-8 w-8 p-0'
+                  disabled={loading || page >= totalPages}
                 >
-                  <ChevronRight className='h-4 w-4' />
+                  <ChevronRight />
                 </Button>
               </div>
             </div>
           )}
-        </div>
+        </DialogContent>
       </Dialog>
 
       {/* Confirm Complete Order Dialog */}

@@ -18,7 +18,9 @@ import (
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
@@ -167,7 +169,19 @@ func getModelListGroups(c *gin.Context) ([]string, error) {
 			return nil, err
 		}
 	}
-	return []string{userGroup}, nil
+	order := ratio_setting.GetPricingGroupOrder()
+	access, err := service.LoadSubscriptionAccess(c.GetInt("id"), order)
+	if err != nil {
+		return nil, err
+	}
+	available := access.PricingGroups(userGroup, false)
+	groups := make([]string, 0, len(available))
+	for _, id := range order {
+		if _, ok := available[id]; ok {
+			groups = append(groups, id)
+		}
+	}
+	return groups, nil
 }
 
 func getTokenVisibleModels(c *gin.Context) ([]string, map[string][]string, error) {

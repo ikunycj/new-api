@@ -17,6 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
+import { useTour } from '@/features/onboarding/tour-provider'
+import { useOnboardingStore } from '@/stores/onboarding-store'
 
 import { ApiKeysDeleteDialog } from './api-keys-delete-dialog'
 import { ApiKeysMutateDrawer } from './api-keys-mutate-drawer'
@@ -25,6 +27,8 @@ import { ApiKeyAvailabilityDialog } from './dialogs/api-key-availability-dialog'
 import { CCSwitchDialog } from './dialogs/cc-switch-dialog'
 
 export function ApiKeysDialogs() {
+  const tour = useTour()
+  const importing = useOnboardingStore((s) => s.progress?.keys === 'import')
   const { open, setOpen, currentRow, resolvedKey, setResolvedKey } =
     useApiKeys()
   const { serverAddress } = useChatPresets()
@@ -48,12 +52,12 @@ export function ApiKeysDialogs() {
       />
       <ApiKeysDeleteDialog />
       <CCSwitchDialog
+        tour={importing ? tour : undefined}
         open={open === 'cc-switch'}
         onOpenChange={handleCredentialDialogOpenChange}
         apiKey={currentRow}
         apiBaseUrl={apiBaseUrl}
         serverAddress={normalizedServerAddress}
-        tokenKey={resolvedKey}
       />
       <ApiKeyAvailabilityDialog
         open={open === 'api-test'}

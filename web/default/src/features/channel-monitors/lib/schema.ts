@@ -23,8 +23,11 @@ export const channelMonitorFormSchema = z.object({
   test_model: z
     .string()
     .trim()
-    .min(1, '请输入测试模型')
-    .max(200, '测试模型不能超过 200 个字符'),
+    .min(1, '请选择或输入测试模型')
+    .refine(
+      (value) => new TextEncoder().encode(value).length <= 200,
+      '测试模型不能超过 200 字节'
+    ),
   interval_seconds: z.coerce
     .number('请输入数字')
     .int('请输入整数')
@@ -36,7 +39,6 @@ export const channelMonitorFormSchema = z.object({
     .min(1, '请求超时不能少于 1 秒')
     .max(120, '请求超时不能超过 120 秒'),
   enabled: z.boolean(),
-  visible: z.boolean(),
   availability_boost_percent: z.coerce
     .number('请输入数字')
     .min(0, '可用率加成必须在 0 到 100 之间')
@@ -50,7 +52,6 @@ export const channelMonitorFormDefaults: ChannelMonitorFormInput = {
   test_model: '',
   interval_seconds: 300,
   timeout_seconds: 15,
-  enabled: true,
-  visible: true,
+  enabled: false,
   availability_boost_percent: 0,
 }

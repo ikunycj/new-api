@@ -15,7 +15,6 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -48,7 +47,6 @@ func newOrderedRoutingBillingInfo(userID int) *relaycommon.RelayInfo {
 		OriginModelName: "ordered-routing-price",
 		IsPlayground:    true,
 		ForcePreConsume: true,
-		UserSetting:     dto.UserSetting{BillingPreference: "wallet_only"},
 	}
 }
 
@@ -143,11 +141,11 @@ func TestShouldRetryRespectsSpecificChannelSelection(t *testing.T) {
 }
 
 func TestReserveRelayGroupBillingCreatesSessionForFreeToPaidFallback(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
 	withOrderedRoutingBillingSettings(t)
 	savedBillingRate := operation_setting.USDExchangeRate
 	t.Cleanup(func() { operation_setting.USDExchangeRate = savedBillingRate })
 	operation_setting.USDExchangeRate = 7.3
-	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.Create(&model.User{
 		Id:       40001,
 		Username: "routing-free-paid",
@@ -178,8 +176,8 @@ func TestReserveRelayGroupBillingCreatesSessionForFreeToPaidFallback(t *testing.
 }
 
 func TestReserveRelayGroupBillingRejectsUnaffordableHigherFallback(t *testing.T) {
-	withOrderedRoutingBillingSettings(t)
 	db := setupModelListControllerTestDB(t)
+	withOrderedRoutingBillingSettings(t)
 	require.NoError(t, db.Create(&model.User{
 		Id:       40002,
 		Username: "routing-insufficient",
@@ -220,8 +218,8 @@ func TestReserveRelayGroupBillingRefreshesTieredSnapshotOnFallback(t *testing.T)
 		"billing_setting.billing_mode": `{"ordered-routing-tiered":"tiered_expr"}`,
 		"billing_setting.billing_expr": `{"ordered-routing-tiered":"tier(\"base\", p * 2 + c * 4)"}`,
 	}))
-	withOrderedRoutingBillingSettings(t)
 	db := setupModelListControllerTestDB(t)
+	withOrderedRoutingBillingSettings(t)
 	require.NoError(t, db.Create(&model.User{
 		Id:       40003,
 		Username: "routing-tiered",

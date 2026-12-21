@@ -201,3 +201,26 @@ describe('API key routing form mapping', () => {
     assert.deepEqual(payload.group_candidates, ['claude-low', 'openai-low'])
   })
 })
+
+test('mixed keys preserve routing order while the switch only prohibits mixed types', () => {
+  const groups = {
+    standard: { group_type: 'normal' },
+    pro: { group_type: 'subscription' },
+    plus: { group_type: 'subscription' },
+  } as const
+  const mixed = formValues(['pro', 'standard', 'plus'])
+  const enabled = getApiKeyFormSchema(identityT, {
+    groups,
+    allowMixedGroups: true,
+  })
+  const disabled = getApiKeyFormSchema(identityT, {
+    groups,
+    allowMixedGroups: false,
+  })
+  assert.deepEqual(
+    transformFormDataToPayload(enabled.parse(mixed)).group_candidates,
+    ['pro', 'standard', 'plus']
+  )
+  assert.equal(disabled.safeParse(mixed).success, false)
+  assert.equal(disabled.safeParse(formValues(['plus', 'pro'])).success, true)
+})

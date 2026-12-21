@@ -44,16 +44,6 @@ type usageChannelDay usageChannel
 
 func (usageChannelDay) TableName() string { return "usage_channel_day" }
 
-type usageChannelTotal struct {
-	ChannelID int `gorm:"primaryKey;autoIncrement:false"`
-	Tokens    int64
-	BaseUSD   decimal.Decimal `gorm:"type:numeric"`
-	BaseCNY   decimal.Decimal `gorm:"type:numeric"`
-	Unpriced  int64
-}
-
-func (usageChannelTotal) TableName() string { return "usage_channel_total" }
-
 type usageFlow struct {
 	Bucket           int64  `gorm:"primaryKey;autoIncrement:false;index:idx_usage_user_time,priority:2"`
 	UserID           int    `gorm:"primaryKey;autoIncrement:false;index:idx_usage_user_time,priority:1"`
@@ -118,7 +108,7 @@ func CreateLogSchema(db *gorm.DB, activation time.Time) error {
 	from := activation.Truncate(15 * time.Minute).Unix()
 	if err := db.Migrator().CreateTable(
 		&Log{}, &UsageEvent{}, &usageProgress{},
-		&usageChannel{}, &usageChannelDay{}, &usageChannelTotal{},
+		&usageChannel{}, &usageChannelDay{},
 		&usageFlow{}, &usageUserDay{}, &usageModelDay{},
 		&usageCacheMinute{}, &usageFrequency{},
 	); err != nil {

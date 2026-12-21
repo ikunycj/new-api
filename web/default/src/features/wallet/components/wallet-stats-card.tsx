@@ -16,12 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Activity, BarChart3, Gift, WalletCards } from 'lucide-react'
+import { Activity, ChartNoAxesColumn, Eye, EyeOff, Gift } from 'lucide-react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatQuota } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import type { UserWalletData } from '../types'
 
@@ -32,86 +36,160 @@ interface WalletStatsCardProps {
   loading?: boolean
 }
 
-export function WalletStatsCard(props: WalletStatsCardProps) {
-  const { t } = useTranslation()
-  if (props.loading) {
-    return (
-      <div className='grid grid-cols-3 divide-x rounded-lg border'>
-        {['balance', 'usage', 'requests'].map((key) => (
-          <div key={key} className='min-w-0 px-2.5 py-2.5 sm:px-5 sm:py-4'>
-            <Skeleton className='h-3.5 w-full' />
-            <Skeleton className='mt-2 h-6 w-full sm:h-7' />
-            <Skeleton className='mt-1.5 hidden h-3.5 w-24 md:block' />
-          </div>
-        ))}
-      </div>
-    )
-  }
+function WalletIcon() {
+  const id = useId()
+  return (
+    <svg
+      viewBox='0 0 48 48'
+      aria-hidden='true'
+      className='hidden size-12 shrink-0 @2xl:block'
+    >
+      <defs>
+        <linearGradient id={id} x2='.7' y2='1'>
+          <stop stopColor='color-mix(in oklch, var(--ring) 48%, var(--warning))' />
+          <stop offset='1' stopColor='var(--primary)' />
+        </linearGradient>
+        <linearGradient id={`${id}-clasp`} x2='1' y2='.5'>
+          <stop stopColor='color-mix(in oklch, var(--warning) 25%, white)' />
+          <stop offset='1' stopColor='var(--warning)' />
+        </linearGradient>
+      </defs>
+      <path
+        d='M4 16Q4 12 9 11L31 4q4-1 5 3l3 12L4 30Z'
+        fill='color-mix(in oklch,var(--primary) 75%,black)'
+      />
+      <rect
+        x='8'
+        y='13'
+        width='30'
+        height='19'
+        rx='3.2'
+        transform='rotate(-11 8 13)'
+        fill='var(--warning)'
+      />
+      <rect x='4' y='14' width='39' height='29' rx='6' fill={`url(#${id})`} />
+      <path
+        d='M12 20h12'
+        stroke='white'
+        strokeWidth='2.5'
+        strokeLinecap='round'
+        opacity='.82'
+      />
+      <path d='M44 25v11H33a5.5 5.5 0 0 1 0-11Z' fill='black' opacity='.19' />
+      <rect
+        x='28'
+        y='23'
+        width='18'
+        height='11'
+        rx='4'
+        fill={`url(#${id}-clasp)`}
+      />
+      <circle cx='34' cy='28.5' r='1.8' fill='var(--primary)' />
+    </svg>
+  )
+}
 
-  const stats: {
-    label: string
-    value: string
-    description: string
-    detail?: string
-    icon: typeof WalletCards
-    tone: IconBadgeTone
-  }[] = [
+export function WalletStatsCard(props: WalletStatsCardProps) {
+  const { t, i18n } = useTranslation()
+  const [hidden, setHidden] = useState(false)
+  const requestCount = props.user?.request_count ?? 0
+  const bonus = props.lifetimeCampaignBonusQuota ?? 0
+  const stats = [
     {
+      key: 'balance',
       label: t('Current Balance'),
-      value: formatQuota(props.user?.quota ?? 0),
-      description: t('Remaining quota'),
-      detail:
-        props.showCampaignBonus || (props.lifetimeCampaignBonusQuota ?? 0) > 0
-          ? t('Campaign bonus earned: {{amount}}', {
-              amount: formatQuota(props.lifetimeCampaignBonusQuota ?? 0),
-            })
-          : undefined,
-      icon: WalletCards,
-      tone: 'success',
+      value: hidden
+        ? '••••••'
+        : formatQuotaWithCurrency(props.user?.quota ?? 0, {
+            digitsLarge: 2,
+            digitsSmall: 4,
+            minimumFractionDigits: 2,
+            abbreviate: true,
+          }),
+      icon: <WalletIcon />,
     },
     {
-      label: t('Total Usage'),
-      value: formatQuota(props.user?.used_quota ?? 0),
-      description: t('Total consumed quota'),
-      icon: BarChart3,
-      tone: 'info',
+      key: 'usage',
+      label: t('Total spent'),
+      value: formatQuotaWithCurrency(props.user?.used_quota ?? 0, {
+        digitsLarge: 2,
+        digitsSmall: 4,
+        minimumFractionDigits: 2,
+        abbreviate: true,
+      }),
+      icon: (
+        <span className='bg-info/10 dark:text-info hidden size-10.5 shrink-0 place-items-center rounded-md text-[color-mix(in_oklch,var(--info)_62%,var(--foreground))] @3xl:grid'>
+          <ChartNoAxesColumn className='size-6' aria-hidden />
+        </span>
+      ),
     },
     {
+      key: 'requests',
       label: t('API Requests'),
-      value: (props.user?.request_count ?? 0).toLocaleString(),
-      description: t('Total requests made'),
-      icon: Activity,
-      tone: 'chart-4',
+      value: requestCount.toLocaleString(
+        toIntlLocale(i18n.resolvedLanguage || i18n.language)
+      ),
+      icon: (
+        <span className='bg-warning/25 dark:bg-warning/10 dark:text-warning hidden size-10.5 shrink-0 place-items-center rounded-md text-[color-mix(in_oklch,var(--warning)_55%,var(--foreground))] @3xl:grid'>
+          <Activity className='size-5.5' aria-hidden />
+        </span>
+      ),
     },
   ]
 
   return (
-    <div className='grid grid-cols-3 divide-x rounded-lg border'>
-      {stats.map((item) => (
-        <div key={item.label} className='min-w-0 px-2.5 py-2.5 sm:px-5 sm:py-4'>
-          <div className='flex items-center gap-1.5 sm:gap-2.5'>
-            <IconBadge tone={item.tone} size='stat'>
-              <item.icon />
-            </IconBadge>
-            <div className='text-muted-foreground truncate text-[11px] font-medium tracking-wider uppercase sm:text-xs'>
-              {item.label}
+    <div className='bg-card @container rounded-lg border'>
+      <div className='grid min-h-19 grid-cols-[1.25fr_1fr_.9fr] items-center px-1 py-2 @2xl:min-h-22.5 @2xl:grid-cols-[1.14fr_1fr_.86fr] @2xl:px-7'>
+        {stats.map((stat) => (
+          <div
+            key={stat.key}
+            className='not-first:before:border-border relative flex min-w-0 items-center justify-center gap-4 px-1 not-first:before:absolute not-first:before:start-0 not-first:before:h-7.5 not-first:before:border-s @2xl:justify-start @2xl:px-0 @2xl:not-first:ps-[9%] @2xl:not-first:before:h-10 @4xl:not-first:ps-[15%]'
+          >
+            {stat.icon}
+            <div className='min-w-0'>
+              <div className='text-muted-foreground flex items-center gap-1 text-[11px] leading-5 font-medium @xs:text-xs @2xl:text-[13px]'>
+                <span className='truncate' title={stat.label}>
+                  {stat.label}
+                </span>
+                {stat.key === 'balance' && (
+                  <Button
+                    variant='ghost'
+                    size='icon-xs'
+                    className='-my-0.5 shrink-0'
+                    aria-label={hidden ? t('Show balance') : t('Hide balance')}
+                    onClick={() => setHidden(!hidden)}
+                  >
+                    {hidden ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+                  </Button>
+                )}
+              </div>
+              {props.loading ? (
+                <Skeleton className='mt-1 h-6 w-16 @2xl:w-24' />
+              ) : (
+                <div
+                  className={cn(
+                    'mt-0.5 leading-6.5 tracking-tight tabular-nums [overflow-wrap:anywhere]',
+                    stat.key === 'balance'
+                      ? 'text-lg font-bold @xs:text-xl @2xl:text-[28px] @2xl:leading-8'
+                      : 'text-sm font-semibold @xs:text-base @2xl:text-[22px] @2xl:leading-7.5',
+                    stat.value.length > 9 && '@max-2xl:text-xs'
+                  )}
+                >
+                  {stat.value}
+                </div>
+              )}
             </div>
           </div>
-
-          <div className='text-foreground mt-1.5 font-mono text-sm font-bold tracking-tight break-all tabular-nums sm:mt-2.5 sm:text-2xl'>
-            {item.value}
-          </div>
-          <div className='text-muted-foreground/60 mt-1 hidden text-xs md:block'>
-            {item.description}
-          </div>
-          {item.detail ? (
-            <div className='mt-1 flex items-start gap-1 text-[10px] leading-4 text-emerald-600 sm:text-xs dark:text-emerald-400'>
-              <Gift className='mt-0.5 size-3 shrink-0' aria-hidden='true' />
-              <span>{item.detail}</span>
-            </div>
-          ) : null}
+        ))}
+      </div>
+      {!props.loading && (props.showCampaignBonus || bonus > 0) && (
+        <div className='text-muted-foreground -mt-1.5 flex items-center gap-1.5 px-4 pb-3 text-xs @2xl:px-7'>
+          <Gift className='text-primary size-3.5 shrink-0' aria-hidden />
+          {t('Campaign bonus earned: {{amount}}', {
+            amount: hidden ? '••••••' : formatQuota(bonus),
+          })}
         </div>
-      ))}
+      )}
     </div>
   )
 }

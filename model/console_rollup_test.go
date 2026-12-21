@@ -19,7 +19,7 @@ import (
 func setupConsoleSources(t *testing.T, split bool) {
 	t.Helper()
 	setupUsageDatabases(t, split)
-	require.NoError(t, DB.AutoMigrate(&Token{}, &Channel{}, &User{}, &TopUp{}, &UsageIncident{}, &ChannelCostEntry{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
+	require.NoError(t, DB.AutoMigrate(&Token{}, &ChannelPricingGroup{}, &PricingGroup{}, &Channel{}, &User{}, &TopUp{}, &UsageIncident{}, &ChannelCostEntry{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
 	require.NoError(t, CreateLogSchema(LOG_DB, time.Unix(usageTestDay(), 0)))
 }
 
@@ -124,8 +124,9 @@ func TestUsagePublicationAndColdRead(t *testing.T) {
 			assert.Equal(t, int64(10), summary.TotalTokens)
 			usage, err := GetChannelUsageAt([]int{1, 2}, time.Unix(day+3600, 0))
 			require.NoError(t, err)
-			assert.Equal(t, stats.Tokens.Total, usage[1].TotalTokens)
 			assert.Equal(t, stats.Tokens.Total, usage[1].DailyTokens)
+			assert.EqualValues(t, 20, usage[1].DailyCacheInputTokens)
+			assert.EqualValues(t, 8, usage[1].DailyCacheReadTokens)
 			assert.InDelta(t, 10.5, usage[1].DailyBaseCostCNY, 0.00001)
 			var event UsageEvent
 			require.NoError(t, LOG_DB.Where("event_id=?", "charge").First(&event).Error)
@@ -138,13 +139,12 @@ func TestUsagePublicationAndColdRead(t *testing.T) {
 			}).Error)
 			usage, err = GetChannelUsageAt([]int{1, 2}, time.Unix(day+3600, 0))
 			require.NoError(t, err)
-			assert.True(t, usage[1].Coverage.TotalPartial)
 			assert.True(t, usage[1].Coverage.DailyPartial)
-			assert.False(t, usage[1].TotalUnavailable)
-			assert.EqualValues(t, 20, usage[1].TotalTokens)
-			assert.Equal(t, day, usage[1].Coverage.From)
+			assert.False(t, usage[1].DailyUnavailable)
+			assert.EqualValues(t, 20, usage[1].DailyTokens)
+			assert.Equal(t, day, usage[1].Coverage.DailyFrom)
 			assert.Equal(t, day+3600, usage[1].Coverage.Until)
-			assert.False(t, usage[2].Coverage.TotalPartial)
+			assert.False(t, usage[2].Coverage.DailyPartial)
 			stats, err = ReadAdminConsoleStats(t.Context(), day, day+3599)
 			require.NoError(t, err)
 			assert.Equal(t, "partial", stats.Coverage.Status)
@@ -157,6 +157,78 @@ func TestUsagePublicationAndColdRead(t *testing.T) {
 			assert.Equal(t, 3.0, *stats.Performance.AverageResponseSeconds)
 		})
 	}
+}
+
+func TestConsoleOverviewCountModeUsesSuccessfulRequestsWithoutMultiplier(t *testing.T) {
+	setupConsoleSources(t, false)
+	day := usageTestDay()
+	oldRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7
+	t.Cleanup(func() { operation_setting.USDExchangeRate = oldRate })
+	require.NoError(t, DB.Create(&Channel{
+		Id:                  1,
+		Name:                "metered-image",
+		Key:                 "fixture",
+		PriceMultiplier:     100,
+		PriceMultiplierMode: ChannelPriceMultiplierModeCount,
+		PricePerRequestCNY:  0.005,
+	}).Error)
+
+	seedUsage(t, Log{EventID: "count-customer", Type: LogTypeConsume, CreatedAt: day + 60, ChannelId: 1, Quota: int(common.QuotaPerUnit)}, UsageCustomer, "", 1)
+	seedUsage(t, Log{EventID: "count-probe", Type: LogTypeConsume, CreatedAt: day + 120, ChannelId: 1}, UsageProbe, "", 0)
+	seedUsage(t, Log{EventID: "count-failed", Type: LogTypeError, CreatedAt: day + 180, ChannelId: 1}, UsageCustomer, "", 1)
+	_, err := RunConsoleRollup(t.Context(), day+900)
+	require.NoError(t, err)
+
+	stats, err := ReadAdminConsoleStats(t.Context(), day, day+899)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, stats.Requests.Success)
+	assert.EqualValues(t, 1, stats.Requests.Failed)
+	require.NotNil(t, stats.EstimatedNetProfitCNY)
+	assert.InDelta(t, 6.99, *stats.EstimatedNetProfitCNY, 0.00001)
+}
+
+func TestBillingAdjustmentsDoNotAddUpstreamRequests(t *testing.T) {
+	setupConsoleSources(t, false)
+	day := usageTestDay()
+	oldRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7
+	t.Cleanup(func() { operation_setting.USDExchangeRate = oldRate })
+	channel := Channel{
+		Name: "async", Key: "fixture", PriceMultiplier: 0.5,
+		PriceMultiplierMode: ChannelPriceMultiplierModeCount, PricePerRequestCNY: 0.005,
+	}
+	require.NoError(t, DB.Create(&channel).Error)
+	quota := int(common.QuotaPerUnit)
+	seedUsage(t, Log{EventID: "task:charge:example", Type: LogTypeConsume, CreatedAt: day + 60, ChannelId: channel.Id, Quota: quota}, UsageCustomer, "", 1)
+	require.NoError(t, recordUsage(&Log{Type: LogTypeConsume, CreatedAt: day + 120, ChannelId: channel.Id, Quota: quota}, UsageCustomer, "", map[string]any{"violation_fee": true, "group_ratio": 1.0}))
+	seedUsage(t, Log{EventID: fmt.Sprintf("task:settle:example:%d:%d", quota, 2*quota), Type: LogTypeConsume, CreatedAt: day + 960, ChannelId: channel.Id, Quota: quota}, UsageCustomer, "", 1)
+	_, err := RunConsoleRollup(t.Context(), day+1800)
+	require.NoError(t, err)
+
+	usage, err := GetChannelUsageAt([]int{channel.Id}, time.Unix(day+1800, 0))
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, usage[channel.Id].DailyRequests)
+	result, err := GetChannelReconciliation(channel.Id, day, day+1800)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, result.Summary.Requests)
+	assert.Equal(t, 3.0, result.Summary.UserChargeUSD)
+	require.NotNil(t, result.Summary.EstimatedCostUSD)
+	assert.InDelta(t, 0.005/7, *result.Summary.EstimatedCostUSD, 1e-9)
+
+	stats, err := ReadAdminConsoleStats(t.Context(), day, day+1799)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, stats.Requests.Success)
+	require.NotNil(t, stats.EstimatedNetProfitCNY)
+	assert.InDelta(t, 21-0.005, *stats.EstimatedNetProfitCNY, 1e-9)
+
+	// A settlement-only interval still has a procurement cost in multiplier modes.
+	require.NoError(t, DB.Model(&channel).Update("price_multiplier_mode", ChannelPriceMultiplierModeCNY).Error)
+	stats, err = ReadAdminConsoleStats(t.Context(), day+900, day+1799)
+	require.NoError(t, err)
+	assert.Zero(t, stats.Requests.Success)
+	require.NotNil(t, stats.EstimatedNetProfitCNY)
+	assert.InDelta(t, 3.5, *stats.EstimatedNetProfitCNY, 1e-9)
 }
 
 func TestUsageAtomicLogFailure(t *testing.T) {
@@ -188,7 +260,7 @@ func TestUsageFreshDatabaseLayout(t *testing.T) {
 			require.True(t, LOG_DB.Migrator().HasIndex(&UsageEvent{}, "idx_usage_span"))
 			var tables []string
 			require.NoError(t, LOG_DB.Raw("SELECT tablename FROM pg_tables WHERE schemaname=current_schema() AND tablename LIKE 'usage_%' AND tablename <> 'usage_incidents'").Scan(&tables).Error)
-			assert.ElementsMatch(t, []string{"usage_events", "usage_progress", "usage_channel_15m", "usage_channel_day", "usage_channel_total", "usage_user_day", "usage_model_day", "usage_flow_15m", "usage_cache_minute", "usage_frequency_15m"}, tables)
+			assert.ElementsMatch(t, []string{"usage_events", "usage_progress", "usage_channel_15m", "usage_channel_day", "usage_user_day", "usage_model_day", "usage_flow_15m", "usage_cache_minute", "usage_frequency_15m"}, tables)
 			var before, after usageProgress
 			require.NoError(t, LOG_DB.First(&before, 1).Error)
 			require.Positive(t, before.FromAt)

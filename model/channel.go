@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -42,54 +43,55 @@ type Channel struct {
 	Balance            float64 `json:"balance"` // in USD
 	BalanceUpdatedTime int64   `json:"balance_updated_time" gorm:"bigint"`
 	Models             string  `json:"models"`
-	Group              string  `json:"group" gorm:"type:varchar(64)"`
+	Group              string  `json:"group" gorm:"-"`
 	UsedQuota          int64   `json:"used_quota" gorm:"bigint;default:0"`
 	ModelMapping       *string `json:"model_mapping" gorm:"type:text"`
 	//MaxInputTokens     *int    `json:"max_input_tokens" gorm:"default:0"`
-	StatusCodeMapping           *string               `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
-	AutoBan                     *int                  `json:"auto_ban" gorm:"default:0"`
-	NotifyOnStatusChange        *bool                 `json:"notify_on_status_change"`
-	AutoProbeEnabled            *bool                 `json:"auto_probe_enabled"`
-	ProbePeriodMinutes          int                   `json:"probe_period_minutes"`
-	ProbeRandomDelayEnabled     bool                  `json:"probe_random_delay_enabled"`
-	ProbeStreamEnabled          bool                  `json:"probe_stream_enabled"`
-	IQProbeEnabled              bool                  `json:"iq_probe_enabled"`
-	IQProbePeriodMinutes        int                   `json:"iq_probe_period_minutes"`
-	IQProbeEngine               string                `json:"-" gorm:"type:varchar(16)"`
-	IQProbeSampleCount          int                   `json:"iq_probe_sample_count"`
-	IQAutoDisableDegraded       bool                  `json:"iq_auto_disable_degraded"`
-	IQTestConfidence            *float64              `json:"iq_test_confidence" gorm:"-"`
-	IQProbePrediction           string                `json:"iq_probe_prediction" gorm:"-"`
-	IQProbeConfidence           *float64              `json:"iq_probe_confidence,omitempty" gorm:"-"`
-	IQProbeModelConfidences     map[string]float64    `json:"iq_probe_model_confidences" gorm:"-"`
-	IQProbeAt                   int64                 `json:"iq_probe_at" gorm:"-"`
-	UpstreamMaxRetries          *int                  `json:"upstream_max_retries"`
-	MaxConcurrency              *int                  `json:"max_concurrency"`
-	CurrentConcurrency          int                   `json:"current_concurrency" gorm:"-"`
-	PriceMultiplier             float64               `json:"price_multiplier"`
-	PriceMultiplierAutoSync     bool                  `json:"price_multiplier_auto_sync" gorm:"not null;default:false"`
-	PriceMultiplierCheckedAt    int64                 `json:"price_multiplier_checked_at" gorm:"not null;default:0"`
-	PriceMultiplierSyncError    string                `json:"price_multiplier_sync_error" gorm:"not null;default:''"`
-	PriceMultiplierMode         string                `json:"price_multiplier_mode" gorm:"type:varchar(16)"`
-	UsageCoverage               *ChannelUsageCoverage `json:"usage_coverage,omitempty" gorm:"-"`
-	DailyTokens                 *int64                `json:"daily_tokens" gorm:"-"`
-	TotalTokens                 *int64                `json:"total_tokens" gorm:"-"`
-	DailyCostCNY                *float64              `json:"daily_cost_cny" gorm:"-"`
-	TotalCostCNY                *float64              `json:"total_cost_cny" gorm:"-"`
-	ForcePriority               *bool                 `json:"force_priority"`
-	ForcePriorityScope          string                `json:"force_priority_scope" gorm:"type:varchar(16)"`
-	PreviousDayProbeSuccessRate float64               `json:"previous_day_probe_success_rate" gorm:"-"`
-	PreviousDayProbeSampleCount int                   `json:"-" gorm:"-"`
-	PreviousDayAverageTTFTMs    float64               `json:"previous_day_average_ttft_ms" gorm:"-"`
-	PriorityScore               *float64              `json:"priority_score,omitempty" gorm:"-"`
-	OtherInfo                   string                `json:"other_info"`
-	Tag                         *string               `json:"tag" gorm:"index"`
-	TagInherited                bool                  `json:"tag_inherited,omitempty" gorm:"-"`
-	RemarkInherited             bool                  `json:"remark_inherited,omitempty" gorm:"-"`
-	Setting                     *string               `json:"setting" gorm:"type:text"` // 渠道额外设置
-	ParamOverride               *string               `json:"param_override" gorm:"type:text"`
-	HeaderOverride              *string               `json:"header_override" gorm:"type:text"`
-	Remark                      *string               `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
+	StatusCodeMapping        *string               `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
+	AutoBan                  *int                  `json:"auto_ban" gorm:"default:0"`
+	NotifyOnStatusChange     *bool                 `json:"notify_on_status_change"`
+	AutoProbeEnabled         *bool                 `json:"auto_probe_enabled"`
+	ProbePeriodMinutes       int                   `json:"probe_period_minutes"`
+	ProbeRandomDelayEnabled  bool                  `json:"probe_random_delay_enabled"`
+	ProbeStreamEnabled       bool                  `json:"probe_stream_enabled"`
+	IQProbeEnabled           bool                  `json:"iq_probe_enabled"`
+	IQProbePeriodMinutes     int                   `json:"iq_probe_period_minutes"`
+	IQProbeEngine            string                `json:"-" gorm:"type:varchar(16)"`
+	IQProbeSampleCount       int                   `json:"iq_probe_sample_count"`
+	IQAutoDisableDegraded    bool                  `json:"iq_auto_disable_degraded"`
+	IQTestConfidence         *float64              `json:"iq_test_confidence" gorm:"-"`
+	IQProbePrediction        string                `json:"iq_probe_prediction" gorm:"-"`
+	IQProbeConfidence        *float64              `json:"iq_probe_confidence,omitempty" gorm:"-"`
+	IQProbeModelConfidences  map[string]float64    `json:"iq_probe_model_confidences" gorm:"-"`
+	IQProbeAt                int64                 `json:"iq_probe_at" gorm:"-"`
+	UpstreamMaxRetries       *int                  `json:"upstream_max_retries"`
+	MaxConcurrency           *int                  `json:"max_concurrency"`
+	CurrentConcurrency       int                   `json:"current_concurrency" gorm:"-"`
+	PriceMultiplier          float64               `json:"price_multiplier"`
+	PriceMultiplierAutoSync  bool                  `json:"price_multiplier_auto_sync" gorm:"not null;default:false"`
+	PriceMultiplierCheckedAt int64                 `json:"price_multiplier_checked_at" gorm:"not null;default:0"`
+	PriceMultiplierSyncError string                `json:"price_multiplier_sync_error" gorm:"not null;default:''"`
+	PriceMultiplierMode      string                `json:"price_multiplier_mode" gorm:"type:varchar(16)"`
+	PricePerRequestCNY       float64               `json:"price_per_request_cny" gorm:"not null;default:0"`
+	UsageCoverage            *ChannelUsageCoverage `json:"usage_coverage,omitempty" gorm:"-"`
+	DailyTokens              *int64                `json:"daily_tokens" gorm:"-"`
+	DailyCacheInputTokens    *int64                `json:"daily_cache_input_tokens" gorm:"-"`
+	DailyCacheReadTokens     *int64                `json:"daily_cache_read_tokens" gorm:"-"`
+	DailyCostCNY             *float64              `json:"daily_cost_cny" gorm:"-"`
+	ForcePriority            *bool                 `json:"force_priority"`
+	ForcePriorityScope       string                `json:"force_priority_scope" gorm:"type:varchar(16)"`
+	Last24hProbeSuccessRate  float64               `json:"-" gorm:"-"`
+	Last24hProbeSampleCount  int                   `json:"-" gorm:"-"`
+	Last24hAverageTTFTMs     float64               `json:"-" gorm:"-"`
+	PriorityScore            *float64              `json:"priority_score,omitempty" gorm:"-"`
+	OtherInfo                string                `json:"other_info"`
+	Tag                      *string               `json:"tag" gorm:"index"`
+	TagInherited             bool                  `json:"tag_inherited,omitempty" gorm:"-"`
+	RemarkInherited          bool                  `json:"remark_inherited,omitempty" gorm:"-"`
+	Setting                  *string               `json:"setting" gorm:"type:text"` // 渠道额外设置
+	ParamOverride            *string               `json:"param_override" gorm:"type:text"`
+	HeaderOverride           *string               `json:"header_override" gorm:"type:text"`
+	Remark                   *string               `json:"remark" gorm:"type:varchar(255)" validate:"max=255"`
 	// add after v0.8.5
 	ChannelInfo ChannelInfo `json:"channel_info" gorm:"type:json"`
 
@@ -114,6 +116,7 @@ const (
 	MaxChannelPriceMultiplier           = 1000
 	ChannelPriceMultiplierModeUSD       = "usd"
 	ChannelPriceMultiplierModeCNY       = "cny"
+	ChannelPriceMultiplierModeCount     = "count"
 	ChannelForcePriorityScopeGroup      = "group"
 	ChannelForcePriorityScopeCrossGroup = "cross_group"
 )
@@ -201,28 +204,18 @@ func NormalizeChannelGroupFilter(group string) string {
 	return group
 }
 
-func channelGroupFilterCondition() string {
-	if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
-		return `CONCAT(',', ` + commonGroupCol + `, ',') LIKE ? ESCAPE '!'`
-	}
-	return `(',' || ` + commonGroupCol + ` || ',') LIKE ? ESCAPE '!'`
-}
-
-func channelGroupFilterPattern(group string) string {
-	group = strings.NewReplacer(
-		"!", "!!",
-		"%", "!%",
-		"_", "!_",
-	).Replace(group)
-	return "%," + group + ",%"
-}
-
 func ApplyChannelGroupFilter(query *gorm.DB, group string) *gorm.DB {
 	group = NormalizeChannelGroupFilter(group)
 	if group == "" {
 		return query
 	}
-	return query.Where(channelGroupFilterCondition(), channelGroupFilterPattern(group))
+	id, err := strconv.Atoi(group)
+	if err != nil || id <= 0 || strconv.Itoa(id) != group {
+		return query.Where("FALSE")
+	}
+	return query.Where("channels.id IN (?)", DB.Table("channel_pricing_groups AS membership").
+		Select("membership.channel_id").Joins("JOIN pricing_groups pg ON pg.id = membership.pricing_group_id").
+		Where("pg.id = ? AND pg.deleted_at IS NULL", id))
 }
 
 // Value implements driver.Valuer interface
@@ -636,17 +629,30 @@ func (channel *Channel) GetPriceMultiplierMode() string {
 	switch strings.ToLower(strings.TrimSpace(channel.PriceMultiplierMode)) {
 	case ChannelPriceMultiplierModeCNY:
 		return ChannelPriceMultiplierModeCNY
+	case ChannelPriceMultiplierModeCount:
+		return ChannelPriceMultiplierModeCount
 	default:
 		return ChannelPriceMultiplierModeUSD
 	}
 }
 
-// EstimateCostCNY prices model usage before the customer group discount.
-// USD mode buys $1 of upstream credit for ¥1; CNY mode buys ¥1 for ¥1.
-// Both return actual CNY, independent of the wallet display currency.
-func (channel *Channel) EstimateCostCNY(baseUSD, baseCNY float64) *float64 {
+// EstimateCostCNY prices upstream usage before the customer group discount.
+// USD and CNY modes apply the channel multiplier to their respective pricing bases.
+// Count mode uses the configured per-request CNY price and ignores the multiplier.
+// The returned cost is always in CNY, independent of the wallet display currency.
+func (channel *Channel) EstimateCostCNY(baseUSD, baseCNY float64, requestCount int64) *float64 {
 	if channel == nil {
 		return nil
+	}
+	if channel.GetPriceMultiplierMode() == ChannelPriceMultiplierModeCount {
+		if requestCount < 0 || channel.PricePerRequestCNY <= 0 || math.IsNaN(channel.PricePerRequestCNY) || math.IsInf(channel.PricePerRequestCNY, 0) {
+			return nil
+		}
+		cost := channel.PricePerRequestCNY * float64(requestCount)
+		if cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
+			return nil
+		}
+		return &cost
 	}
 	base := baseUSD
 	if channel.GetPriceMultiplierMode() == ChannelPriceMultiplierModeCNY {
@@ -912,6 +918,11 @@ func (channel *Channel) Update(fields ...string) error {
 		if err := updateQuery.Updates(channel).Error; err != nil {
 			return err
 		}
+		if slices.Contains(fields, "group") || (len(fields) == 0 && channel.Group != "") {
+			if err := channel.saveGroupMemberships(tx); err != nil {
+				return err
+			}
+		}
 		if err := tx.Model(channel).First(channel, "id = ?", channel.Id).Error; err != nil {
 			return err
 		}
@@ -977,7 +988,7 @@ func ensureChannelsCanBeDeleted(db *gorm.DB, ids []int) error {
 // channels first so a saved billing-group route cannot be silently changed.
 func deleteChannelRecords(tx *gorm.DB, ids []int) error {
 	for _, chunk := range lo.Chunk(ids, 200) {
-		for _, owned := range []any{&ChannelCostEntry{}, &ChannelIQTestRun{}, &ChannelProbeHistory{}, &ChannelProbeState{}, &Ability{}} {
+		for _, owned := range []any{&ChannelCostEntry{}, &ChannelIQTestRun{}, &ChannelProbeHistory{}, &ChannelProbeState{}, &ChannelPricingGroup{}, &Ability{}} {
 			if err := tx.Where("channel_id IN ?", chunk).Delete(owned).Error; err != nil {
 				return err
 			}
@@ -1243,6 +1254,14 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 		}
 		if err := tx.Model(&Channel{}).Where("id IN ?", channelIds).Updates(updateData).Error; err != nil {
 			return err
+		}
+		if updateData.Group != "" {
+			for _, id := range channelIds {
+				member := Channel{Id: id, Group: updateData.Group}
+				if err := member.saveGroupMemberships(tx); err != nil {
+					return err
+				}
+			}
 		}
 		if shouldReCreateAbilities {
 			var channels []*Channel

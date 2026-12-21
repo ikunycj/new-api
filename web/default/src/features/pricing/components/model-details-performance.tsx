@@ -35,6 +35,7 @@ import {
 } from '@/features/performance-metrics/lib/format'
 import type { PerformanceGroup } from '@/features/performance-metrics/types'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { UptimeDayPoint } from '../lib/mock-stats'
 import type { PricingModel } from '../types'
@@ -166,10 +167,11 @@ export function ModelDetailsPerformance(props: {
   groupLabels: Record<string, string>
 }) {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const metricsQuery = useQuery({
-    queryKey: ['perf-metrics', props.model.model_name],
+    queryKey: ['perf-metrics', userId, props.model.model_name],
     queryFn: () => getPerfMetrics(props.model.model_name, 24),
-    staleTime: 60 * 1000,
+    staleTime: 0,
   })
   const groups = useMemo(
     () => metricsQuery.data?.data.groups ?? [],

@@ -24,6 +24,7 @@ import {
 } from '@tanstack/react-router'
 import { lazy, Suspense, useEffect, useState } from 'react'
 
+import { Toaster } from '@/components/ui/sonner'
 import { DirectionProvider } from '@/context/direction-provider'
 import { ThemeCustomizationProvider } from '@/context/theme-customization-provider'
 import { ThemeProvider } from '@/context/theme-provider'
@@ -40,11 +41,6 @@ import { DEFAULT_THEME_CUSTOMIZATION } from '@/lib/theme-customization'
 const NavigationProgress = lazy(() =>
   import('@/components/navigation-progress').then((module) => ({
     default: module.NavigationProgress,
-  }))
-)
-const Toaster = lazy(() =>
-  import('@/components/ui/sonner').then((module) => ({
-    default: module.Toaster,
   }))
 )
 const ReactQueryDevtools = lazy(() =>
@@ -110,16 +106,7 @@ function RootComponent() {
           ) : (
             <Outlet />
           )}
-          {enhancementsReady && (
-            <Suspense fallback={null}>
-              <Toaster
-                closeButton
-                duration={5000}
-                position='top-center'
-                richColors
-              />
-            </Suspense>
-          )}
+          <Toaster closeButton duration={5000} position='top-center' richColors />
           {enhancementsReady && import.meta.env.MODE === 'development' && (
             <Suspense fallback={null}>
               <ReactQueryDevtools buttonPosition='bottom-left' />

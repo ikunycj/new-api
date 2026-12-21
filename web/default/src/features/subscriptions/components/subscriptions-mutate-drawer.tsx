@@ -17,8 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, CreditCard, RefreshCw, Settings2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useForm, type Resolver } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -61,23 +62,30 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
-import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   createPlan,
+  getLimitOptions,
+  invalidateSubscriptionAccess,
   updatePlan,
   createWaffoPancakeSubscriptionProduct,
   listWaffoPancakeSubscriptionProductOptions,
 } from '../api'
 import { getDurationUnitOptions, getResetPeriodOptions } from '../constants'
 import {
+  formatSubscriptionAmount,
   getPlanFormSchema,
   PLAN_FORM_DEFAULTS,
   planToFormValues,
   formValuesToPlanPayload,
   type PlanFormValues,
 } from '../lib'
+import { groupLimitChoices, MAX_PRICE_QUOTA } from '../lib/plan-form'
 import type { PlanRecord } from '../types'
+import { SubscriptionLimitEditor } from './subscription-limit-editor'
 import { useSubscriptions } from './subscriptions-provider'
 
 interface Props {
@@ -93,10 +101,19 @@ export function SubscriptionsMutateDrawer({
 }: Props) {
   const { t } = useTranslation()
   const isEdit = !!currentRow?.plan?.id
-  const { triggerRefresh } = useSubscriptions()
-  const { meta: currencyMeta } = getCurrencyDisplay()
-  const tokensOnly = currencyMeta.kind === 'tokens'
-  const currencyLabel = getCurrencyLabel()
+  const canManagePancake = useAuthStore(
+    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
+  )
+  const { triggerRefresh, plans, subscriptionGroups } = useSubscriptions()
+  const queryClient = useQueryClient()
+  const occupied = new Set(
+    plans
+      .filter(({ plan }) => plan.id !== currentRow?.plan.id)
+      .map(({ plan }) => plan.pricing_group_id)
+  )
+  const groupItems = subscriptionGroups.filter(
+    (group) => !occupied.has(group.value)
+  )
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [creatingPancakeProduct, setCreatingPancakeProduct] = useState(false)
   const [pancakeProducts, setPancakeProducts] = useState<
@@ -116,6 +133,7 @@ export function SubscriptionsMutateDrawer({
       } else {
         form.reset(PLAN_FORM_DEFAULTS)
       }
+      if (!canManagePancake) return
       // Best-effort — empty list still lets the operator use "+ Create".
       listWaffoPancakeSubscriptionProductOptions()
         .then((res) => {
@@ -134,28 +152,65 @@ export function SubscriptionsMutateDrawer({
         })
         .catch(() => setPancakeProducts([]))
     }
-  }, [open, currentRow, form])
+  }, [open, currentRow, form, canManagePancake])
 
-  const durationUnit = form.watch('duration_unit')
+  const groupId = form.watch('pricing_group_id')
+  const groupChanged =
+    !!currentRow?.plan.pricing_group_id &&
+    currentRow.plan.pricing_group_id !== groupId
+  const options = useQuery({
+    queryKey: ['admin-subscription-limit-options'],
+    queryFn: getLimitOptions,
+    enabled: open && groupId > 0,
+    staleTime: 0,
+  })
+  const choices = useMemo(
+    () => options.data && groupLimitChoices(options.data, groupId),
+    [options.data, groupId]
+  )
+  const durationField =
+    form.watch('duration_unit') === 'custom'
+      ? 'custom_seconds'
+      : 'duration_value'
   const resetPeriod = form.watch('quota_reset_period')
   // Gate "+ Create on Pancake" on the same checks the mint handler runs.
   const watchedTitle = form.watch('title')
-  const watchedPrice = form.watch('price_amount')
+  useSystemConfigStore((s) => s.config.currency)
+  const watchedPrice = form.watch('price_quota')
   const pancakeCreateReady =
     typeof watchedTitle === 'string' &&
     watchedTitle.trim().length > 0 &&
-    Number(watchedPrice ?? 0) > 0
+    Number.isSafeInteger(watchedPrice) &&
+    watchedPrice > 0 &&
+    watchedPrice <= MAX_PRICE_QUOTA
 
   const onSubmit = async (values: PlanFormValues) => {
+    if (values.quota_limits.length && !choices) {
+      toast.error('请等待限额选项加载完成后再保存。')
+      return
+    }
+    if (
+      choices &&
+      values.quota_limits.some(
+        (rule) =>
+          !choices[rule.scope].some((item) => item.value === rule.target)
+      )
+    ) {
+      toast.error('所选分组不支持部分限额，请删除标记的限额或重新选择分组。')
+      return
+    }
     setIsSubmitting(true)
     try {
       const payload = formValuesToPlanPayload(values)
       if (isEdit && currentRow?.plan?.id) {
         const res = await updatePlan(currentRow.plan.id, payload)
         if (res.success) {
+          if (groupChanged) await invalidateSubscriptionAccess(queryClient)
           toast.success(t('Update succeeded'))
           onOpenChange(false)
           triggerRefresh()
+        } else {
+          toast.error(res.message || t('Request failed'))
         }
       } else {
         const res = await createPlan(payload)
@@ -163,6 +218,8 @@ export function SubscriptionsMutateDrawer({
           toast.success(t('Create succeeded'))
           onOpenChange(false)
           triggerRefresh()
+        } else {
+          toast.error(res.message || t('Request failed'))
         }
       }
     } catch {
@@ -177,12 +234,12 @@ export function SubscriptionsMutateDrawer({
   // pins the returned PROD_ ID into the form field.
   const handleCreatePancakeProduct = async () => {
     const title = form.getValues('title').trim()
-    const priceAmount = Number(form.getValues('price_amount') || 0)
+    const priceQuota = form.getValues('price_quota')
     if (!title) {
       toast.error(t('Plan title is required'))
       return
     }
-    if (priceAmount <= 0) {
+    if (priceQuota <= 0) {
       toast.error(t('Plan price must be greater than zero'))
       return
     }
@@ -190,7 +247,7 @@ export function SubscriptionsMutateDrawer({
     try {
       const res = await createWaffoPancakeSubscriptionProduct({
         name: title,
-        amount: priceAmount.toFixed(2),
+        price_quota: priceQuota,
       })
       if (
         res.message === 'success' &&
@@ -295,6 +352,40 @@ export function SubscriptionsMutateDrawer({
 
               <FormField
                 control={form.control}
+                name='pricing_group_id'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>订阅专属分组</FormLabel>
+                    <Select
+                      items={groupItems}
+                      value={field.value || null}
+                      onValueChange={field.onChange}
+                      disabled={!groupItems.length}
+                    >
+                      <FormControl>
+                        <SelectTrigger className='w-full'>
+                          <SelectValue placeholder='请选择订阅专属分组' />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        {groupItems.map((group) => (
+                          <SelectItem key={group.value} value={group.value}>
+                            {group.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {groupItems.length
+                        ? '一个套餐只能绑定一个订阅专属分组，已被其他套餐占用的分组不可选。'
+                        : '暂无可绑定的分组。请先在定价分组中创建订阅专属分组。'}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
                 name='subtitle'
                 render={({ field }) => (
                   <FormItem>
@@ -313,73 +404,36 @@ export function SubscriptionsMutateDrawer({
               <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
                 <FormField
                   control={form.control}
-                  name='price_amount'
+                  name='price_quota'
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t('Plan Price')}</FormLabel>
+                      <FormLabel>套餐价格（Quota）</FormLabel>
                       <FormControl>
                         <Input
                           {...field}
                           type='number'
-                          step='0.01'
+                          step={1}
                           min={0}
+                          max={MAX_PRICE_QUOTA}
+                          inputMode='numeric'
+                          className='tabular-nums'
+                          value={Number.isNaN(field.value) ? '' : field.value}
                           onChange={(e) =>
-                            field.onChange(
-                              Number.parseFloat(e.target.value) || 0
-                            )
+                            field.onChange(e.currentTarget.valueAsNumber)
                           }
                         />
                       </FormControl>
-                      <FormDescription>
-                        {t(
-                          'Amount the user pays to purchase this plan; the actual currency depends on the payment gateway.'
-                        )}
+                      <FormDescription className='tabular-nums'>
+                        {Number.isSafeInteger(field.value) &&
+                          field.value >= 0 &&
+                          field.value <= MAX_PRICE_QUOTA &&
+                          `≈ ${formatSubscriptionAmount(field.value)}`}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
 
-                <FormField
-                  control={form.control}
-                  name='total_amount'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>
-                        {t('Quota ({{currency}})', { currency: currencyLabel })}
-                      </FormLabel>
-                      <FormControl>
-                        <Input
-                          {...field}
-                          type='number'
-                          min={0}
-                          step={tokensOnly ? 1 : 0.01}
-                          placeholder={
-                            tokensOnly
-                              ? t('Enter quota in tokens')
-                              : t('Enter quota in {{currency}}', {
-                                  currency: currencyLabel,
-                                })
-                          }
-                          onChange={(e) =>
-                            field.onChange(
-                              Number.parseFloat(e.target.value) || 0
-                            )
-                          }
-                        />
-                      </FormControl>
-                      <FormDescription>
-                        {t(
-                          'Total quota included in the plan, usable per billing period. 0 means unlimited.'
-                        )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-
-              <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
                 <FormField
                   control={form.control}
                   name='max_purchase_per_user'
@@ -412,7 +466,7 @@ export function SubscriptionsMutateDrawer({
                 name='sort_order'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('Sort Order')}</FormLabel>
+                    <FormLabel>展示顺序</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
@@ -424,6 +478,10 @@ export function SubscriptionsMutateDrawer({
                         }
                       />
                     </FormControl>
+                    <FormDescription>
+                      钱包和后台的套餐列表中，数值越大越靠前。数值相同时，ID
+                      越大越靠前。
+                    </FormDescription>
                     <FormMessage />
                   </FormItem>
                 )}
@@ -465,24 +523,6 @@ export function SubscriptionsMutateDrawer({
                     </FormItem>
                   )}
                 />
-
-                <FormField
-                  control={form.control}
-                  name='allow_wallet_overflow'
-                  render={({ field }) => (
-                    <FormItem className={sideDrawerSwitchItemClassName()}>
-                      <FormLabel className='!mt-0'>
-                        {t('Allow wallet balance after quota used up')}
-                      </FormLabel>
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
               </div>
             </SideDrawerSection>
 
@@ -495,23 +535,44 @@ export function SubscriptionsMutateDrawer({
                 {t('Duration Settings')}
               </h3>
 
-              <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+              <div className='grid grid-cols-2 items-start gap-3'>
+                <FormField
+                  key={durationField}
+                  control={form.control}
+                  name={durationField}
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Validity')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          type='number'
+                          min={1}
+                          onChange={(e) =>
+                            field.onChange(
+                              Number.parseInt(e.target.value, 10) || 0
+                            )
+                          }
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
                 <FormField
                   control={form.control}
                   name='duration_unit'
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t('Duration Unit')}</FormLabel>
+                      <FormLabel>单位</FormLabel>
                       <Select
-                        items={durationUnitOpts.map((o) => ({
-                          value: o.value,
-                          label: o.label,
-                        }))}
+                        items={durationUnitOpts}
                         onValueChange={field.onChange}
                         value={field.value}
                       >
                         <FormControl>
-                          <SelectTrigger>
+                          <SelectTrigger className='w-full'>
                             <SelectValue />
                           </SelectTrigger>
                         </FormControl>
@@ -529,55 +590,25 @@ export function SubscriptionsMutateDrawer({
                     </FormItem>
                   )}
                 />
-
-                {durationUnit === 'custom' ? (
-                  <FormField
-                    control={form.control}
-                    name='custom_seconds'
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t('Custom Seconds')}</FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            type='number'
-                            min={1}
-                            onChange={(e) =>
-                              field.onChange(
-                                Number.parseInt(e.target.value, 10) || 0
-                              )
-                            }
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                ) : (
-                  <FormField
-                    control={form.control}
-                    name='duration_value'
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{t('Duration Value')}</FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            type='number'
-                            min={1}
-                            onChange={(e) =>
-                              field.onChange(
-                                Number.parseInt(e.target.value, 10) || 0
-                              )
-                            }
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
               </div>
+            </SideDrawerSection>
+
+            <SideDrawerSection>
+              <h3 className='flex items-center gap-2 text-sm font-medium'>
+                <IconBadge tone='success' size='xs'>
+                  <RefreshCw />
+                </IconBadge>
+                订阅限额
+              </h3>
+              <SubscriptionLimitEditor
+                group={
+                  groupItems.find((group) => group.value === groupId)?.label
+                }
+                choices={choices}
+                onRetry={
+                  options.isError ? () => void options.refetch() : undefined
+                }
+              />
             </SideDrawerSection>
 
             {/* Quota Reset */}
@@ -586,7 +617,7 @@ export function SubscriptionsMutateDrawer({
                 <IconBadge tone='success' size='xs'>
                   <RefreshCw />
                 </IconBadge>
-                {t('Quota Reset')}
+                套餐总额度重置
               </h3>
 
               <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
@@ -710,7 +741,7 @@ export function SubscriptionsMutateDrawer({
                           items={items}
                           value={field.value || ''}
                           onValueChange={(v) => field.onChange(v)}
-                          disabled={items.length === 0}
+                          disabled={!canManagePancake || items.length === 0}
                         >
                           <SelectTrigger className='w-full flex-1'>
                             <SelectValue placeholder={t('Select a product')} />
@@ -728,7 +759,9 @@ export function SubscriptionsMutateDrawer({
                           variant='outline'
                           onClick={handleCreatePancakeProduct}
                           disabled={
-                            creatingPancakeProduct || !pancakeCreateReady
+                            !canManagePancake ||
+                            creatingPancakeProduct ||
+                            !pancakeCreateReady
                           }
                           className='shrink-0'
                         >

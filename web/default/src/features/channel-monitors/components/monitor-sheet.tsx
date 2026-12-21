@@ -16,504 +16,264 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { zodResolver } from '@hookform/resolvers/zod'
-import { Activity01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
-import { toast } from 'sonner'
+import { useQuery } from '@tanstack/react-query'
+import { type UseFormReturn, useWatch } from 'react-hook-form'
 
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { FieldGroup } from '@/components/ui/field'
+import { ComboboxInput } from '@/components/ui/combobox-input'
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
-import { Input } from '@/components/ui/input'
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
   InputGroupText,
 } from '@/components/ui/input-group'
-import { Separator } from '@/components/ui/separator'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
-import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { getEnabledModels } from '@/features/channels/api'
+import { getPricingGroupModels } from '@/features/system-settings/api'
 
-import {
-  createChannelMonitor,
-  runChannelMonitor,
-  updateChannelMonitor,
-} from '../api'
 import {
   applyMonitorAvailabilityBoost,
   formatMonitorAvailability,
 } from '../lib/format'
-import {
-  channelMonitorFormDefaults,
-  channelMonitorFormSchema,
-  type ChannelMonitorFormInput,
-  type ChannelMonitorFormValues,
-} from '../lib/schema'
 import type {
-  ChannelMonitor,
-  ChannelMonitorCreatePayload,
-  ChannelMonitorSettingsPayload,
-  ChannelMonitorRunResponse,
-} from '../types'
+  ChannelMonitorFormInput,
+  ChannelMonitorFormValues,
+} from '../lib/schema'
+import type { ChannelMonitor } from '../types'
 import { MonitorHistoryBars, MonitorStatusBadge } from './monitor-status'
 
-type ChannelMonitorSheetProps = {
-  open: boolean
-  monitor: ChannelMonitor | null
-  pricingGroupName: string
-  pricingGroupLabel?: string
-  onOpenChange: (open: boolean) => void
-  embedded?: boolean
-  disabled?: boolean
-}
+const monitorFields = [
+  {
+    name: 'interval_seconds',
+    label: '测试间隔',
+    min: 1,
+    max: 86400,
+    unit: '秒',
+    step: 1,
+  },
+  {
+    name: 'timeout_seconds',
+    label: '请求超时',
+    min: 1,
+    max: 120,
+    unit: '秒',
+    step: 1,
+  },
+  {
+    name: 'availability_boost_percent',
+    label: '可用率加成',
+    min: 0,
+    max: 100,
+    unit: '%',
+    step: 0.01,
+  },
+] as const
 
-type ChannelMonitorFormCardProps = {
-  monitor: ChannelMonitor | null
-  pricingGroupName: string
-  pricingGroupLabel?: string
-  disabled?: boolean
-}
-
-export function ChannelMonitorFormCard(props: ChannelMonitorFormCardProps) {
-  return (
-    <ChannelMonitorSheet
-      open
-      monitor={props.monitor}
-      pricingGroupName={props.pricingGroupName}
-      pricingGroupLabel={props.pricingGroupLabel}
-      onOpenChange={() => undefined}
-      embedded
-      disabled={props.disabled}
-    />
-  )
-}
-
-type SaveMutationInput = {
-  values: ChannelMonitorFormValues
-  runAfterSave: boolean
-}
-
-type SaveMutationResult = {
-  monitor: ChannelMonitor
-  test?: ChannelMonitorRunResponse
-  runAfterSave: boolean
-}
-
-function buildFormDefaults(
-  monitor: ChannelMonitor | null
-): ChannelMonitorFormInput {
-  if (!monitor) {
-    return { ...channelMonitorFormDefaults }
-  }
-  return {
-    test_model: monitor.test_model,
-    interval_seconds: monitor.interval_seconds,
-    timeout_seconds: monitor.timeout_seconds,
-    enabled: monitor.enabled,
-    visible: monitor.visible,
-    availability_boost_percent: monitor.availability_boost_percent,
-  }
-}
-
-export function ChannelMonitorSheet(props: ChannelMonitorSheetProps) {
-  const queryClient = useQueryClient()
-  const pricingGroupName = props.pricingGroupName.trim()
-  const pricingGroupLabel = props.pricingGroupLabel?.trim() || pricingGroupName
-  const form = useForm<
+export function ChannelMonitorFormCard({
+  form,
+  monitor,
+  group,
+  allowlist,
+}: {
+  form: UseFormReturn<
     ChannelMonitorFormInput,
     unknown,
     ChannelMonitorFormValues
-  >({
-    resolver: zodResolver(channelMonitorFormSchema),
-    defaultValues: buildFormDefaults(props.monitor),
-  })
-  const formContextKey = `${props.monitor?.id ?? 'new'}:${pricingGroupName}`
-  const previousFormContextKey = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (!props.open) {
-      previousFormContextKey.current = null
-      return
-    }
-    if (previousFormContextKey.current === formContextKey) return
-
-    previousFormContextKey.current = formContextKey
-    form.reset(buildFormDefaults(props.monitor))
-  }, [form, formContextKey, props.monitor, props.open])
-
-  const watchedBoostPercent = useWatch({
-    control: form.control,
-    name: 'availability_boost_percent',
-  })
-  const parsedBoostPercent = Number(watchedBoostPercent)
-  const boostPercent = Number.isFinite(parsedBoostPercent)
-    ? parsedBoostPercent
-    : 0
-
-  const saveMutation = useMutation<
-    SaveMutationResult,
-    Error,
-    SaveMutationInput
-  >({
-    mutationFn: async (input) => {
-      const payload: ChannelMonitorSettingsPayload = {
-        test_model: input.values.test_model.trim(),
-        interval_seconds: input.values.interval_seconds,
-        timeout_seconds: input.values.timeout_seconds,
-        enabled: input.values.enabled,
-        visible: input.values.visible,
-        availability_boost_percent: input.values.availability_boost_percent,
-      }
-      const saved = props.monitor
-        ? await updateChannelMonitor(props.monitor.id, payload)
-        : await createChannelMonitor({
-            ...payload,
-            pricing_group: props.pricingGroupName.trim(),
-          } satisfies ChannelMonitorCreatePayload)
-      if (!input.runAfterSave) {
-        return { monitor: saved, runAfterSave: false }
-      }
-      const test = await runChannelMonitor(saved.id)
-      return { monitor: test.monitor, test, runAfterSave: true }
-    },
-    onSuccess: async (result) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['channel-monitors'] }),
-        queryClient.invalidateQueries({ queryKey: ['group-status'] }),
-      ])
-      if (result.runAfterSave && result.test && !result.test.result.success) {
-        toast.error('监控配置已保存，但可用性测试失败')
-        return
-      }
-      toast.success(
-        result.runAfterSave
-          ? '监控配置已保存，可用性测试成功'
-          : '监控配置已保存'
-      )
-      if (!props.embedded) props.onOpenChange(false)
-    },
-    onError: (error) => {
-      toast.error(error.message || '操作失败')
+  >
+  monitor: ChannelMonitor | null
+  group: string | null
+  allowlist: string[] | null
+}) {
+  const models = useQuery({
+    queryKey:
+      group === null
+        ? ['monitor-enabled-models']
+        : ['pricing-group-models', group],
+    queryFn: async () => {
+      if (group !== null) return getPricingGroupModels(group)
+      const result = await getEnabledModels()
+      if (!result.success) throw new Error(result.message || '模型列表加载失败')
+      return [...(result.data ?? [])].sort()
     },
   })
-
-  const submit = (values: ChannelMonitorFormValues, runAfterSave: boolean) => {
-    if (!props.monitor && !props.pricingGroupName.trim()) {
-      toast.error('请先保存定价分组，再配置监控')
-      return
-    }
-    saveMutation.mutate({ values, runAfterSave })
-  }
-
-  const formContent = (
+  const options = (models.data ?? [])
+    .filter((name) => !allowlist || allowlist.includes(name))
+    .map((name) => ({ label: name, value: name }))
+  const boost = Number(
+    useWatch({ control: form.control, name: 'availability_boost_percent' })
+  )
+  const enabled = useWatch({ control: form.control, name: 'enabled' })
+  return (
     <Form {...form}>
-      <form
-        className='flex min-h-0 flex-1 flex-col'
-        onSubmit={form.handleSubmit((values) => submit(values, false))}
-      >
-        <fieldset
-          disabled={props.disabled || saveMutation.isPending}
-          className='contents'
-        >
-          <div className='flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4'>
-            {props.monitor && (
-              <div className='bg-muted/40 flex flex-col gap-3 rounded-lg border p-3'>
-                <div className='flex items-center justify-between gap-3'>
-                  <div className='min-w-0'>
-                    <p className='truncate text-sm font-medium'>最近测试</p>
-                    <p className='text-muted-foreground mt-0.5 text-xs'>
-                      {props.monitor.latest_latency_ms == null
-                        ? '暂无测试结果'
-                        : `${props.monitor.latest_latency_ms} ms`}
-                    </p>
-                  </div>
-                  <MonitorStatusBadge status={props.monitor.status} />
-                </div>
-                <MonitorHistoryBars
-                  results={props.monitor.recent_results}
-                  size='compact'
-                />
-              </div>
+      <section aria-label='监控功能' className='space-y-4'>
+        <div className='flex items-center justify-between gap-3'>
+          <h3 className='text-sm font-semibold'>监控功能</h3>
+          <FormField
+            control={form.control}
+            name='enabled'
+            render={({ field }) => (
+              <FormItem className='flex items-center gap-2 space-y-0'>
+                <FormLabel className='text-xs'>启用定时测试</FormLabel>
+                <FormControl>
+                  <Switch
+                    checked={field.value}
+                    onCheckedChange={field.onChange}
+                  />
+                </FormControl>
+              </FormItem>
             )}
-
-            <FieldGroup className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-              <FormField
-                control={form.control}
-                name='test_model'
-                render={({ field }) => (
-                  <FormItem className='sm:col-span-2'>
-                    <FormLabel>测试模型</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder='gpt-4.1-mini' />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
+          />
+        </div>
+        <FormField
+          control={form.control}
+          name='test_model'
+          render={({ field }) => (
+            <FormItem>
+              <div className='flex items-center justify-between gap-2'>
+                <FormLabel htmlFor='monitor-model'>测试模型</FormLabel>
+                {models.isSuccess && (
+                  <span className='text-muted-foreground text-xs'>
+                    {options.length} 个可选模型
+                  </span>
                 )}
+              </div>
+              <ComboboxInput
+                id='monitor-model'
+                options={options}
+                value={field.value}
+                onValueChange={field.onChange}
+                allowCustomValue
+                placeholder='搜索或输入模型名称'
+                emptyText='未找到匹配模型'
               />
-
-              <FormField
-                control={form.control}
-                name='interval_seconds'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>测试间隔</FormLabel>
-                    <FormControl>
-                      <InputGroup>
-                        <InputGroupInput
-                          type='number'
-                          min={1}
-                          max={86400}
-                          step={1}
-                          value={String(field.value ?? '')}
-                          onChange={(event) =>
-                            field.onChange(event.target.value)
-                          }
-                        />
-                        <InputGroupAddon align='inline-end'>
-                          <InputGroupText>秒</InputGroupText>
-                        </InputGroupAddon>
-                      </InputGroup>
-                    </FormControl>
-                    <FormDescription>可设置 1 至 86400 秒</FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name='timeout_seconds'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>请求超时</FormLabel>
-                    <FormControl>
-                      <InputGroup>
-                        <InputGroupInput
-                          type='number'
-                          min={1}
-                          max={120}
-                          step={1}
-                          value={String(field.value ?? '')}
-                          onChange={(event) =>
-                            field.onChange(event.target.value)
-                          }
-                        />
-                        <InputGroupAddon align='inline-end'>
-                          <InputGroupText>秒</InputGroupText>
-                        </InputGroupAddon>
-                      </InputGroup>
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name='availability_boost_percent'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>可用率加成</FormLabel>
-                    <FormControl>
-                      <InputGroup>
-                        <InputGroupInput
-                          type='number'
-                          min={0}
-                          max={100}
-                          step={0.01}
-                          value={String(field.value ?? '')}
-                          onChange={(event) =>
-                            field.onChange(event.target.value)
-                          }
-                        />
-                        <InputGroupAddon align='inline-end'>
-                          <InputGroupText>%</InputGroupText>
-                        </InputGroupAddon>
-                      </InputGroup>
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {props.monitor && (
-                <div className='bg-muted/40 rounded-lg border p-3 sm:col-span-2'>
-                  <p className='mb-2 text-sm font-medium'>可用率加成预览</p>
-                  <div className='grid gap-2 text-sm'>
-                    <AvailabilityPreviewRow
-                      period='7 天'
-                      raw={props.monitor.raw_availability_7d}
-                      boosted={applyMonitorAvailabilityBoost(
-                        props.monitor.raw_availability_7d,
-                        boostPercent
-                      )}
-                    />
-                    <AvailabilityPreviewRow
-                      period='30 天'
-                      raw={props.monitor.raw_availability_30d}
-                      boosted={applyMonitorAvailabilityBoost(
-                        props.monitor.raw_availability_30d,
-                        boostPercent
-                      )}
-                    />
-                  </div>
+              <FormMessage />
+              {models.isLoading && (
+                <p className='text-muted-foreground text-xs' role='status'>
+                  模型加载中…
+                </p>
+              )}
+              {models.isError && (
+                <div
+                  role='alert'
+                  className='text-destructive flex items-center gap-2 text-xs'
+                >
+                  模型列表加载失败
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='xs'
+                    onClick={() => void models.refetch()}
+                  >
+                    重试
+                  </Button>
                 </div>
               )}
-            </FieldGroup>
-
-            <Separator />
-
-            <FieldGroup className='gap-1'>
-              <FormField
-                control={form.control}
-                name='enabled'
-                render={({ field }) => (
-                  <FormItem className='flex items-center justify-between gap-4 rounded-lg px-1 py-2'>
-                    <div>
-                      <FormLabel>启用定时测试</FormLabel>
-                      <FormDescription>
-                        按配置的间隔自动测试当前定价分组
-                      </FormDescription>
-                    </div>
+              {models.isSuccess && !options.length && (
+                <p className='text-muted-foreground text-xs'>
+                  {group === null ? '暂无已启用的模型' : '当前分组暂无可选模型'}
+                </p>
+              )}
+              {enabled &&
+                field.value.trim() &&
+                allowlist &&
+                !allowlist.includes(field.value.trim()) && (
+                  <p className='text-destructive text-xs' role='alert'>
+                    当前测试模型不在分组白名单内。
+                  </p>
+                )}
+            </FormItem>
+          )}
+        />
+        <div className='grid grid-cols-2 gap-3 min-[420px]:grid-cols-3'>
+          {monitorFields.map(({ name, label, min, max, step, unit }) => (
+            <FormField
+              key={name}
+              control={form.control}
+              name={name}
+              render={({ field }) => (
+                <FormItem className='min-w-0 content-start'>
+                  <FormLabel>{label}</FormLabel>
+                  <InputGroup>
                     <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
+                      <InputGroupInput
+                        type='number'
+                        className='px-2 tabular-nums'
+                        min={min}
+                        max={max}
+                        step={step}
+                        ref={field.ref}
+                        onBlur={field.onBlur}
+                        value={String(field.value ?? '')}
+                        onChange={(event) =>
+                          field.onChange(
+                            event.target.value === ''
+                              ? ''
+                              : event.target.valueAsNumber
+                          )
+                        }
                       />
                     </FormControl>
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name='visible'
-                render={({ field }) => (
-                  <FormItem className='flex items-center justify-between gap-4 rounded-lg px-1 py-2'>
-                    <div>
-                      <FormLabel>向登录用户展示</FormLabel>
-                      <FormDescription>
-                        在分组状态页面展示此定价分组
-                      </FormDescription>
-                    </div>
-                    <FormControl>
-                      <Switch
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </FormItem>
-                )}
-              />
-            </FieldGroup>
+                    <InputGroupAddon align='inline-end' className='pr-2'>
+                      <InputGroupText>{unit}</InputGroupText>
+                    </InputGroupAddon>
+                  </InputGroup>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          ))}
+        </div>
+        {monitor && (
+          <div className='space-y-3 border-t pt-3 text-xs'>
+            <div className='flex items-center gap-2'>
+              <span className='font-medium'>最近测试</span>
+              <MonitorStatusBadge status={monitor.status} />
+              <span className='text-muted-foreground ml-auto tabular-nums'>
+                {monitor.latest_latency_ms == null
+                  ? '暂无延迟数据'
+                  : `${monitor.latest_latency_ms} ms`}
+              </span>
+            </div>
+            <MonitorHistoryBars
+              results={monitor.recent_results}
+              size='compact'
+            />
+            <div className='flex flex-wrap justify-between gap-2 tabular-nums'>
+              {(
+                [
+                  ['7 天', monitor.raw_availability_7d],
+                  ['30 天', monitor.raw_availability_30d],
+                ] as const
+              ).map(([period, raw]) => (
+                <div key={period} className='flex items-center gap-1.5'>
+                  <span className='text-muted-foreground'>{period}可用率</span>
+                  {boost > 0 && boost <= 100 && raw !== null && (
+                    <span className='text-muted-foreground'>
+                      {formatMonitorAvailability(raw)} →
+                    </span>
+                  )}
+                  <strong className='font-medium'>
+                    {formatMonitorAvailability(
+                      applyMonitorAvailabilityBoost(
+                        raw,
+                        boost >= 0 && boost <= 100 ? boost : 0
+                      )
+                    )}
+                  </strong>
+                </div>
+              ))}
+            </div>
           </div>
-
-          <SheetFooter className='flex-row justify-end border-t px-5 py-3'>
-            <Button
-              type='button'
-              variant='outline'
-              onClick={() => props.onOpenChange(false)}
-              className={props.embedded ? 'hidden' : undefined}
-            >
-              取消
-            </Button>
-            <Button type='submit'>
-              {saveMutation.isPending ? (
-                <Spinner data-icon='inline-start' />
-              ) : (
-                <HugeiconsIcon icon={Tick02Icon} data-icon='inline-start' />
-              )}
-              保存
-            </Button>
-            <Button
-              type='button'
-              onClick={() =>
-                void form.handleSubmit((values) => submit(values, true))()
-              }
-            >
-              {saveMutation.isPending ? (
-                <Spinner data-icon='inline-start' />
-              ) : (
-                <HugeiconsIcon icon={Activity01Icon} data-icon='inline-start' />
-              )}
-              保存并测试
-            </Button>
-          </SheetFooter>
-        </fieldset>
-      </form>
+        )}
+      </section>
     </Form>
-  )
-
-  if (props.embedded) {
-    return (
-      <Card className='gap-0 overflow-hidden shadow-none'>
-        <CardHeader className='border-b px-4 py-3'>
-          <CardTitle className='text-sm'>监控功能</CardTitle>
-          <p className='text-muted-foreground text-xs'>
-            系统将使用“{pricingGroupLabel}”分组内的渠道凭据测试可用性
-          </p>
-        </CardHeader>
-        <CardContent className='p-0'>{formContent}</CardContent>
-      </Card>
-    )
-  }
-
-  return (
-    <Sheet open={props.open} onOpenChange={props.onOpenChange}>
-      <SheetContent className='gap-0 sm:max-w-xl'>
-        <SheetHeader className='border-b px-5 py-4'>
-          <SheetTitle>
-            {props.monitor ? '编辑监控功能' : '配置监控功能'}
-          </SheetTitle>
-          <SheetDescription>
-            系统将使用“{pricingGroupLabel}”分组内的渠道凭据测试可用性
-          </SheetDescription>
-        </SheetHeader>
-        {formContent}
-      </SheetContent>
-    </Sheet>
-  )
-}
-
-type AvailabilityPreviewRowProps = {
-  period: string
-  raw: number | null
-  boosted: number | null
-}
-
-function AvailabilityPreviewRow(props: AvailabilityPreviewRowProps) {
-  return (
-    <div className='grid grid-cols-[5rem_1fr_auto_1fr] items-center gap-2'>
-      <span className='text-muted-foreground'>{props.period}</span>
-      <span className='text-end tabular-nums'>
-        {formatMonitorAvailability(props.raw)}
-      </span>
-      <span className='text-muted-foreground' aria-hidden='true'>
-        →
-      </span>
-      <strong className='text-end tabular-nums'>
-        {formatMonitorAvailability(props.boosted)}
-      </strong>
-    </div>
   )
 }

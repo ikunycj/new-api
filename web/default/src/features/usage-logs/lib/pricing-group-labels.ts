@@ -21,6 +21,7 @@ import { useMemo } from 'react'
 
 import { getPricingGroups } from '@/features/channels/api'
 import { getUserGroups } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 
 function labelsFromUserGroups(
   groups: Awaited<ReturnType<typeof getUserGroups>>['data']
@@ -37,6 +38,7 @@ function labelsFromUserGroups(
 export function usePricingGroupLabels(
   adminView: boolean
 ): Record<string, string> {
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const adminQuery = useQuery({
     queryKey: ['pricing-groups'],
     queryFn: getPricingGroups,
@@ -44,7 +46,7 @@ export function usePricingGroupLabels(
     staleTime: 0,
   })
   const userQuery = useQuery({
-    queryKey: ['user-groups'],
+    queryKey: ['user-groups', userId],
     queryFn: getUserGroups,
     enabled: !adminView,
     staleTime: 0,

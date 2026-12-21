@@ -25,8 +25,7 @@ func insertSubscriptionPlanForPaymentGuardTest(t *testing.T, id int) *Subscripti
 	plan := &SubscriptionPlan{
 		Id:            id,
 		Title:         "Guard Plan",
-		PriceAmount:   9.99,
-		Currency:      "USD",
+		PriceQuota:    4_995_000,
 		DurationUnit:  SubscriptionDurationMonth,
 		DurationValue: 1,
 		Enabled:       true,
@@ -71,6 +70,47 @@ func getTopUpStatusForPaymentGuardTest(t *testing.T, tradeNo string) string {
 	topUp := GetTopUpByTradeNo(tradeNo)
 	require.NotNil(t, topUp)
 	return topUp.Status
+}
+
+func TestUserTopUpHistoryIncludesOlderOrdersPostgres(t *testing.T) {
+	setupUsageDatabases(t, false)
+	require.NoError(t, DB.AutoMigrate(&TopUp{}))
+	now := time.Now()
+	old := now.AddDate(-1, 0, 0).Unix()
+	require.NoError(t, DB.Create(&[]TopUp{
+		{UserId: 101, TradeNo: "old-101", CreateTime: old},
+		{UserId: 102, TradeNo: "old-102", CreateTime: old},
+		{UserId: 101, TradeNo: "recent-101", CreateTime: now.Unix()},
+	}).Error)
+
+	orders, total, err := GetUserTopUps(101, &common.PageInfo{Page: 2, PageSize: 1})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), total)
+	require.Len(t, orders, 1)
+	assert.Equal(t, "old-101", orders[0].TradeNo)
+
+	orders, total, err = SearchUserTopUps(101, "old-%", &common.PageInfo{Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), total)
+	require.Len(t, orders, 1)
+	assert.Equal(t, "old-101", orders[0].TradeNo)
+}
+
+func TestUserTopUpInvoiceOwnershipPostgres(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &TopUp{})
+	order := &TopUp{
+		UserId: 101, TradeNo: "WAFFO_PANCAKE-101-100000-test",
+		PaymentProvider: PaymentProviderWaffoPancake, PaymentMethod: PaymentMethodWaffoPancake,
+		Status: common.TopUpStatusSuccess, CompletionSource: TopUpCompletionSourceOnlineWallet,
+	}
+	require.NoError(t, order.Insert())
+	owned, err := GetUserTopUpByID(order.UserId, order.Id)
+	require.NoError(t, err)
+	assert.Equal(t, order.TradeNo, owned.TradeNo)
+	assert.True(t, owned.SupportsInvoice())
+	other, err := GetUserTopUpByID(102, order.Id)
+	require.ErrorIs(t, err, ErrTopUpNotFound)
+	assert.Nil(t, other)
 }
 
 func countUserSubscriptionsForPaymentGuardTest(t *testing.T, userID int) int64 {

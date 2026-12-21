@@ -27,9 +27,7 @@ import {
   DISABLED_ROW_MOBILE,
   DataTablePage,
   useDataTable,
-  useDebouncedColumnFilter,
 } from '@/components/data-table'
-import { Input } from '@/components/ui/input'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 
@@ -74,9 +72,8 @@ export function UsersTable() {
     search,
     navigate,
     pagination: { defaultPage: 1, defaultPageSize: isMobile ? 10 : 20 },
-    globalFilter: { enabled: true, key: 'filter' },
+    globalFilter: { enabled: true, key: 'filter', trim: false },
     columnFilters: [
-      { columnId: 'ip', searchKey: 'ip', type: 'string' },
       { columnId: 'status', searchKey: 'status', type: 'array' },
       { columnId: 'role', searchKey: 'role', type: 'array' },
       {
@@ -89,12 +86,8 @@ export function UsersTable() {
       },
     ],
   })
-  const ipFilter = useDebouncedColumnFilter({
-    columnFilters,
-    columnId: 'ip',
-    onColumnFiltersChange,
-  })
-  const ip = search.ip?.trim()
+
+  const keyword = globalFilter?.trim() || undefined
   const status = search.status?.[0]
   const role = search.role?.[0]
   const group = search.group
@@ -111,8 +104,7 @@ export function UsersTable() {
       'users',
       pagination.pageIndex + 1,
       pagination.pageSize,
-      globalFilter,
-      ip,
+      keyword,
       status,
       role,
       group,
@@ -121,7 +113,7 @@ export function UsersTable() {
       refreshTrigger,
     ],
     queryFn: async () => {
-      const hasFilter = globalFilter?.trim() || ip || status || role || group
+      const hasFilter = keyword || status || role || group
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
@@ -132,8 +124,7 @@ export function UsersTable() {
       const result = hasFilter
         ? await searchUsers({
             ...params,
-            keyword: globalFilter,
-            ip,
+            keyword,
             status,
             role,
             group,
@@ -164,20 +155,6 @@ export function UsersTable() {
     columnFilters,
     globalFilter,
     pagination,
-    globalFilterFn: (row, _columnId, filterValue) => {
-      const searchValue = String(filterValue).toLowerCase()
-      const fields = [
-        row.getValue('username'),
-        row.original.display_name,
-        row.original.email,
-        row.original.remark,
-      ]
-      return fields.some((field) =>
-        String(field || '')
-          .toLowerCase()
-          .includes(searchValue)
-      )
-    },
     onPaginationChange,
     onGlobalFilterChange,
     onColumnFiltersChange,
@@ -214,20 +191,8 @@ export function UsersTable() {
       skeletonKeyPrefix='users-skeleton'
       applyHeaderSize
       toolbarProps={{
-        searchPlaceholder: t('Filter by username, name, email or remark...'),
-        additionalSearch: (
-          <Input
-            type='search'
-            aria-label='按注册、最近登录或最近使用 IP 筛选'
-            placeholder='注册、登录或使用 IP'
-            value={ipFilter.inputValue}
-            onChange={ipFilter.onChange}
-            onCompositionStart={ipFilter.onCompositionStart}
-            onCompositionEnd={ipFilter.onCompositionEnd}
-            className='w-full sm:w-[180px]'
-          />
-        ),
-        onReset: ipFilter.resetInput,
+        searchPlaceholder: '搜索用户、邮箱或 IP',
+        searchDebounceMs: 300,
         filters: [
           {
             columnId: 'status',

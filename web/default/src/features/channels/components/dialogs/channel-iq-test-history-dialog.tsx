@@ -35,6 +35,7 @@ const sourceLabels = {
   manual: '手动测试',
   automatic: '自动探测',
   snapshot: '历史快照',
+  group_status: '分组测试',
 }
 
 export function ChannelIQTestHistoryDialog({

@@ -1595,7 +1595,16 @@
           {
             "name": "keyword",
             "in": "query",
-            "description": "",
+            "description": "按用户 ID、用户名、显示名、邮箱、备注、注册 IP、最近登录 IP 或最近使用 IP 做不区分大小写的子串匹配。空格分隔的各词均须命中，可匹配不同字段。",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ip",
+            "in": "query",
+            "description": "精确筛选注册、最近登录或最近使用 IP，可与 keyword 同时使用。",
             "required": false,
             "schema": {
               "type": "string"
@@ -3327,7 +3336,45 @@
         },
         "responses": {
           "200": {
-            "description": "成功",
+            "description": "成功时 data 返回新建令牌，格式与令牌列表中的单项一致。data.id 为新建令牌的 ID，data.key 仅包含脱敏值。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "type": "boolean" },
+                    "message": { "type": "string" },
+                    "data": {
+                      "allOf": [
+                        { "$ref": "#/components/schemas/Token" },
+                        {
+                          "type": "object",
+                          "required": ["id", "key"],
+                          "properties": {
+                            "key": { "type": "string", "description": "脱敏密钥" },
+                            "group": { "type": "string" },
+                            "group_candidates": { "type": "array", "items": { "type": "string" } },
+                            "cross_group_retry": { "type": "boolean" },
+                            "created_time": { "type": "integer", "format": "int64" },
+                            "accessed_time": { "type": "integer", "format": "int64" },
+                            "used_quota": { "type": "integer" },
+                            "model_limits_enabled": { "type": "boolean" },
+                            "model_limits": { "type": "string" },
+                            "allow_ips": { "type": "string", "nullable": true },
+                            "daily_tokens": { "type": "integer", "format": "int64" },
+                            "total_tokens": { "type": "integer", "format": "int64" },
+                            "daily_quota": { "type": "integer", "format": "int64" },
+                            "total_quota": { "type": "integer", "format": "int64" },
+                            "current_concurrency": { "type": "integer" },
+                            "concurrency_degraded": { "type": "boolean" }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
             "headers": {}
           }
         },
@@ -4047,11 +4094,15 @@
       "get": {
         "summary": "获取个人额度数据",
         "deprecated": false,
-        "description": "🔐 需要登录（User权限）",
+        "description": "🔐 需要登录（User权限）。请求余额统计时，响应可在 data 同级返回 balance_usage。wallet_quota 是钱包净扣额度，official_usd 是按模型基础价估算的美元金额。无法可靠估算时省略 official_usd，无法区分付款来源时省略 balance_usage。",
         "tags": [
           "数据统计"
         ],
-        "parameters": [],
+        "parameters": [
+          { "name": "start_timestamp", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64" }, "description": "起始时间戳（秒）" },
+          { "name": "end_timestamp", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64" }, "description": "结束时间戳（秒，包含）" },
+          { "name": "include_balance_usage", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "同时读取个人余额消耗及官方参考价" }
+        ],
         "responses": {
           "200": {
             "description": "成功",

@@ -33,6 +33,7 @@ import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { getPublicBootstrap } from '@/lib/public-bootstrap'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
+import { useOnboardingStore } from '@/stores/onboarding-store'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
@@ -93,6 +94,9 @@ export function PublicHeader(props: PublicHeaderProps) {
   const [authPromptSecondsLeft, setAuthPromptSecondsLeft] =
     useState(AUTH_PROMPT_SECONDS)
   const { auth } = useAuthStore()
+  const onboardingActive = useOnboardingStore(
+    (state) => state.progress !== null
+  )
   const hydrated = useHydrated()
   const mobile = useMediaQuery(
     hydrated && auth.user ? '(max-width: 1023px)' : '(max-width: 639px)'
@@ -236,7 +240,7 @@ export function PublicHeader(props: PublicHeaderProps) {
 
   return (
     <>
-      {showNotifications && <AutomaticAnnouncementPopup />}
+      {showNotifications && !onboardingActive && <AutomaticAnnouncementPopup />}
       <header className='pointer-events-none fixed inset-x-0 top-0 z-50'>
         <div
           className={cn(

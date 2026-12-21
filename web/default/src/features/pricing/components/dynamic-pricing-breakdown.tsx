@@ -51,8 +51,6 @@ import {
 
 type DynamicPricingBreakdownProps = {
   billingExpr: string | null | undefined
-  /** Override the global display currency for catalog/detail views. */
-  displayCurrency?: 'USD' | 'CNY'
   /** USD-to-CNY rate used by billing. Log views pass the frozen request value. */
   billingUSDToCNYRate?: number
   /**
@@ -167,7 +165,6 @@ function describeGroup(
 
 export function DynamicPricingBreakdown({
   billingExpr,
-  displayCurrency,
   billingUSDToCNYRate,
   matchedTierLabel,
   hideCacheColumns = false,
@@ -176,7 +173,7 @@ export function DynamicPricingBreakdown({
   const { t } = useTranslation()
   const expr = billingExpr || ''
   const currency = useSystemConfigStore((s) => s.config.currency)
-  const defaultCurrency = useDisplayCurrency()
+  const displayCurrency = useDisplayCurrency()
   const validBillingRate =
     billingUSDToCNYRate != null &&
     billingUSDToCNYRate > 0 &&
@@ -185,7 +182,7 @@ export function DynamicPricingBreakdown({
       : null
 
   const { symbol, rate } = useMemo(() => {
-    if ((displayCurrency ?? defaultCurrency) === 'CNY') {
+    if (displayCurrency === 'CNY') {
       const fallbackRate =
         currency.usdExchangeRate > 0 &&
         Number.isFinite(currency.usdExchangeRate)
@@ -194,12 +191,7 @@ export function DynamicPricingBreakdown({
       return { symbol: '¥', rate: validBillingRate ?? fallbackRate }
     }
     return { symbol: '$', rate: 1 }
-  }, [
-    currency.usdExchangeRate,
-    defaultCurrency,
-    displayCurrency,
-    validBillingRate,
-  ])
+  }, [currency.usdExchangeRate, displayCurrency, validBillingRate])
 
   const { tiers, ruleGroups } = useMemo(() => {
     const split = splitBillingExprAndRequestRules(expr)

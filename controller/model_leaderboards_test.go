@@ -50,14 +50,15 @@ func TestRecommendedModelLeaderboardPostgres(t *testing.T) {
 	model.DB = tx
 	model.InvalidatePricingCache()
 	require.NoError(t, tx.AutoMigrate(&model.Option{}, &model.Ability{}, &model.Channel{}, &model.Model{}, &model.Vendor{}))
+	setupGroupReferences(t, tx, "default")
 	require.NoError(t, tx.Create(&model.Option{
 		Key:   "ModelLeaderboardSettings",
-		Value: `{"enabled":false,"default":"coding"}`,
+		Value: `{"enabled":false,"1":"coding"}`,
 	}).Error)
 	require.NoError(t, tx.Create(&model.Channel{Id: 1, Name: "Test channel", Key: "test-key", Type: constant.ChannelTypeOpenAI}).Error)
 	require.NoError(t, tx.Create(&[]model.Ability{
-		{Model: "alpha-model", Group: "default", ChannelId: 1, Enabled: true},
-		{Model: "zeta-model", Group: "default", ChannelId: 1, Enabled: true},
+		{Model: "alpha-model", Group: "1", ChannelId: 1, Enabled: true},
+		{Model: "zeta-model", Group: "1", ChannelId: 1, Enabled: true},
 	}).Error)
 
 	const adminPath = "/api/option/model_leaderboards"
@@ -86,7 +87,7 @@ func TestRecommendedModelLeaderboardPostgres(t *testing.T) {
 		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 		require.True(t, result.Success, result.Message)
 		if path == adminPath || path == publicPath {
-			assert.NotContains(t, response.Body.String(), `"default":`)
+			assert.NotContains(t, response.Body.String(), `"1":`)
 		}
 		return result.Data
 	}
@@ -112,7 +113,7 @@ func TestRecommendedModelLeaderboardPostgres(t *testing.T) {
 
 	var option model.Option
 	require.NoError(t, tx.Take(&option, &model.Option{Key: "ModelLeaderboardSettings"}).Error)
-	assert.NotContains(t, option.Value, `"default":`)
+	assert.NotContains(t, option.Value, `"1":`)
 
 	assert.Equal(t, []string{}, request(http.MethodPut, adminPath, `{"enabled":true,"recommended_models":[]}`).RecommendedModels)
 	assert.Equal(t, []string{}, request(http.MethodGet, publicPath, "").RecommendedModels)

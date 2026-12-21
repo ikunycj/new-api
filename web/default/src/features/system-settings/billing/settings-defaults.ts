@@ -43,14 +43,6 @@ export const defaultBillingSettings: BillingSettings = {
   'billing_setting.billing_mode': '{}',
   'billing_setting.billing_expr': '{}',
   'tool_price_setting.prices': '{}',
-  GroupRatio: '',
-  PricingGroupEnabled: '{}',
-  PricingGroupDisplayName: '{}',
-  PricingGroupRemark: '{}',
-  PricingGroupModelAllowlist: '{}',
-  PricingGroupOrder: '[]',
-  PricingGroupRetryPolicy: '{}',
-  PricingGroupRoutingStrategy: '{}',
   PayAddress: '',
   EpayId: '',
   EpayKey: '',
@@ -125,15 +117,4 @@ export const getModelDefaults = (settings: BillingSettings) => ({
   ExposeRatioEnabled: settings.ExposeRatioEnabled,
   BillingMode: settings['billing_setting.billing_mode'],
   BillingExpr: settings['billing_setting.billing_expr'],
-})
-
-export const getGroupDefaults = (settings: BillingSettings) => ({
-  GroupRatio: settings.GroupRatio,
-  PricingGroupEnabled: settings.PricingGroupEnabled,
-  PricingGroupDisplayName: settings.PricingGroupDisplayName,
-  PricingGroupRemark: settings.PricingGroupRemark,
-  PricingGroupModelAllowlist: settings.PricingGroupModelAllowlist,
-  PricingGroupOrder: settings.PricingGroupOrder,
-  PricingGroupRetryPolicy: settings.PricingGroupRetryPolicy,
-  PricingGroupRoutingStrategy: settings.PricingGroupRoutingStrategy,
 })

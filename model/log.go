@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 
@@ -134,6 +135,7 @@ type Log struct {
 	ChannelName         string `json:"channel_name" gorm:"->"`
 	TokenId             int    `json:"token_id" gorm:"default:0;index"`
 	Group               string `json:"group" gorm:"index"`
+	PricingGroupID      *int   `json:"pricing_group_id,omitempty"`
 	Ip                  string `json:"ip" gorm:"index;default:''"` // 请求来源 IP，用于审计和滥用检测
 	RequestId           string `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
 	UpstreamRequestId   string `json:"upstream_request_id,omitempty" gorm:"type:text;index:idx_logs_upstream_request_id;default:''"`
@@ -155,6 +157,11 @@ const (
 )
 
 func ensureLogRequestId(log *Log) {
+	if log != nil && log.PricingGroupID == nil {
+		if id := ratio_setting.PricingGroupID(log.Group); id > 0 {
+			log.PricingGroupID = &id
+		}
+	}
 	if log != nil && log.RequestId == "" {
 		log.RequestId = common.NewRequestId()
 	}
@@ -215,11 +222,11 @@ func formatUserLogs(logs []*Log, startIdx int) {
 
 var publicLogOtherFields = []string{
 	"model_ratio", "group_ratio", "completion_ratio", "cache_tokens", "cache_ratio", "model_price",
-	"user_group_ratio", "quota_currency", "billing_usd_to_cny_rate", "frt", "reasoning_effort", "request_path",
+	"user_group_ratio", "billing_usd_to_cny_rate", "frt", "reasoning_effort", "request_path",
 	"ws", "audio", "audio_input", "audio_output", "text_input", "text_output", "audio_ratio", "audio_completion_ratio",
 	"cache_creation_tokens", "cache_creation_ratio", "cache_creation_tokens_5m", "cache_creation_ratio_5m",
 	"cache_creation_tokens_1h", "cache_creation_ratio_1h", "cache_creation_tokens_12h", "cache_creation_ratio_12h",
-	"billing_source", "billing_preference", "subscription_id", "subscription_pre_consumed", "subscription_post_delta",
+	"billing_source", "subscription_id", "subscription_pre_consumed", "subscription_post_delta",
 	"subscription_plan_id", "subscription_plan_title", "subscription_total", "subscription_used", "subscription_remain",
 	"subscription_consumed", "wallet_quota_deducted", "billing_mode", "billing_unit", "expr_b64", "matched_tier",
 	"fixed_price", "image_count", "image", "image_ratio", "image_output", "web_search", "web_search_call_count", "web_search_price",

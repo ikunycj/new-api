@@ -59,6 +59,7 @@ import {
 import { useDisplayCurrency } from '@/lib/currency'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { usePricingData } from '../hooks/use-pricing-data'
@@ -188,10 +189,11 @@ function OverviewMetric(props: {
 
 function OverviewSummaryGrid(props: { model: PricingModel }) {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const metricsQuery = useQuery({
-    queryKey: ['perf-metrics', props.model.model_name],
+    queryKey: ['perf-metrics', userId, props.model.model_name],
     queryFn: () => getPerfMetrics(props.model.model_name, 24),
-    staleTime: 60 * 1000,
+    staleTime: 0,
   })
 
   const groups = metricsQuery.data?.data.groups ?? []
@@ -1271,7 +1273,6 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
             {isDynamic && (
               <DynamicPricingBreakdown
                 billingExpr={props.model.billing_expr}
-                displayCurrency={showRechargePrice ? 'CNY' : 'USD'}
                 billingUSDToCNYRate={props.usdExchangeRate}
               />
             )}
@@ -1350,7 +1351,7 @@ export function ModelDetails() {
   const { t } = useTranslation()
   const { modelId } = useParams({ from: '/pricing/$modelId/' })
   const search = useSearch({ from: '/pricing/$modelId/' })
-  const currency = useDisplayCurrency(search.currency)
+  const currency = useDisplayCurrency()
   const navigate = useNavigate()
 
   const {
@@ -1362,9 +1363,6 @@ export function ModelDetails() {
     priceRate,
     usdExchangeRate,
   } = usePricingData()
-
-  const tokenUnit: TokenUnit =
-    search.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
 
   const model = useMemo(() => {
     if (!models || !modelId) return null
@@ -1437,7 +1435,7 @@ export function ModelDetails() {
           catalogGroups={catalogGroups || {}}
           priceRate={priceRate ?? 1}
           usdExchangeRate={usdExchangeRate}
-          tokenUnit={tokenUnit}
+          tokenUnit={DEFAULT_TOKEN_UNIT}
           showRechargePrice={currency === 'CNY'}
           endpointMap={
             (endpointMap as Record<

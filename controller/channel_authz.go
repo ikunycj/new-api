@@ -39,6 +39,7 @@ var channelPersistedUpdateFields = []struct {
 	{jsonName: "price_multiplier", column: "price_multiplier"},
 	{jsonName: "price_multiplier_auto_sync", column: "price_multiplier_auto_sync"},
 	{jsonName: "price_multiplier_mode", column: "price_multiplier_mode"},
+	{jsonName: "price_per_request_cny", column: "price_per_request_cny"},
 	{jsonName: "force_priority", column: "force_priority"},
 	{jsonName: "force_priority_scope", column: "force_priority_scope"},
 	{jsonName: "other_info", column: "other_info"},
@@ -169,33 +170,35 @@ var channelOperationalFields = map[string]struct{}{
 // channelReadOnlyFields lists server-managed/accounting fields that the general
 // channel edit endpoint must ignore even if a client sends them.
 var channelReadOnlyFields = map[string]struct{}{
-	"tag_inherited":                   {},
-	"remark_inherited":                {},
-	"price_multiplier_checked_at":     {},
-	"price_multiplier_sync_error":     {},
-	"created_time":                    {},
-	"test_time":                       {},
-	"last_test_time":                  {},
-	"last_test_is_auto":               {},
-	"last_test_ttft_ms":               {},
-	"response_time":                   {},
-	"balance":                         {},
-	"balance_updated_time":            {},
-	"used_quota":                      {},
-	"usage_coverage":                  {},
-	"daily_tokens":                    {},
-	"total_tokens":                    {},
-	"daily_cost_cny":                  {},
-	"total_cost_cny":                  {},
-	"previous_day_probe_success_rate": {},
-	"previous_day_average_ttft_ms":    {},
-	"iq_test_confidence":              {},
-	"iq_probe_prediction":             {},
-	"iq_probe_confidence":             {},
-	"iq_probe_model_confidences":      {},
-	"iq_probe_at":                     {},
-	"priority_score":                  {},
-	"current_concurrency":             {},
+	"tag_inherited":               {},
+	"remark_inherited":            {},
+	"price_multiplier_checked_at": {},
+	"price_multiplier_sync_error": {},
+	"created_time":                {},
+	"test_time":                   {},
+	"last_test_time":              {},
+	"last_test_is_auto":           {},
+	"last_test_ttft_ms":           {},
+	"response_time":               {},
+	"balance":                     {},
+	"balance_updated_time":        {},
+	"used_quota":                  {},
+	"usage_coverage":              {},
+	"daily_tokens":                {},
+	"daily_cache_input_tokens":    {},
+	"daily_cache_read_tokens":     {},
+	"daily_cost_cny":              {},
+	"last_24h_probe_success_rate": {},
+	"last_24h_probe_sample_count": {},
+	"last_24h_average_ttft_ms":    {},
+	"last_24h_ttft_sample_count":  {},
+	"iq_test_confidence":          {},
+	"iq_probe_prediction":         {},
+	"iq_probe_confidence":         {},
+	"iq_probe_model_confidences":  {},
+	"iq_probe_at":                 {},
+	"priority_score":              {},
+	"current_concurrency":         {},
 }
 
 func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]any) {
@@ -232,23 +235,20 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	if _, ok := requestData["daily_tokens"]; ok {
 		channel.DailyTokens = nil
 	}
-	if _, ok := requestData["total_tokens"]; ok {
-		channel.TotalTokens = nil
+	if _, ok := requestData["daily_cache_input_tokens"]; ok {
+		channel.DailyCacheInputTokens = nil
+	}
+	if _, ok := requestData["daily_cache_read_tokens"]; ok {
+		channel.DailyCacheReadTokens = nil
 	}
 	if _, ok := requestData["daily_cost_cny"]; ok {
 		channel.DailyCostCNY = nil
-	}
-	if _, ok := requestData["total_cost_cny"]; ok {
-		channel.TotalCostCNY = nil
 	}
 	if _, ok := requestData["priority_score"]; ok {
 		channel.PriorityScore = nil
 	}
 	if _, ok := requestData["current_concurrency"]; ok {
 		channel.CurrentConcurrency = 0
-	}
-	if _, ok := requestData["previous_day_average_ttft_ms"]; ok {
-		channel.PreviousDayAverageTTFTMs = 0
 	}
 }
 
@@ -274,6 +274,7 @@ var channelNonSensitiveFields = map[string]struct{}{
 	"price_multiplier":           {},
 	"price_multiplier_auto_sync": {},
 	"price_multiplier_mode":      {},
+	"price_per_request_cny":      {},
 	"force_priority":             {},
 	"force_priority_scope":       {},
 	"name":                       {},

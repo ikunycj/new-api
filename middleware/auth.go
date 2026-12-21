@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -308,22 +309,41 @@ func validateTokenGroupAccess(userGroup string, token *model.Token) error {
 		return errors.New("令牌候选分组配置无效")
 	}
 	if len(groupCandidates) == 0 {
-		return service.ValidateTokenGroup(userGroup, token.Group)
+		group := token.Group
+		if group == "" {
+			return errors.New("令牌未配置定价分组，请先为令牌选择分组")
+		}
+		access, err := service.LoadSubscriptionAccess(token.UserId, []string{group})
+		if err != nil {
+			return err
+		}
+		return access.ValidateTokenGroup(userGroup, group)
 	}
 	if token.Group != "auto" {
 		return errors.New("令牌候选分组配置无效")
 	}
+	access, err := service.LoadSubscriptionAccess(token.UserId, groupCandidates)
+	if err != nil {
+		return err
+	}
 	routableCandidates := routableTokenGroupCandidates(groupCandidates)
+	routableCandidates = slices.DeleteFunc(routableCandidates, func(group string) bool { return !access.Allows(group) })
 	if len(routableCandidates) == 0 {
 		return errors.New("令牌没有已启用的模型计费分组")
 	}
-	return service.ValidateTokenGroupCandidates(userGroup, routableCandidates)
+	if err := access.ValidateTokenGroupCandidates(userGroup, routableCandidates); err != nil {
+		return err
+	}
+	if len(routableCandidates) != len(groupCandidates) {
+		return token.SetGroupCandidates(routableCandidates)
+	}
+	return nil
 }
 
 func routableTokenGroupCandidates(groupCandidates []string) []string {
 	result := make([]string, 0, len(groupCandidates))
 	for _, group := range groupCandidates {
-		if ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+		if !ratio_setting.IsSubscriptionGroup(group) && ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
 			continue
 		}
 		result = append(result, group)
@@ -515,15 +535,14 @@ func TokenAuth() func(c *gin.Context) {
 		userCache.WriteContext(c)
 
 		userGroup := userCache.Group
+		// Removing expired entitlements must not mutate the cached key.
+		requestToken := *token
+		token = &requestToken
 		if err := validateTokenGroupAccess(userGroup, token); err != nil {
 			abortWithOpenAiMessage(c, http.StatusForbidden, err.Error())
 			return
 		}
-		usingGroup := token.Group
-		if usingGroup == "" {
-			usingGroup = userGroup
-		}
-		common.SetContextKey(c, constant.ContextKeyUsingGroup, usingGroup)
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, token.Group)
 
 		err = SetupContextForToken(c, token, parts...)
 		if err != nil {

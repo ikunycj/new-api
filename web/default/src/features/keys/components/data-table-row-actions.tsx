@@ -31,7 +31,6 @@ import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import ccSwitchLogo from '@/assets/home/cc-switch-logo.png'
 import { DataTableRowActionMenu } from '@/components/data-table/core/row-action-menu'
 import { Button } from '@/components/ui/button'
 import {
@@ -50,6 +49,7 @@ import {
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import { resolveChatUrl, type ChatPreset } from '@/features/chat/lib/chat-links'
 import { sendToFluent } from '@/features/chat/lib/send-to-fluent'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { updateApiKeyStatus } from '../api'
 import { API_KEY_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
@@ -60,26 +60,22 @@ type DataTableRowActionsProps<TData> = {
   row: Row<TData>
 }
 
-type ResolvingAction = 'cc-switch' | null
-
 export function DataTableRowActions<TData>({
   row,
 }: DataTableRowActionsProps<TData>) {
   const { t } = useTranslation()
   const apiKey = apiKeySchema.parse(row.original)
+  const logo = useSystemConfigStore((state) => state.config.logo)
   const {
     setOpen,
     setCurrentRow,
     triggerRefresh,
     setResolvedKey,
     resolveRealKey,
-    loadingKeys,
   } = useApiKeys()
   const isEnabled = apiKey.status === API_KEY_STATUS.ENABLED
   const { chatPresets, serverAddress } = useChatPresets()
   const [isTogglingStatus, setIsTogglingStatus] = useState(false)
-  const [resolvingAction, setResolvingAction] = useState<ResolvingAction>(null)
-  const isRealKeyLoading = Boolean(loadingKeys[apiKey.id])
 
   const hasChatPresets = chatPresets.length > 0
   const toggleLabel = isEnabled ? t('Disable') : t('Enable')
@@ -90,20 +86,6 @@ export function DataTableRowActions<TData>({
   } else if (!serverAddress.trim()) {
     apiTestTooltip = `${t('Base URL')}: ${t('Not available')}`
   }
-
-  const handleOpenCCSwitch = useCallback(async () => {
-    setResolvingAction('cc-switch')
-    try {
-      const realKey = await resolveRealKey(apiKey.id)
-      if (!realKey) return
-
-      setResolvedKey(realKey)
-      setCurrentRow(apiKey)
-      setOpen('cc-switch')
-    } finally {
-      setResolvingAction(null)
-    }
-  }, [apiKey, resolveRealKey, setCurrentRow, setOpen, setResolvedKey])
 
   const handleOpenApiTest = useCallback(() => {
     setResolvedKey('')
@@ -185,36 +167,26 @@ export function DataTableRowActions<TData>({
 
   return (
     <div className='-ml-1.5 flex max-w-full flex-wrap items-center justify-end gap-x-0.5 gap-y-1 sm:flex-nowrap sm:gap-1'>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant='ghost'
-              size='sm'
-              onClick={() => void handleOpenCCSwitch()}
-              disabled={isRealKeyLoading}
-              aria-label={t('Import to CC Switch')}
-            />
-          }
-        >
-          {resolvingAction === 'cc-switch' ? (
-            <Loader2 data-icon='inline-start' className='size-4 animate-spin' />
-          ) : (
-            <img
-              src={ccSwitchLogo}
-              alt=''
-              width={16}
-              height={16}
-              data-icon='inline-start'
-              aria-hidden='true'
-              decoding='async'
-              className='size-4 rounded-[3px] object-contain'
-            />
-          )}
-          {t('One-click import')}
-        </TooltipTrigger>
-        <TooltipContent>{t('Import to CC Switch')}</TooltipContent>
-      </Tooltip>
+      <Button
+        variant='ghost'
+        size='sm'
+        onClick={() => {
+          setCurrentRow(apiKey)
+          setOpen('cc-switch')
+          void resolveRealKey(apiKey.id)
+        }}
+        data-tour={`import-key-${apiKey.id}`}
+      >
+        <img
+          src={logo}
+          alt=''
+          data-icon='inline-start'
+          width={16}
+          height={16}
+          className='size-4 shrink-0 object-contain'
+        />
+        {t('Quick connect')}
+      </Button>
 
       <Tooltip>
         <TooltipTrigger

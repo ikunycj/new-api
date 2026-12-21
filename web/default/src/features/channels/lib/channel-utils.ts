@@ -353,6 +353,13 @@ export function getBalanceVariant(
   return 'success'
 }
 
+export function formatDailyCacheHitRate(channel: Channel): string {
+  const input = channel.daily_cache_input_tokens
+  const read = channel.daily_cache_read_tokens
+  if (!input || read == null) return '--'
+  return `${Number(((read / input) * 100).toFixed(1))}%`
+}
+
 // ============================================================================
 // Response Time Utilities
 // ============================================================================
@@ -638,9 +645,9 @@ export function aggregateChannelsByTag(
         group: '',
         used_quota: 0,
         daily_tokens: 0,
-        total_tokens: 0,
+        daily_cache_input_tokens: 0,
+        daily_cache_read_tokens: 0,
         daily_cost_cny: 0,
-        total_cost_cny: 0,
         response_time: 0,
         balance: 0,
         test_time: 0,
@@ -651,10 +658,10 @@ export function aggregateChannelsByTag(
         created_time: 0,
         balance_updated_time: 0,
         models: '',
-        previous_day_probe_success_rate: 0,
-        previous_day_probe_sample_count: 0,
-        previous_day_average_ttft_ms: 0,
-        previous_day_ttft_sample_count: 0,
+        last_24h_probe_success_rate: 0,
+        last_24h_probe_sample_count: 0,
+        last_24h_average_ttft_ms: 0,
+        last_24h_ttft_sample_count: 0,
         priority_score: null,
         children: [],
       } as TagRow
@@ -671,58 +678,48 @@ export function aggregateChannelsByTag(
     tagRow.children.push(channel)
     const childCount = tagRow.children.length
 
-    // Aggregate used_quota (sum)
-    tagRow.used_quota += channel.used_quota
     if (channel.usage_coverage && tagRow.usage_coverage) {
       tagRow.usage_coverage = {
         ...tagRow.usage_coverage,
         daily_partial:
           tagRow.usage_coverage.daily_partial ||
           channel.usage_coverage.daily_partial,
-        total_partial:
-          tagRow.usage_coverage.total_partial ||
-          channel.usage_coverage.total_partial,
       }
     }
-    tagRow.daily_tokens =
-      tagRow.daily_tokens == null || channel.daily_tokens == null
-        ? null
-        : tagRow.daily_tokens + channel.daily_tokens
-    tagRow.total_tokens =
-      tagRow.total_tokens == null || channel.total_tokens == null
-        ? null
-        : tagRow.total_tokens + channel.total_tokens
-    tagRow.daily_cost_cny =
-      tagRow.daily_cost_cny == null || channel.daily_cost_cny == null
-        ? null
-        : tagRow.daily_cost_cny + channel.daily_cost_cny
-    tagRow.total_cost_cny =
-      tagRow.total_cost_cny == null || channel.total_cost_cny == null
-        ? null
-        : tagRow.total_cost_cny + channel.total_cost_cny
+    for (const field of [
+      'daily_tokens',
+      'daily_cost_cny',
+      'daily_cache_input_tokens',
+      'daily_cache_read_tokens',
+    ] as const) {
+      tagRow[field] =
+        tagRow[field] == null || channel[field] == null
+          ? null
+          : tagRow[field] + channel[field]
+    }
 
     // Aggregate response_time (average)
     tagRow.response_time =
       (tagRow.response_time * (childCount - 1) + channel.response_time) /
       childCount
 
-    const previousSamples = tagRow.previous_day_probe_sample_count ?? 0
-    const samples = channel.previous_day_probe_sample_count ?? 0
+    const previousSamples = tagRow.last_24h_probe_sample_count
+    const samples = channel.last_24h_probe_sample_count
     if (samples > 0) {
-      tagRow.previous_day_probe_success_rate =
-        (tagRow.previous_day_probe_success_rate * previousSamples +
-          channel.previous_day_probe_success_rate * samples) /
+      tagRow.last_24h_probe_success_rate =
+        (tagRow.last_24h_probe_success_rate * previousSamples +
+          channel.last_24h_probe_success_rate * samples) /
         (previousSamples + samples)
-      tagRow.previous_day_probe_sample_count = previousSamples + samples
+      tagRow.last_24h_probe_sample_count = previousSamples + samples
     }
-    const ttftSamples = channel.previous_day_ttft_sample_count
+    const ttftSamples = channel.last_24h_ttft_sample_count
     if (ttftSamples > 0) {
-      const count = tagRow.previous_day_ttft_sample_count
-      tagRow.previous_day_average_ttft_ms =
-        (tagRow.previous_day_average_ttft_ms * count +
-          channel.previous_day_average_ttft_ms * ttftSamples) /
+      const count = tagRow.last_24h_ttft_sample_count
+      tagRow.last_24h_average_ttft_ms =
+        (tagRow.last_24h_average_ttft_ms * count +
+          channel.last_24h_average_ttft_ms * ttftSamples) /
         (count + ttftSamples)
-      tagRow.previous_day_ttft_sample_count = count + ttftSamples
+      tagRow.last_24h_ttft_sample_count = count + ttftSamples
     }
     if (channel.last_test_ttft_at_ms > tagRow.last_test_ttft_at_ms) {
       tagRow.last_test_ttft_at_ms = channel.last_test_ttft_at_ms

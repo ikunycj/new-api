@@ -21,7 +21,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { LanguageSwitcher } from '@/components/language-switcher'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { useTour } from '@/features/onboarding/tour-provider'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
+import { useOnboardingStore } from '@/stores/onboarding-store'
 
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
@@ -93,6 +95,10 @@ export function AppHeader({
 }: AppHeaderProps) {
   // Prioritize dynamically generated links from backend
   const dynamicLinks = useTopNavLinks()
+  const tour = useTour()
+  const onboardingInProgress = useOnboardingStore(
+    (state) => state.progress !== null
+  )
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
   return (
@@ -113,7 +119,7 @@ export function AppHeader({
           {showNotifications && (
             <>
               <InformationPopover compactInHeader />
-              <AutomaticAnnouncementPopup />
+              {!tour && !onboardingInProgress && <AutomaticAnnouncementPopup />}
             </>
           )}
           <LanguageSwitcher />

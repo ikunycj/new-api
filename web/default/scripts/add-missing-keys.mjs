@@ -5,6 +5,17 @@ const LOCALES_DIR = path.resolve('src/i18n/locales')
 
 const newKeys = {
   en: {
+    '5-hour limit': '5-hour limit',
+    '7-day limit': '7-day limit',
+    'Resets {{time}}': 'Resets {{time}}',
+    'Starts on first use': 'Starts on first use',
+    'Subscription and regular groups cannot be combined on one API key.': 'Subscription and regular groups cannot be combined on one API key.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.',
+    'Failed to load subscription settings': 'Failed to load subscription settings',
+    'Saved about {{percent}}': 'Saved about {{percent}}',
+    'At official rates ≈ {{price}}': 'At official rates ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.",
     Subdomain: 'Subdomain',
     'Customize theme': 'Customize theme',
     "When disabled, the root account's theme is inherited.":
@@ -221,6 +232,17 @@ const newKeys = {
     'Result not retained; run again': 'Result not retained; run again',
   },
   zh: {
+    '5-hour limit': '5 小时限额',
+    '7-day limit': '7 天限额',
+    'Resets {{time}}': '{{time}} 重置',
+    'Starts on first use': '首次使用时开始计时',
+    'Subscription and regular groups cannot be combined on one API key.': '同一个 API Key 不能同时选择订阅专属分组和普通分组。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '订阅专属分组扣除套餐额度。普通分组扣除钱包余额，包括重试时切换到普通分组的请求。',
+    'Failed to load subscription settings': '加载订阅设置失败',
+    'Saved about {{percent}}': '约省 {{percent}}',
+    'At official rates ≈ {{price}}': '按官方价约 {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      '按本站记录的官方参考价估算，今日用余额支付的用量约需 {{official}}，实际扣除 {{spent}}，约节省 {{saved}}。',
     Subdomain: '二级域名',
     'Customize theme': '自定义主题',
     "When disabled, the root account's theme is inherited.":
@@ -432,6 +454,17 @@ const newKeys = {
     'Result not retained; run again': '结果未保留，请重新测试',
   },
   fr: {
+    '5-hour limit': 'Limite sur 5 heures',
+    '7-day limit': 'Limite sur 7 jours',
+    'Resets {{time}}': 'Réinitialisation le {{time}}',
+    'Starts on first use': 'Début à la première utilisation',
+    'Subscription and regular groups cannot be combined on one API key.': 'Une même clé API ne peut pas combiner des groupes réservés aux abonnés et des groupes ordinaires.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Les groupes réservés aux abonnés utilisent le quota du forfait. Les groupes ordinaires débitent le portefeuille, même lors des nouvelles tentatives.',
+    'Failed to load subscription settings': 'Échec du chargement des paramètres d’abonnement',
+    'Saved about {{percent}}': 'Économie ≈ {{percent}}',
+    'At official rates ≈ {{price}}': 'Tarif officiel ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      'Selon les tarifs officiels enregistrés sur ce site, l’utilisation payée avec votre solde aujourd’hui coûterait environ {{official}}. Vous avez payé {{spent}}, soit environ {{saved}} d’économies.',
     Subdomain: 'Sous-domaine',
     'Customize theme': 'Personnaliser le thème',
     "When disabled, the root account's theme is inherited.":
@@ -646,6 +679,17 @@ const newKeys = {
       'Résultat non conservé ; relancez le test',
   },
   ja: {
+    '5-hour limit': '5 時間の上限',
+    '7-day limit': '7 日間の上限',
+    'Resets {{time}}': '{{time}} にリセット',
+    'Starts on first use': '初回利用時に開始',
+    'Subscription and regular groups cannot be combined on one API key.': '1 つの API キーにサブスクリプション専用グループと通常グループを混在させることはできません。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '専用グループはプランの利用枠を使います。再試行時も含め、通常グループはウォレットから引き落とされます。',
+    'Failed to load subscription settings': 'サブスクリプション設定の読み込みに失敗しました',
+    'Saved about {{percent}}': '約{{percent}}お得',
+    'At official rates ≈ {{price}}': '公式料金で約{{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      '当サイトに登録された公式料金で換算すると、本日残高で支払った利用分は約{{official}}です。実際の引き落としは{{spent}}で、約{{saved}}節約できました。',
     Subdomain: 'サブドメイン',
     'Customize theme': 'テーマをカスタマイズ',
     "When disabled, the root account's theme is inherited.":
@@ -853,6 +897,17 @@ const newKeys = {
       '結果を保持できませんでした。もう一度実行してください',
   },
   ru: {
+    '5-hour limit': 'Лимит на 5 часов',
+    '7-day limit': 'Лимит на 7 дней',
+    'Resets {{time}}': 'Сброс {{time}}',
+    'Starts on first use': 'Отсчёт с первого использования',
+    'Subscription and regular groups cannot be combined on one API key.': 'В одном ключе API нельзя совмещать группы по подписке и обычные группы.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Группы по подписке используют квоту тарифа. В обычных группах средства списываются с кошелька, в том числе при повторных попытках.',
+    'Failed to load subscription settings': 'Не удалось загрузить настройки подписки',
+    'Saved about {{percent}}': 'Экономия ≈ {{percent}}',
+    'At official rates ≈ {{price}}': 'Офиц. тариф ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      'По официальным тарифам, указанным на сайте, сегодняшнее использование за счёт баланса стоило бы около {{official}}. Списано {{spent}}, экономия — примерно {{saved}}.',
     Subdomain: 'Поддомен',
     'Customize theme': 'Настроить тему',
     "When disabled, the root account's theme is inherited.":
@@ -1063,6 +1118,17 @@ const newKeys = {
       'Результат не сохранён; запустите тест снова',
   },
   vi: {
+    '5-hour limit': 'Hạn mức 5 giờ',
+    '7-day limit': 'Hạn mức 7 ngày',
+    'Resets {{time}}': 'Đặt lại vào {{time}}',
+    'Starts on first use': 'Bắt đầu từ lần dùng đầu tiên',
+    'Subscription and regular groups cannot be combined on one API key.': 'Không thể dùng chung nhóm đăng ký và nhóm thông thường trên cùng một khóa API.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Nhóm đăng ký dùng hạn mức của gói. Nhóm thông thường trừ tiền từ ví, kể cả khi thử lại.',
+    'Failed to load subscription settings': 'Không tải được cài đặt đăng ký',
+    'Saved about {{percent}}': 'Tiết kiệm ≈ {{percent}}',
+    'At official rates ≈ {{price}}': 'Giá niêm yết ≈ {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      'Theo giá chính thức được lưu trên trang, mức sử dụng thanh toán từ số dư hôm nay có giá khoảng {{official}}. Bạn đã trả {{spent}}, tiết kiệm khoảng {{saved}}.',
     Subdomain: 'Tên miền phụ',
     'Customize theme': 'Tùy chỉnh giao diện',
     "When disabled, the root account's theme is inherited.":
@@ -1272,6 +1338,17 @@ const newKeys = {
     'Result not retained; run again': 'Kết quả không được lưu; hãy chạy lại',
   },
   'zh-TW': {
+    '5-hour limit': '5 小時限額',
+    '7-day limit': '7 天限額',
+    'Resets {{time}}': '{{time}} 重設',
+    'Starts on first use': '首次使用時開始計時',
+    'Subscription and regular groups cannot be combined on one API key.': '同一把 API 金鑰不能同時選擇訂閱專屬群組和一般群組。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '訂閱專屬群組扣除方案額度。一般群組扣除錢包餘額，包括重試時切換至一般群組的請求。',
+    'Failed to load subscription settings': '載入訂閱設定失敗',
+    'Saved about {{percent}}': '約省 {{percent}}',
+    'At official rates ≈ {{price}}': '按官方價約 {{price}}',
+    "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
+      '按本站記錄的官方參考價估算，今日用餘額支付的用量約需 {{official}}，實際扣除 {{spent}}，約節省 {{saved}}。',
     Subdomain: '子網域',
     'Customize theme': '自訂主題',
     "When disabled, the root account's theme is inherited.":
@@ -4591,6 +4668,18 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  'May use your quota',
+  'Your test model is remembered in this browser only. Group monitoring stays unchanged.',
+  'Wallet First',
+  'Wallet Only',
+  'Subscription First',
+  'Subscription Only',
+  'Allow wallet balance after quota used up',
+  'Preference saved as {{pref}}, but no active subscription. Wallet will be used automatically.',
+  'Compare response times and success rates across groups. Switch the time range to see how stable each group has been.',
+  'Compare model capabilities and prices here. Copy a model ID to use in your app.',
+  'Choose a client and check the models. Only select One-click import below if you want to open CC Switch and send it this configuration.',
+  "At published API rates, today's usage would cost about {{official}}. Your balance was charged {{spent}}, saving you about {{saved}}.",
   ', original price:',
   'Model ranking source',
   'Ask an administrator to configure the server address before setting a subdomain.',
@@ -5005,6 +5094,231 @@ const frontierLabels = {
 }
 for (const [locale, labels] of Object.entries(frontierLabels)) {
   for (const [index, key] of frontierLabels.en.entries()) {
+    newKeys[locale][key] = labels[index]
+  }
+}
+
+const tourLabels = {
+  en: [
+    'Quick tour',
+    'Skip tour',
+    'Previous step',
+    'See how much you spent today, how many tokens you used and how many requests you made.',
+    'Compare request latency across groups. Switch the time range to check stability.',
+    'Compare model capabilities and prices here. Copy a model name to use in your app.',
+    'Open the Playground to try a model in your browser without an API key.',
+    'An API key lets an app use AI models on your account. Keep it private so others cannot spend your balance.',
+    'You can create separate keys for different apps. Click Next to use an existing key.',
+    'Select One-click import next to a key to preview the CC Switch settings.',
+    'Tour complete',
+    'Click anywhere to dismiss this message and continue setting up CC Switch.',
+    'Open Playground',
+    'Go to API Keys',
+  ],
+  zh: [
+    '新手引导',
+    '跳过引导',
+    '上一步',
+    '在这里查看今天的余额消耗、Token 用量和请求次数。',
+    '对比各分组的请求延迟，切换时间范围查看稳定性。',
+    '在模型广场对比模型能力和价格，复制模型名称后就能在应用中使用。',
+    '点击「对话生图」，不用创建 API 密钥就能在浏览器里体验模型。',
+    'API 密钥就像应用的专用密码。应用用它调用 AI 模型，费用从你的账户扣除。请勿分享给他人。',
+    '你可以为不同的应用分别创建密钥。点击「下一步」，使用已有密钥。',
+    '点击密钥旁的「一键导入」，预览 CC Switch 配置。',
+    '已完成',
+    '点击任意位置关闭此提示，继续配置 CC Switch。',
+    '进入对话生图',
+    '进入 API 密钥',
+  ],
+  'zh-TW': [
+    '新手導覽',
+    '略過導覽',
+    '上一步',
+    '在這裡查看今天的餘額消耗、Token 用量和請求次數。',
+    '比較各分組的請求延遲，切換時間範圍查看穩定性。',
+    '在模型廣場比較模型能力和價格，複製模型名稱後就能在應用程式中使用。',
+    '點選「對話生圖」，無需建立 API 金鑰就能在瀏覽器中體驗模型。',
+    'API 金鑰就像應用程式的專用密碼。應用程式用它呼叫 AI 模型，費用會從你的帳戶扣除。請勿與他人分享。',
+    '你可以為不同的應用程式分別建立金鑰。點選「下一步」，使用現有的金鑰。',
+    '點選金鑰旁的「一鍵匯入」，預覽 CC Switch 設定。',
+    '已完成',
+    '點選任意位置關閉此提示，繼續設定 CC Switch。',
+    '進入對話生圖',
+    '前往 API 金鑰',
+  ],
+  fr: [
+    'Visite guidée',
+    'Passer la visite',
+    'Étape précédente',
+    'Consultez vos dépenses du jour, le nombre de tokens utilisés et le nombre de requêtes envoyées.',
+    'Comparez la latence des requêtes entre les groupes. Changez de période pour évaluer leur stabilité.',
+    'Comparez les capacités et les prix dans la Place des modèles. Copiez le nom d’un modèle pour l’utiliser dans votre application.',
+    'Ouvrez « Aire de jeux » pour essayer un modèle dans votre navigateur sans clé API.',
+    'Une clé API permet à une application d’utiliser des modèles d’IA à vos frais. Gardez-la secrète pour protéger votre solde.',
+    'Vous pouvez créer une clé par application. Cliquez sur « Suivant » pour utiliser une clé existante.',
+    'Cliquez sur « Importer en un clic » à côté d’une clé pour prévisualiser les paramètres de CC Switch.',
+    'Visite terminée',
+    'Cliquez n’importe où pour fermer ce message et poursuivre la configuration de CC Switch.',
+    'Ouvrir l’aire de jeux',
+    'Accéder aux clés API',
+  ],
+  ja: [
+    'クイックツアー',
+    'ツアーをスキップ',
+    '前のステップ',
+    '本日の残高からの支払額、トークン使用量、リクエスト数を確認できます。',
+    'グループごとのリクエストの遅延を比較できます。期間を切り替えて安定性を確認しましょう。',
+    'モデル広場でモデルの性能と料金を比較できます。モデル名をコピーしてアプリで使いましょう。',
+    '「プレイグラウンド」を開くと、APIキーなしでブラウザーからモデルを試せます。',
+    'APIキーは、アプリがあなたのアカウントでAIモデルを使うためのパスワードのようなものです。残高を他人に使われないよう、秘密にしてください。',
+    'アプリごとに別のキーを作成できます。既存のキーを使うには「次へ」をクリックしてください。',
+    'キーの横にある「ワンクリックでインポート」をクリックすると、CC Switch の設定を確認できます。',
+    'ガイド完了',
+    '画面のどこかをクリックすると、このメッセージが閉じ、CC Switch の設定を続けられます。',
+    'プレイグラウンドを開く',
+    'APIキーへ移動',
+  ],
+  ru: [
+    'Краткий обзор',
+    'Пропустить обзор',
+    'Предыдущий шаг',
+    'Здесь вы увидите, сколько сегодня списано с баланса, сколько токенов использовано и сколько запросов отправлено.',
+    'Сравните задержку запросов в разных группах. Меняйте период, чтобы оценить их стабильность.',
+    'На витрине моделей можно сравнить возможности и цены. Скопируйте название модели, чтобы использовать её в приложении.',
+    'Откройте раздел «Песочница», чтобы попробовать модель в браузере без ключа API.',
+    'Ключ API даёт приложению доступ к моделям ИИ за ваш счёт. Не делитесь ключом, чтобы другие не потратили ваши средства.',
+    'Для каждого приложения можно создать отдельный ключ. Чтобы использовать существующий ключ, нажмите «Следующий шаг».',
+    'Нажмите «Импорт в один клик» рядом с ключом, чтобы просмотреть настройки CC Switch.',
+    'Обзор завершён',
+    'Нажмите в любом месте, чтобы закрыть это сообщение и продолжить настройку CC Switch.',
+    'Открыть песочницу',
+    'Перейти к ключам API',
+  ],
+  vi: [
+    'Hướng dẫn nhanh',
+    'Bỏ qua hướng dẫn',
+    'Bước trước',
+    'Xem số tiền đã trừ từ số dư, số token đã dùng và số yêu cầu đã gửi hôm nay.',
+    'So sánh độ trễ của yêu cầu giữa các nhóm. Đổi khoảng thời gian để xem độ ổn định của từng nhóm.',
+    'So sánh khả năng và giá của các mô hình tại Quảng trường mô hình. Sao chép tên mô hình để dùng trong ứng dụng.',
+    'Mở «Sân chơi» để thử mô hình ngay trong trình duyệt mà không cần khóa API.',
+    'Khóa API cho phép ứng dụng sử dụng mô hình AI qua tài khoản của bạn. Hãy giữ bí mật khóa để người khác không tiêu số dư của bạn.',
+    'Bạn có thể tạo khóa riêng cho từng ứng dụng. Nhấn «Tiếp» để dùng khóa hiện có.',
+    'Chọn «Nhập bằng một cú nhấp» bên cạnh khóa để xem trước cấu hình CC Switch.',
+    'Đã hoàn tất hướng dẫn',
+    'Nhấp vào bất kỳ đâu để đóng thông báo này và tiếp tục thiết lập CC Switch.',
+    'Mở Sân chơi',
+    'Đến Khóa API',
+  ],
+}
+for (const [locale, labels] of Object.entries(tourLabels)) {
+  for (const [index, key] of tourLabels.en.entries()) {
+    newKeys[locale][key] = labels[index]
+  }
+}
+
+const healthLabels = {
+  "This test will use your own balance.": [
+    "测试会消耗您自己的余额",
+    "測試會消耗您自己的餘額",
+    "Le coût de ce test sera déduit de votre solde personnel.",
+    "このテストの料金はご自身の残高から差し引かれます。",
+    "Стоимость теста будет списана с вашего личного баланса.",
+    "Chi phí kiểm tra sẽ được trừ vào số dư của chính bạn."
+  ],
+  "This browser could not remember the test model.": [
+    "此浏览器无法保存测试模型。",
+    "此瀏覽器無法儲存測試模型。",
+    "Ce navigateur n’a pas pu mémoriser le modèle de test.",
+    "このブラウザにテスト用モデルを保存できませんでした。",
+    "Не удалось сохранить модель для тестов в этом браузере.",
+    "Trình duyệt này không thể lưu mô hình thử nghiệm."
+  ],
+  "{{total}} groups": [
+    "{{total}} 个分组",
+    "{{total}} 個分組",
+    "{{total}} groupes",
+    "{{total}} グループ",
+    "Групп {{total}}",
+    "{{total}} nhóm"
+  ],
+  "{{total}} unhealthy": [
+    "{{total}} 个异常",
+    "{{total}} 個異常",
+    "{{total}} en panne",
+    "異常 {{total}} 件",
+    "Сбоев {{total}}",
+    "{{total}} lỗi"
+  ],
+  "Unhealthy": [
+    "异常",
+    "異常",
+    "En panne",
+    "異常",
+    "Сбой",
+    "Lỗi"
+  ],
+  "Availability rate": [
+    "可用率",
+    "可用率",
+    "Disponibilité",
+    "稼働率",
+    "Доступность",
+    "Tỷ lệ khả dụng"
+  ],
+  "Last 30 checks": [
+    "近 30 次",
+    "近 30 次",
+    "30 derniers tests",
+    "直近30回",
+    "30 проверок",
+    "30 lần gần nhất"
+  ],
+  "Latest on the right": [
+    "最新在右",
+    "最新在右",
+    "Plus récent à droite",
+    "最新は右側",
+    "Последняя справа",
+    "Mới nhất bên phải"
+  ],
+  "Next check in {{seconds}}s": [
+    "{{seconds}} 秒后检测",
+    "{{seconds}} 秒後檢測",
+    "Test dans {{seconds}} s",
+    "{{seconds}} 秒後に確認",
+    "Через {{seconds}} с",
+    "Sau {{seconds}} giây"
+  ],
+  "Show {{total}} more groups": [
+    "展开其余 {{total}} 组",
+    "展開其餘 {{total}} 組",
+    "Voir {{total}} autres groupes",
+    "残り {{total}} グループを表示",
+    "Ещё групп {{total}}",
+    "Xem thêm {{total}} nhóm"
+  ],
+  "No IQ tests yet": [
+    "暂无智商测试记录",
+    "暫無智商測試紀錄",
+    "Aucun test de QI",
+    "IQテスト履歴なし",
+    "Нет тестов IQ",
+    "Chưa có bài kiểm tra IQ"
+  ],
+  "View animation": [
+    "查看动画",
+    "查看動畫",
+    "Voir l’animation",
+    "アニメーションを表示",
+    "Анимация",
+    "Xem hoạt ảnh"
+  ]
+}
+for (const [key, labels] of Object.entries(healthLabels)) {
+  newKeys.en[key] = key
+  for (const [index, locale] of ['zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi'].entries()) {
     newKeys[locale][key] = labels[index]
   }
 }

@@ -131,10 +131,13 @@ export async function getPricingGroupCatalog(): Promise<{
   names: string[]
   displayNames: Record<string, string>
   availableToNewUsers: string[]
+  groupTypes: Record<string, 'subscription' | 'normal'>
 }> {
   const res = await api.get<
     ApiResponse<string[]> & {
       display_names?: Record<string, string>
+      group_types: Record<string, 'subscription' | 'normal'>
+
       available_to_new_users?: string[]
     }
   >('/api/group/pricing-groups', {
@@ -143,6 +146,8 @@ export async function getPricingGroupCatalog(): Promise<{
   })
   return {
     names: requireData(res.data),
+    groupTypes: res.data.group_types,
+
     displayNames: res.data.display_names ?? {},
     availableToNewUsers: res.data.available_to_new_users ?? [],
   }

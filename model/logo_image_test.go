@@ -9,15 +9,14 @@ import (
 )
 
 func TestLogoImageOptionsReloadPostgres(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Option{})
-	preservePricingGroupConfiguration(t)
+	setupPricingGroupDB(t)
 	previous := logoImageSnapshot.Load()
 	t.Cleanup(func() { logoImageSnapshot.Store(previous) })
 
 	content := []byte("logo image bytes")
 	require.NoError(t, AddLogoImage("brand.png", content))
 	logoImageSnapshot.Store(nil)
-	loadOptionsFromDatabase()
+	require.NoError(t, loadOptionsFromDatabase())
 	image, found := GetLogoImage("brand.png")
 	require.True(t, found)
 	assert.Equal(t, content, image.Content)
@@ -28,11 +27,11 @@ func TestLogoImageOptionsReloadPostgres(t *testing.T) {
 
 	require.ErrorContains(t, UpdateOption(logoImagesOptionKey, "{}"), "徽标图片管理接口")
 	require.ErrorContains(t, UpdateOptionsBulk(map[string]string{logoImagesOptionKey: "{}"}), "徽标图片管理接口")
-	loadOptionsFromDatabase()
+	require.NoError(t, loadOptionsFromDatabase())
 	assert.Equal(t, []string{"brand.png"}, ListLogoImageNames())
 
 	// Simulate another node persisting an empty library before this node syncs.
 	require.NoError(t, DB.Model(&Option{Key: logoImagesOptionKey}).Update("value", "{}").Error)
-	loadOptionsFromDatabase()
+	require.NoError(t, loadOptionsFromDatabase())
 	assert.Empty(t, ListLogoImageNames())
 }

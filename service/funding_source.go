@@ -70,8 +70,8 @@ func (w *WalletFunding) Refund() error {
 type SubscriptionFunding struct {
 	requestId      string
 	userId         int
+	groupID        int
 	modelName      string
-	amount         int64 // 预扣的订阅额度（subConsume）
 	subscriptionId int
 	preConsumed    int64
 	// 以下字段在 PreConsume 成功后填充，供 RelayInfo 同步使用
@@ -83,9 +83,8 @@ type SubscriptionFunding struct {
 
 func (s *SubscriptionFunding) Source() string { return BillingSourceSubscription }
 
-func (s *SubscriptionFunding) PreConsume(_ int) error {
-	// amount 参数被忽略，使用内部 s.amount（已在构造时根据 preConsumedQuota 计算）
-	res, err := model.PreConsumeUserSubscription(s.requestId, s.userId, s.modelName, 0, s.amount)
+func (s *SubscriptionFunding) PreConsume(amount int) error {
+	res, err := model.PreConsumeGroupSubscription(s.requestId, s.userId, s.groupID, s.modelName, int64(amount))
 	if err != nil {
 		return err
 	}
@@ -105,7 +104,7 @@ func (s *SubscriptionFunding) Settle(delta int) error {
 	if delta == 0 {
 		return nil
 	}
-	return model.PostConsumeUserSubscriptionDelta(s.subscriptionId, int64(delta))
+	return model.SettleGroupSubscription(s.requestId, s.subscriptionId, int64(delta))
 }
 
 func (s *SubscriptionFunding) Refund() error {

@@ -19,7 +19,7 @@ func TestFilterActiveGroupsExcludesDisabledPricingGroups(t *testing.T) {
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"active":1,"disabled":1}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"active":true,"disabled":false}`))
 
-	filtered := filterActiveGroups([]perfmetrics.GroupResult{
+	filtered := filterActiveGroups(nil, []perfmetrics.GroupResult{
 		{Group: "active"},
 		{Group: "disabled"},
 		{Group: "retired"},

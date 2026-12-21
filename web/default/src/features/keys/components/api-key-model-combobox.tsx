@@ -524,7 +524,7 @@ export function ApiKeyModelCombobox(props: ApiKeyModelComboboxProps) {
         </Popover>
       )}
 
-      <div className='min-h-5' aria-live='polite'>
+      <div className='empty:hidden' aria-live='polite'>
         {isStaleSelection ? (
           <Badge variant='destructive'>{t('Not in current catalog')}</Badge>
         ) : null}

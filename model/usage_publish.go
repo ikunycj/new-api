@@ -117,14 +117,9 @@ func publishUsage(ctx context.Context, boundary int64) (ConsoleRollupResult, err
 	return result, nil
 }
 
-// Replacement, including the cumulative delta, is atomic with the watermark.
+// Bucket replacement is atomic with the daily rollups and watermark.
 func rebuildUsageBucket(tx *gorm.DB, b int64) error {
 	end := b + consoleSliceSeconds
-	if err := tx.Exec(`UPDATE usage_channel_total t SET tokens=t.tokens-s.prompt_tokens-s.completion_tokens,
- base_usd=t.base_usd-s.base_usd,base_cny=t.base_cny-s.base_cny,unpriced=t.unpriced-s.unpriced
- FROM usage_channel_15m s WHERE s.bucket_start=? AND s.channel_id=t.channel_id`, b).Error; err != nil {
-		return err
-	}
 	for _, model := range []any{&usageChannel{}, &usageFlow{}, &usageCacheMinute{}, &usageFrequency{}} {
 		col := "bucket"
 		switch model.(type) {
@@ -140,7 +135,7 @@ func rebuildUsageBucket(tx *gorm.DB, b int64) error {
 	if err := tx.Exec(`WITH e AS (SELECT *,kind=? AS consumed FROM usage_events WHERE occurred_at>=? AND occurred_at<?)
  INSERT INTO usage_channel_15m (bucket_start,channel_id,success,failed,prompt_tokens,completion_tokens,quota,charged,refunded,
  cache_input,cache_read,cache_write,base_usd,base_cny,unpriced,ttft_sum,ttft_count)
- SELECT ?,channel_id,COUNT(*) FILTER (WHERE consumed),COUNT(*) FILTER (WHERE kind=?),
+ SELECT ?,channel_id,COUNT(*) FILTER (WHERE consumed AND event_id NOT LIKE ? AND event_id NOT LIKE ?),COUNT(*) FILTER (WHERE kind=?),
  SUM(CASE WHEN consumed THEN prompt_tokens ELSE 0 END),SUM(CASE WHEN consumed THEN completion_tokens ELSE 0 END),
  SUM(CASE WHEN consumed THEN quota ELSE 0 END),SUM(CASE WHEN consumed AND origin='customer' THEN quota ELSE 0 END),
  SUM(CASE WHEN kind=? AND origin='customer' THEN quota ELSE 0 END),
@@ -148,13 +143,7 @@ func rebuildUsageBucket(tx *gorm.DB, b int64) error {
  SUM(CASE WHEN consumed AND cache_available THEN cache_read ELSE 0 END),SUM(CASE WHEN consumed AND cache_available THEN cache_write ELSE 0 END),
  SUM(base_usd),SUM(base_cny),COUNT(*) FILTER (WHERE consumed AND price_error<>''),
  COALESCE(SUM(ttft_ms) FILTER (WHERE consumed AND is_stream),0),COUNT(ttft_ms) FILTER (WHERE consumed AND is_stream)
- FROM e GROUP BY channel_id`, LogTypeConsume, b, end, b, LogTypeError, LogTypeRefund).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec(`INSERT INTO usage_channel_total AS t (channel_id,tokens,base_usd,base_cny,unpriced)
- SELECT channel_id,prompt_tokens+completion_tokens,base_usd,base_cny,unpriced FROM usage_channel_15m WHERE bucket_start=?
- ON CONFLICT(channel_id) DO UPDATE SET tokens=t.tokens+excluded.tokens,base_usd=t.base_usd+excluded.base_usd,
- base_cny=t.base_cny+excluded.base_cny,unpriced=t.unpriced+excluded.unpriced`, b).Error; err != nil {
+ FROM e GROUP BY channel_id`, LogTypeConsume, b, end, b, TaskSettlementEventPrefix+"%", violationFeeEventPrefix+"%", LogTypeError, LogTypeRefund).Error; err != nil {
 		return err
 	}
 	if err := tx.Exec(`INSERT INTO usage_flow_15m (bucket,user_id,token_id,model_name,use_group,channel_id,node_name,count,prompt_tokens,completion_tokens,quota)

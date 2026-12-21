@@ -113,24 +113,17 @@ func applyChannelRuntimeMetrics(channels []*model.Channel, runtimeMetrics map[in
 		channel.LastTestTime = metrics.LastTestAt
 		channel.LastTestIsAuto = metrics.LastTestOrigin == model.UsageProbe
 		channel.LastTestTTFTMs = metrics.LastTestTTFTMs
-		channel.PreviousDayProbeSuccessRate = metrics.PreviousDayProbeSuccessRate
-		channel.PreviousDayProbeSampleCount = metrics.PreviousDayProbeSampleCount
-		channel.PreviousDayAverageTTFTMs = metrics.PreviousDayAverageTTFTMs
 		channel.UsageCoverage = &metrics.Usage.Coverage
-		channel.DailyTokens, channel.TotalTokens = nil, nil
-		if !metrics.Usage.DailyUnavailable {
-			channel.DailyTokens = &metrics.Usage.DailyTokens
+		channel.DailyTokens, channel.DailyCostCNY = nil, nil
+		channel.DailyCacheInputTokens, channel.DailyCacheReadTokens = nil, nil
+		if metrics.Usage.DailyUnavailable {
+			continue
 		}
-		if !metrics.Usage.TotalUnavailable {
-			channel.TotalTokens = &metrics.Usage.TotalTokens
-		}
-		channel.DailyCostCNY = nil
-		channel.TotalCostCNY = nil
-		if channel.DailyTokens != nil && !metrics.Usage.DailyCostIncomplete {
-			channel.DailyCostCNY = channel.EstimateCostCNY(metrics.Usage.DailyBaseCostUSD, metrics.Usage.DailyBaseCostCNY)
-		}
-		if channel.TotalTokens != nil && !metrics.Usage.TotalCostIncomplete {
-			channel.TotalCostCNY = channel.EstimateCostCNY(metrics.Usage.TotalBaseCostUSD, metrics.Usage.TotalBaseCostCNY)
+		channel.DailyTokens = &metrics.Usage.DailyTokens
+		channel.DailyCacheInputTokens = &metrics.Usage.DailyCacheInputTokens
+		channel.DailyCacheReadTokens = &metrics.Usage.DailyCacheReadTokens
+		if !metrics.Usage.DailyCostIncomplete || channel.GetPriceMultiplierMode() == model.ChannelPriceMultiplierModeCount {
+			channel.DailyCostCNY = channel.EstimateCostCNY(metrics.Usage.DailyBaseCostUSD, metrics.Usage.DailyBaseCostCNY, metrics.Usage.DailyRequests)
 		}
 	}
 }
@@ -180,9 +173,9 @@ func applyChannelRankingMetrics(channels []*model.Channel, ranking map[int]model
 	for _, ch := range channels {
 		m := ranking[ch.Id]
 		ch.LastTestTTFTMs = m.LastTestTTFTMs
-		ch.PreviousDayProbeSuccessRate = m.PreviousDayProbeSuccessRate
-		ch.PreviousDayProbeSampleCount = m.PreviousDayProbeSampleCount
-		ch.PreviousDayAverageTTFTMs = m.PreviousDayAverageTTFTMs
+		ch.Last24hProbeSuccessRate = m.Last24hProbeSuccessRate
+		ch.Last24hProbeSampleCount = m.Last24hProbeSampleCount
+		ch.Last24hAverageTTFTMs = m.Last24hAverageTTFTMs
 	}
 }
 
@@ -646,8 +639,15 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	if channel.PriceMultiplier < 0 || math.IsNaN(channel.PriceMultiplier) || math.IsInf(channel.PriceMultiplier, 0) || channel.PriceMultiplier > model.MaxChannelPriceMultiplier {
 		return fmt.Errorf("price multiplier must be between 0 and %d", model.MaxChannelPriceMultiplier)
 	}
-	if channel.PriceMultiplierMode != "" && channel.GetPriceMultiplierMode() != strings.ToLower(strings.TrimSpace(channel.PriceMultiplierMode)) {
+	priceMultiplierMode := strings.ToLower(strings.TrimSpace(channel.PriceMultiplierMode))
+	if channel.PriceMultiplierMode != "" && channel.GetPriceMultiplierMode() != priceMultiplierMode {
 		return fmt.Errorf("unsupported price multiplier mode")
+	}
+	if channel.PricePerRequestCNY < 0 || math.IsNaN(channel.PricePerRequestCNY) || math.IsInf(channel.PricePerRequestCNY, 0) {
+		return fmt.Errorf("price per request must be a finite non-negative amount")
+	}
+	if priceMultiplierMode == model.ChannelPriceMultiplierModeCount && channel.PricePerRequestCNY <= 0 {
+		return fmt.Errorf("price per request must be greater than zero for count mode")
 	}
 	if channel.ForcePriorityScope != "" && channel.GetForcePriorityScope() != strings.ToLower(strings.TrimSpace(channel.ForcePriorityScope)) {
 		return fmt.Errorf("unsupported force priority scope")
@@ -1152,6 +1152,24 @@ type ChannelStatusBatchRequest struct {
 	Status int   `json:"status"`
 }
 
+func completeChannelPatchForValidation(channel *PatchChannel, origin *model.Channel, requestData map[string]any) {
+	if _, hasGroup := requestData["group"]; !hasGroup {
+		channel.Group = origin.Group
+	}
+	if _, hasModels := requestData["models"]; !hasModels {
+		channel.Models = origin.Models
+	}
+	if _, hasTestModel := requestData["test_model"]; !hasTestModel {
+		channel.TestModel = origin.TestModel
+	}
+	if _, hasPriceMultiplierMode := requestData["price_multiplier_mode"]; !hasPriceMultiplierMode {
+		channel.PriceMultiplierMode = origin.PriceMultiplierMode
+	}
+	if _, hasPricePerRequest := requestData["price_per_request_cny"]; !hasPricePerRequest {
+		channel.PricePerRequestCNY = origin.PricePerRequestCNY
+	}
+}
+
 func UpdateChannel(c *gin.Context) {
 	channel := PatchChannel{}
 	rawBody, err := c.GetRawData()
@@ -1193,15 +1211,7 @@ func UpdateChannel(c *gin.Context) {
 	// UpdateChannel accepts a partial channel patch. Use persisted required
 	// fields when the client did not send them; explicit empty values are still
 	// rejected by validateChannel.
-	if _, hasGroup := requestData["group"]; !hasGroup {
-		channel.Group = originChannel.Group
-	}
-	if _, hasModels := requestData["models"]; !hasModels {
-		channel.Models = originChannel.Models
-	}
-	if _, hasTestModel := requestData["test_model"]; !hasTestModel {
-		channel.TestModel = originChannel.TestModel
-	}
+	completeChannelPatchForValidation(&channel, originChannel, requestData)
 
 	if err := validateChannel(&channel.Channel, false); err != nil {
 		c.JSON(http.StatusOK, gin.H{

@@ -86,7 +86,6 @@ import {
   buildApiKeyTestCurlCommand,
   fetchApiKeyFingerprintChallenge,
   getApiKeyTestModels,
-  getApiKeys,
   isApiKeyTestEndpoint,
   supportsApiKeyTestMode,
   type ApiKeyModel,
@@ -96,9 +95,10 @@ import {
   type ApiKeyTestScenario,
   type ApiKeyTestShell,
 } from '../../api'
-import { API_KEY_STATUS } from '../../constants'
 import { useApiKeyModelCatalog } from '../../hooks/use-api-key-model-catalog'
+import { useAvailableApiKeys } from '../../hooks/use-available-api-keys'
 import type { ApiKey } from '../../types'
+import { ApiKeyCombobox } from '../api-key-combobox'
 import { useApiKeys } from '../api-keys-provider'
 import { ApiKeyAvailabilityResult } from './api-key-availability-result'
 
@@ -123,13 +123,6 @@ type ModelComboboxProps = {
   models: ApiKeyModel[]
   onValueChange: (model: ApiKeyModel) => void
   value?: ApiKeyModel
-}
-
-type ApiKeyComboboxProps = {
-  apiKeys: ApiKey[]
-  disabled: boolean
-  onValueChange: (apiKey: ApiKey) => void
-  value?: ApiKey
 }
 
 function getEndpointLabel(t: TFunction, endpointType: ApiKeyTestEndpoint) {
@@ -267,90 +260,19 @@ function ModelCombobox(props: ModelComboboxProps) {
   )
 }
 
-function ApiKeyCombobox(props: ApiKeyComboboxProps) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            id='api-key-test-key'
-            type='button'
-            variant='outline'
-            role='combobox'
-            aria-expanded={open}
-            disabled={props.disabled}
-            className='h-10 w-full justify-between font-normal'
-          />
-        }
-      >
-        <span className='min-w-0 flex-1 truncate text-left text-sm'>
-          {props.value?.name || t('Select API Key')}
-        </span>
-        <HugeiconsIcon
-          icon={ArrowDown01Icon}
-          data-icon='inline-end'
-          aria-hidden='true'
-        />
-      </PopoverTrigger>
-      <PopoverContent
-        align='start'
-        className='max-h-(--available-height) w-[var(--anchor-width)] max-w-(--available-width) overflow-hidden p-0'
-        onWheel={(event) => event.stopPropagation()}
-        onTouchMove={(event) => event.stopPropagation()}
-      >
-        <Command>
-          <CommandInput placeholder={t('Search API keys...')} />
-          <CommandList className='max-h-[min(360px,calc(var(--available-height)-2.5rem))]'>
-            <CommandEmpty>{t('No enabled tokens available')}</CommandEmpty>
-            <CommandGroup>
-              {props.apiKeys.map((apiKey) => (
-                <CommandItem
-                  key={apiKey.id}
-                  value={`${apiKey.name} ${apiKey.key} ${apiKey.id}`}
-                  data-checked={apiKey.id === props.value?.id}
-                  onSelect={() => {
-                    props.onValueChange(apiKey)
-                    setOpen(false)
-                  }}
-                  className='items-start py-2'
-                >
-                  <span className='min-w-0 flex-1'>
-                    <span className='block truncate text-sm font-medium'>
-                      {apiKey.name}
-                    </span>
-                    <code className='text-muted-foreground mt-0.5 block truncate text-xs'>
-                      {apiKey.key}
-                    </code>
-                  </span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
 export function ApiKeyAvailabilityDialog(props: ApiKeyAvailabilityDialogProps) {
   const userId = useAuthStore((state) => state.auth.user?.id)
   return (
     <ApiKeyAvailabilityDialogContent
       key={JSON.stringify([userId, props.apiBaseUrl, props.apiKey?.id])}
       {...props}
-      userId={userId}
     />
   )
 }
 
-function ApiKeyAvailabilityDialogContent(
-  props: ApiKeyAvailabilityDialogProps & { userId?: number }
-) {
+function ApiKeyAvailabilityDialogContent(props: ApiKeyAvailabilityDialogProps) {
   const { t } = useTranslation()
-  const { resolveRealKey, visibleApiKeys, refreshTrigger } = useApiKeys()
+  const { resolveRealKey } = useApiKeys()
   const resolveRealKeyRef = useRef(resolveRealKey)
   const [chosenKeyId, setChosenKeyId] = useState<number | null>(null)
   const latestKeyId = useApiKeyTestStore(
@@ -373,57 +295,10 @@ function ApiKeyAvailabilityDialogContent(
     errorMessage: t('Could not copy code'),
   })
 
-  const apiKeysQuery = useQuery({
-    queryKey: ['api-key-availability-keys', props.userId, refreshTrigger],
-    enabled: props.open,
-    queryFn: async () => {
-      const pageSize = 100
-      const firstPage = await getApiKeys({ p: 1, size: pageSize })
-      if (!firstPage.success || !firstPage.data) return firstPage
-
-      const totalPages = Math.ceil(firstPage.data.total / pageSize)
-      const items = [...firstPage.data.items]
-      for (let page = 2; page <= totalPages; page += 3) {
-        const pageBatch = await Promise.all(
-          Array.from(
-            { length: Math.min(3, totalPages - page + 1) },
-            (_, index) => getApiKeys({ p: page + index, size: pageSize })
-          )
-        )
-        for (const nextPage of pageBatch) {
-          if (!nextPage.success || !nextPage.data) return nextPage
-          items.push(...nextPage.data.items)
-        }
-      }
-
-      return {
-        ...firstPage,
-        data: { ...firstPage.data, items },
-      }
-    },
-    retry: false,
-    refetchOnWindowFocus: false,
-    staleTime: 30_000,
-  })
-
-  const availableApiKeys = useMemo(() => {
-    const listedKeys =
-      apiKeysQuery.data?.success && apiKeysQuery.data.data
-        ? apiKeysQuery.data.data.items
-        : []
-    const keysById = new Map<number, ApiKey>()
-    if (!apiKeysQuery.data?.success || !apiKeysQuery.data.data) {
-      for (const apiKey of visibleApiKeys) keysById.set(apiKey.id, apiKey)
-    }
-    for (const apiKey of listedKeys) keysById.set(apiKey.id, apiKey)
-    if (props.apiKey) {
-      keysById.set(props.apiKey.id, props.apiKey)
-    }
-
-    return [...keysById.values()]
-      .filter((apiKey) => apiKey.status === API_KEY_STATUS.ENABLED)
-      .sort((left, right) => left.name.localeCompare(right.name))
-  }, [apiKeysQuery.data, props.apiKey, visibleApiKeys])
+  const { availableApiKeys, apiKeysQuery } = useAvailableApiKeys(
+    props.open,
+    props.apiKey
+  )
 
   const selectedApiKey =
     availableApiKeys.find((apiKey) => apiKey.id === preferredKeyId) ??
@@ -666,6 +541,7 @@ function ApiKeyAvailabilityDialogContent(
       <div className='flex flex-col gap-2'>
         <Label htmlFor='api-key-test-key'>{t('API Key')}</Label>
         <ApiKeyCombobox
+          id='api-key-test-key'
           apiKeys={availableApiKeys}
           value={selectedApiKey}
           onValueChange={handleApiKeyChange}

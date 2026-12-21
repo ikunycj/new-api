@@ -18,9 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 export const STRATEGY_WEIGHT_FIELDS = [
   ['价格', 'priceWeight'],
-  ['可用性', 'availabilityWeight'],
+  ['24小时可用性', 'availabilityWeight'],
   ['负载', 'loadWeight'],
-  ['昨日平均TTFT', 'ttftWeight'],
+  ['24小时平均TTFT', 'ttftWeight'],
   ['最近测试TTFT', 'recentTestTTFTWeight'],
   ['测试模型置信度', 'iqTestConfidenceWeight'],
 ] as const
@@ -44,4 +44,15 @@ export function strategyWeightPercentages(
   const scaled = weights.map((weight) => weight / largest)
   const total = scaled.reduce((sum, weight) => sum + weight, 0)
   return scaled.map((weight) => (weight / total) * 100)
+}
+
+export function validMultiplierBounds(min: string, max: string): boolean {
+  const lower = min === '' ? 0 : Number(min)
+  const upper = max === '' ? Number.POSITIVE_INFINITY : Number(max)
+  return (
+    Number.isFinite(lower) &&
+    lower >= 0 &&
+    (max === '' || Number.isFinite(upper)) &&
+    lower <= upper
+  )
 }

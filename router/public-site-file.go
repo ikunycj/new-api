@@ -5,7 +5,6 @@ import (
 	"errors"
 	"html"
 	"net/http"
-	"path"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -48,6 +47,9 @@ func servePublicSiteFile(c *gin.Context, filePath string, missingFileIs404 bool,
 		c.Status(http.StatusInternalServerError)
 	case file.Hidden:
 		c.Status(http.StatusNotFound)
+	case strings.EqualFold(service.PublicSiteDocumentExtension(file.Name), ".html"):
+		// HTML must always use the standalone response's sandbox, including under /docs.
+		writePublicSiteFile(c, file)
 	case isPublicSiteDocumentPath(filePath) && c.Query("raw") != "1" && strings.Contains(c.GetHeader("Accept"), "text/html"):
 		c.Writer.Header().Add("Vary", "Accept")
 		servePublicSiteDocumentIndex(c, indexPage, file)
@@ -72,7 +74,7 @@ func servePublicSiteDocumentIndex(c *gin.Context, indexPage []byte, file *model.
 		return
 	}
 	page := string(indexPage)
-	name := html.EscapeString(strings.TrimSuffix(file.Name, path.Ext(file.Name)))
+	name := html.EscapeString(strings.TrimSuffix(file.Name, service.PublicSiteDocumentExtension(file.Name)))
 	if root := strings.Index(page, `<div id="root"`); root >= 0 {
 		if end := strings.IndexByte(page[root:], '>'); end >= 0 {
 			offset := root + end + 1
@@ -101,14 +103,18 @@ func writePublicSiteFile(c *gin.Context, file *model.PublicSiteFile) {
 
 	contentType := "text/plain; charset=utf-8"
 	content := []byte(file.Content)
-	switch strings.ToLower(path.Ext(file.Name)) {
+	switch strings.ToLower(service.PublicSiteDocumentExtension(file.Name)) {
+	case ".html":
+		if c.Query("raw") != "1" {
+			contentType = "text/html; charset=utf-8"
+		}
 	case ".xml":
 		contentType = "application/xml; charset=utf-8"
 	case ".json":
 		contentType = "application/json; charset=utf-8"
 	case ".yaml", ".yml":
 		contentType = "application/yaml; charset=utf-8"
-	case ".md", ".markdown":
+	case "", ".md", ".markdown":
 		contentType = "text/markdown; charset=utf-8"
 		if c.Query("raw") == "1" {
 			content = []byte(service.ReplacePublicSiteMarkdownAddresses(c.Request, file.Content))

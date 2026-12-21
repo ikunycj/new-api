@@ -60,8 +60,6 @@ export const DEFAULT_CURRENCY_CONFIG: CurrencyConfig = {
 }
 
 interface SystemConfigState {
-  preferredCurrency?: 'CNY' | 'USD'
-  setPreferredCurrency: (currency: 'CNY' | 'USD') => void
   config: SystemConfig
   loading: boolean
   loadedLogoUrl: string
@@ -83,7 +81,6 @@ const ssrStorage: StateStorage = {
 export const useSystemConfigStore = create<SystemConfigState>()(
   persist(
     (set) => ({
-      setPreferredCurrency: (preferredCurrency) => set({ preferredCurrency }),
       config: {
         systemName: DEFAULT_SYSTEM_NAME,
         logo: DEFAULT_LOGO,
@@ -112,7 +109,6 @@ export const useSystemConfigStore = create<SystemConfigState>()(
         typeof window === 'undefined' ? ssrStorage : window.localStorage
       ),
       partialize: (state) => ({
-        preferredCurrency: state.preferredCurrency,
         config: {
           systemName: state.config.systemName,
           logo: state.config.logo,
@@ -126,10 +122,6 @@ export const useSystemConfigStore = create<SystemConfigState>()(
         const saved = persisted as Partial<SystemConfigState> | undefined
         return {
           ...current,
-          preferredCurrency:
-            saved?.preferredCurrency === 'CNY' || saved?.preferredCurrency === 'USD'
-              ? saved.preferredCurrency
-              : undefined,
           loadedLogoUrl: saved?.loadedLogoUrl ?? current.loadedLogoUrl,
           config: {
             systemName: saved?.config?.systemName ?? current.config.systemName,

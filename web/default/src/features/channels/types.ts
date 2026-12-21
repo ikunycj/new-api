@@ -78,36 +78,35 @@ export const channelSchema = z.object({
   max_concurrency: z.number().nullish(),
   current_concurrency: z.number().default(0),
   price_multiplier: z.number().default(1),
+  price_per_request_cny: z.number().nullish(),
   price_multiplier_auto_sync: z.boolean().default(false),
   price_multiplier_checked_at: z.number().default(0),
   price_multiplier_sync_error: z.string().default(''),
   price_multiplier_mode: z
-    .enum(['usd', 'cny'])
+    .enum(['usd', 'cny', 'count'])
     .or(z.literal(''))
     .default('usd'),
   usage_coverage: z
     .object({
-      from: z.number(),
       daily_from: z.number(),
       until: z.number(),
       daily_partial: z.boolean(),
-      total_partial: z.boolean(),
     })
     .optional(),
   daily_tokens: z.number().nullable().default(null),
-  total_tokens: z.number().nullable().default(null),
+  daily_cache_input_tokens: z.number().nullable().default(null),
+  daily_cache_read_tokens: z.number().nullable().default(null),
   daily_cost_cny: z.number().nullable().default(null),
-  total_cost_cny: z.number().nullable().default(null),
   priority_score: z.number().nullish(),
   force_priority: z.boolean().nullish(),
   force_priority_scope: z
     .enum(['group', 'cross_group'])
     .or(z.literal(''))
     .default('group'),
-  previous_day_probe_success_rate: z.number().default(0),
-  previous_day_probe_sample_count: z.number().optional(),
-  previous_day_average_ttft_ms: z.number().default(0),
-  previous_day_ttft_sample_count: z.number().default(0),
+  last_24h_probe_success_rate: z.number().default(0),
+  last_24h_probe_sample_count: z.number().default(0),
+  last_24h_average_ttft_ms: z.number().default(0),
+  last_24h_ttft_sample_count: z.number().default(0),
   other_info: z.string().default(''),
   tag: z.string().nullish(),
   tag_inherited: z.boolean().optional(),
@@ -136,15 +135,15 @@ export type ChannelPageMetrics = Pick<
   | 'last_test_is_auto'
   | 'last_test_ttft_ms'
   | 'last_test_ttft_at_ms'
-  | 'previous_day_probe_success_rate'
-  | 'previous_day_probe_sample_count'
-  | 'previous_day_average_ttft_ms'
-  | 'previous_day_ttft_sample_count'
+  | 'last_24h_probe_success_rate'
+  | 'last_24h_probe_sample_count'
+  | 'last_24h_average_ttft_ms'
+  | 'last_24h_ttft_sample_count'
   | 'usage_coverage'
   | 'daily_tokens'
-  | 'total_tokens'
+  | 'daily_cache_input_tokens'
+  | 'daily_cache_read_tokens'
   | 'daily_cost_cny'
-  | 'total_cost_cny'
   | 'priority_score'
 >
 
@@ -252,7 +251,7 @@ export interface ChannelIQTestRun {
   channel_id: number
   model: string
   engine: ChannelIQTestEngine
-  source: 'manual' | 'automatic' | 'snapshot'
+  source: 'manual' | 'automatic' | 'snapshot' | 'group_status'
   completed_at: number
   duration_ms?: number
   status: 'success' | 'error' | 'inconclusive'
@@ -528,7 +527,8 @@ export interface ChannelFormData {
   max_concurrency?: number | null
   price_multiplier?: number
   price_multiplier_auto_sync?: boolean
-  price_multiplier_mode?: 'usd' | 'cny'
+  price_multiplier_mode?: 'usd' | 'cny' | 'count'
+  price_per_request_cny?: number | null
   force_priority?: boolean
   force_priority_scope?: 'group' | 'cross_group'
   status: number

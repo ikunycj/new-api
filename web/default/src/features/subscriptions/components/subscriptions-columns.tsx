@@ -23,14 +23,22 @@ import { useTranslation } from 'react-i18next'
 import { BadgeCell } from '@/components/data-table'
 import { StatusBadge } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
-import { formatQuota } from '@/lib/format'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { formatDuration, formatResetPeriod } from '../lib'
+import {
+  formatDuration,
+  formatResetPeriod,
+  formatSubscriptionAmount,
+} from '../lib'
 import type { PlanRecord } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
+import { SubscriptionQuota } from './subscription-quota'
+import { useSubscriptions } from './subscriptions-provider'
 
 export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
   const { t } = useTranslation()
+  const { subscriptionGroups } = useSubscriptions()
+  useSystemConfigStore((s) => s.config.currency)
 
   return useMemo(
     (): ColumnDef<PlanRecord>[] => [
@@ -52,6 +60,11 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
           return (
             <div className='max-w-full min-w-0'>
               <div className='truncate font-medium'>{plan.title}</div>
+              <div className='text-muted-foreground truncate text-xs'>
+                {subscriptionGroups.find(
+                  (group) => plan.pricing_group_id === group.value
+                )?.label || '未绑定分组'}
+              </div>
               {plan.subtitle && (
                 <div className='text-muted-foreground truncate text-xs'>
                   {plan.subtitle}
@@ -63,12 +76,12 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
         size: 200,
       },
       {
-        accessorFn: (row) => row.plan.price_amount,
+        accessorFn: (row) => row.plan.price_quota,
         id: 'price',
         header: t('Price'),
         cell: ({ row }) => (
           <span className='font-semibold text-emerald-600'>
-            ${Number(row.original.plan.price_amount || 0).toFixed(2)}
+            {formatSubscriptionAmount(row.original.plan.price_quota)}
           </span>
         ),
         size: 100,
@@ -97,7 +110,7 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
       {
         accessorFn: (row) => row.plan.sort_order,
         id: 'sort_order',
-        header: t('Priority'),
+        header: '展示顺序',
         meta: { mobileHidden: true },
         cell: ({ row }) => (
           <span className='text-muted-foreground'>
@@ -164,14 +177,32 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
         header: t('Plan Quota'),
         meta: { mobileHidden: true },
         cell: ({ row }) => {
-          const total = Number(row.original.plan.total_amount || 0)
+          const plan = row.original.plan
           return (
-            <span className='text-muted-foreground'>
-              {total > 0 ? formatQuota(total) : t('Unlimited')}
-            </span>
+            <div className='grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-1 text-xs'>
+              <span>总额度</span>
+              <SubscriptionQuota quota={plan.total_amount} inline />
+              {plan.quota_5h > 0 && (
+                <>
+                  <span>5 小时</span>
+                  <SubscriptionQuota quota={plan.quota_5h} inline />
+                </>
+              )}
+              {!!plan.quota_limits?.length && (
+                <span className='text-muted-foreground col-span-full'>
+                  另有 {plan.quota_limits.length} 项独立限额
+                </span>
+              )}
+              {plan.quota_7d > 0 && (
+                <>
+                  <span>7 天</span>
+                  <SubscriptionQuota quota={plan.quota_7d} inline />
+                </>
+              )}
+            </div>
           )
         },
-        size: 150,
+        size: 250,
       },
       {
         id: 'actions',
@@ -180,6 +211,6 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
         meta: { pinned: 'right' as const },
       },
     ],
-    [t]
+    [t, subscriptionGroups]
   )
 }

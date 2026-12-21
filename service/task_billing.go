@@ -45,7 +45,6 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, taskID stri
 		other["model_ratio"] = info.PriceData.ModelRatio
 	}
 	other["group_ratio"] = info.PriceData.GroupRatioInfo.GroupRatio
-	other["quota_currency"] = "USD"
 	if info.PriceData.GroupRatioInfo.HasSpecialRatio {
 		other["user_group_ratio"] = info.PriceData.GroupRatioInfo.GroupSpecialRatio
 	}
@@ -53,6 +52,7 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, taskID stri
 		other["is_model_mapped"] = true
 		other["upstream_model_name"] = info.UpstreamModelName
 	}
+	appendBillingInfo(info, other)
 	attachQuotaSaturation(c, info, other)
 	model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
 		EventID:   "task:charge:" + taskID,
@@ -91,7 +91,11 @@ func taskIsSubscription(task *model.Task) bool {
 
 // taskAdjustFunding 调整任务的资金来源（钱包或订阅），delta > 0 表示扣费，delta < 0 表示退还。
 func taskAdjustFunding(task *model.Task, delta int) error {
-	if taskIsSubscription(task) {
+	if task.PrivateData.BillingSource == BillingSourceSubscription {
+		if task.PrivateData.SubscriptionRequestID != "" {
+			return model.SettleGroupSubscription(task.PrivateData.SubscriptionRequestID, task.PrivateData.SubscriptionId, int64(delta))
+		}
+		// Jobs submitted before the pricing group migration have no reservation ID.
 		return model.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
 	}
 	if delta > 0 {
@@ -123,7 +127,7 @@ func taskAdjustTokenQuota(ctx context.Context, task *model.Task, delta int) {
 
 // taskBillingOther 从 task 的 BillingContext 构建日志 Other 字段。
 func taskBillingOther(task *model.Task) map[string]interface{} {
-	other := map[string]interface{}{"quota_currency": "USD"}
+	other := make(map[string]interface{})
 	if bc := task.PrivateData.BillingContext; bc != nil {
 		other["model_price"] = bc.ModelPrice
 		if bc.ModelRatio > 0 {
@@ -135,6 +139,11 @@ func taskBillingOther(task *model.Task) map[string]interface{} {
 				other[k] = v
 			}
 		}
+	}
+	if taskIsSubscription(task) {
+		other["billing_source"] = BillingSourceSubscription
+	} else {
+		other["billing_source"] = BillingSourceWallet
 	}
 	props := task.Properties
 	if props.UpstreamModelName != "" && props.UpstreamModelName != props.OriginModelName {
@@ -256,7 +265,7 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		attachQuotaSaturationToOther(other, clamp)
 	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		EventID: fmt.Sprintf("task:settle:%s:%d:%d", task.TaskID, preConsumedQuota, actualQuota),
+		EventID: fmt.Sprintf(model.TaskSettlementEventPrefix+"%s:%d:%d", task.TaskID, preConsumedQuota, actualQuota),
 		UserId:  task.UserId, LogType: logType,
 		Content:   reason,
 		ChannelId: task.ChannelId,

@@ -49,11 +49,13 @@ export function MonitorStatusBadge(props: MonitorStatusBadgeProps) {
 
 type MonitorHistoryBarsProps = {
   results: ChannelMonitorResult[]
-  size?: 'mini' | 'compact'
+  size?: 'mini' | 'compact' | 'health' | 'row'
 }
 
 export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
   const { t } = useTranslation()
+  const card = props.size === 'health'
+  const row = props.size === 'row'
   const recent = props.results.slice(-30)
   const padded: Array<ChannelMonitorResult | null> = [
     ...Array<null>(Math.max(0, 30 - recent.length)).fill(null),
@@ -68,7 +70,10 @@ export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
           ? 'h-2.5 grid-cols-[repeat(30,minmax(0,1fr))] gap-px'
           : 'grid-cols-[repeat(30,minmax(3px,1fr))] gap-1',
         props.size === 'compact' && 'h-5',
-        !props.size && 'h-7'
+        !props.size && 'h-7',
+        (card || row) && 'grid-cols-[repeat(30,minmax(0,1fr))] gap-0.5',
+        card && 'h-3.5 items-center',
+        row && 'h-4'
       )}
       aria-label={t('Latest 30 test results')}
     >
@@ -91,7 +96,12 @@ export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
               props.size === 'mini' && !result && 'h-1',
               props.size === 'mini' && result && !result.success && 'h-[5px]',
               props.size === 'compact' && 'max-h-4',
-              !props.size && 'max-h-6'
+              !props.size && 'max-h-6',
+              row && result?.success && 'bg-[#4bb689]',
+              row && result && !result.success && 'h-3/5 bg-[#e36a63]',
+              card && !result && 'h-[7px]',
+              card && result?.success && 'h-[7px] bg-[#54ad93]',
+              card && result && !result.success && 'h-full bg-[#dc594e]'
             )}
           />
         )

@@ -75,8 +75,18 @@ func readQuotaChart(c *gin.Context, byUser bool) {
 
 func GetUserQuotaDates(c *gin.Context) {
 	userId := c.GetInt("id")
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	includeBalance := c.Query("include_balance_usage") == "true"
+	var startTimestamp, endTimestamp int64
+	if includeBalance {
+		var ok bool
+		startTimestamp, endTimestamp, ok = parseFlowQuotaTimeRange(c)
+		if !ok {
+			return
+		}
+	} else {
+		startTimestamp, _ = strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
+		endTimestamp, _ = strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	}
 	// 判断时间跨度是否超过 1 个月
 	if endTimestamp-startTimestamp > 2592000 {
 		c.JSON(http.StatusOK, gin.H{
@@ -85,7 +95,7 @@ func GetUserQuotaDates(c *gin.Context) {
 		})
 		return
 	}
-	dates, err := model.GetQuotaDataByUserId(userId, startTimestamp, endTimestamp)
+	dates, balance, err := model.GetUserQuotaUsage(c.Request.Context(), userId, startTimestamp, endTimestamp, includeBalance)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -94,12 +104,15 @@ func GetUserQuotaDates(c *gin.Context) {
 		date.ChannelID = common.PublicChannelID
 		date.ChannelName = common.PublicChannelName
 	}
-	c.JSON(http.StatusOK, gin.H{
+	response := gin.H{
 		"success": true,
 		"message": "",
 		"data":    dates,
-	})
-	return
+	}
+	if balance != nil {
+		response["balance_usage"] = balance
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func GetUserQuotaSummary(c *gin.Context) {

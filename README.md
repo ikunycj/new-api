@@ -20,7 +20,7 @@ New API 把多个模型厂商和异构接口收敛到一个可管理的入口。
 
 - **统一接入**：用一个 API 入口管理多家模型服务，按渠道和模型路由请求。
 - **兼容现有客户端**：支持 OpenAI Chat Completions、Responses、Realtime，以及 Claude Messages、Google Gemini 等接口格式，并提供部分格式转换。
-- **可靠路由**：支持渠道权重、失败重试、模型限流、缓存和多节点配置同步。
+- **可靠路由**：支持渠道动态评分与分流、失败重试、模型限流、缓存和多节点配置同步。
 - **组织管理**：管理用户、令牌、分组、模型权限、渠道凭据和操作审计。
 - **用量与成本**：记录请求用量，按模型和组织进行额度扣减、成本核算和统计分析。
 - **多媒体与异步任务**：覆盖文本、图片、音频、视频、Embedding、Rerank 及部分异步任务渠道。
@@ -74,7 +74,7 @@ SESSION_SECRET=replace-with-a-stable-random-secret
 CRYPTO_SECRET=replace-with-another-stable-random-secret
 ```
 
-不要把真实密钥提交到 Git。首次使用空库时，先构建镜像并等待 PostgreSQL 就绪。`/db-init` 只在新库运行一次。已有数据的实例参照[离线切换流程](docs/design/database-usage-design.md)。
+不要把真实密钥提交到 Git。首次使用空库时，先构建镜像并等待 PostgreSQL 就绪。`/db-init` 只在新库运行一次。主节点每次启动会自动补齐当前模型的结构性迁移，定价配置转换和历史用量切换仍参照[离线切换流程](docs/design/database-usage-design.md)。
 
 ```bash
 docker compose build new-api

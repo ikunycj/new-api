@@ -65,7 +65,6 @@ type dynamicChannelCandidate struct {
 	routeConfigured bool
 	routePriority   int
 	routeOrder      int
-	routeWeight     int
 	score           float64
 	selectionWeight float64
 	routingStrategy ratio_setting.PricingGroupRoutingStrategy
@@ -75,7 +74,7 @@ const (
 	dynamicScoreTolerance      = 5.0
 	dynamicAvailabilityPrior   = 0.95
 	dynamicAvailabilitySamples = 100.0
-	// A channel without a valid previous-day TTFT sample receives a neutral
+	// A channel without a valid TTFT sample in the last 24 hours receives a neutral
 	// score. It must not be treated as either the fastest or slowest channel.
 	dynamicTTFTPrior           = 0.5
 	dynamicScoreTemperature    = 5.0
@@ -485,26 +484,25 @@ func (p *RetryParam) followChannelRetryBudget(group string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	_, entries, routeConfigured := p.loadGroupPolicy(group)
-	entryByID := make(map[int]model.BillingGroupChannel, len(entries))
+	policy, entries, routeConfigured := p.loadGroupPolicy(group)
+	routeMembers := make(map[int]struct{}, len(entries))
 	if routeConfigured {
 		for _, entry := range entries {
 			if entry.Enabled && entry.ChannelId > 0 {
-				entryByID[entry.ChannelId] = entry
+				routeMembers[entry.ChannelId] = struct{}{}
 			}
 		}
 	}
 	budget := 0
 	for _, channel := range channels {
-		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) {
+		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || !policy.RoutingStrategy.AllowsPriceMultiplier(channel.GetPriceMultiplier()) {
 			continue
 		}
 		if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
 			continue
 		}
 		if routeConfigured {
-			entry, exists := entryByID[channel.Id]
-			if !exists || (entry.Weight == 0 && !channel.IsForcePriority()) {
+			if _, exists := routeMembers[channel.Id]; !exists {
 				continue
 			}
 		}
@@ -577,7 +575,7 @@ func (p *RetryParam) candidateGroups() (groups []string, err error) {
 		if group == "" {
 			return nil, errors.New("no usable groups for token")
 		}
-		if !p.AllowDisabledPricingGroups && ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+		if p.groupIsDisabled(group) {
 			return nil, errors.New("pricing group is disabled: " + group)
 		}
 		if !ratio_setting.PricingGroupAllowsModel(group, p.ModelName) {
@@ -596,7 +594,7 @@ func (p *RetryParam) candidateGroups() (groups []string, err error) {
 		if group == "" {
 			continue
 		}
-		if !p.AllowDisabledPricingGroups && ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+		if p.groupIsDisabled(group) {
 			continue
 		}
 		if _, exists := seen[group]; exists {
@@ -629,21 +627,33 @@ func (p *RetryParam) candidateGroups() (groups []string, err error) {
 // ResolvePinnedPricingGroup checks the model policy when a request must stay
 // on a specific channel, such as a continuation of a previous task.
 func ResolvePinnedPricingGroup(c *gin.Context, group, modelName string, channelID int, preferredGroup string) (string, error) {
-	if group != "auto" {
-		if !ratio_setting.PricingGroupAllowsModel(group, modelName) {
-			return "", ErrPricingGroupModelForbidden
-		}
-		return group, nil
-	}
-	candidates := common.GetContextKeyStringSlice(c, constant.ContextKeyTokenGroupCandidates)
-	if !slices.ContainsFunc(candidates, ratio_setting.HasPricingGroupModelAllowlist) {
-		return group, nil
+	candidates := []string{group}
+	if group == "auto" {
+		candidates = common.GetContextKeyStringSlice(c, constant.ContextKeyTokenGroupCandidates)
 	}
 	selected := ""
+	var channel *model.Channel
 	for _, candidate := range candidates {
 		if !ratio_setting.PricingGroupAllowsModel(candidate, modelName) ||
+			(!ratio_setting.IsSubscriptionGroup(candidate) && ratio_setting.ContainsGroupRatio(candidate) && !ratio_setting.IsPricingGroupEnabled(candidate)) {
+			continue
+		}
+		if (group == "auto" || ratio_setting.IsSubscriptionGroup(candidate)) &&
 			!model.IsChannelEnabledForGroupModel(candidate, modelName, channelID) {
 			continue
+		}
+		strategy, configured := ratio_setting.GetPricingGroupRoutingStrategy(candidate)
+		if configured && (strategy.MinPriceMultiplier != nil || strategy.MaxPriceMultiplier != nil) {
+			if channel == nil {
+				var err error
+				channel, err = model.CacheGetChannel(channelID)
+				if err != nil {
+					return "", err
+				}
+			}
+			if !strategy.AllowsPriceMultiplier(channel.GetPriceMultiplier()) {
+				continue
+			}
 		}
 		if candidate == preferredGroup {
 			return candidate, nil
@@ -684,6 +694,11 @@ func (p *RetryParam) loadGroupPolicy(group string) (model.RuntimeRoutingPolicy, 
 	p.groupRoutes[group] = append([]model.BillingGroupChannel(nil), entries...)
 	p.groupConfigured[group] = configured
 	return policy, entries, configured
+}
+
+func (p *RetryParam) groupIsDisabled(group string) bool {
+	return !p.AllowDisabledPricingGroups && !ratio_setting.IsSubscriptionGroup(group) &&
+		ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group)
 }
 
 func (p *RetryParam) loadPolicy() model.RuntimeRoutingPolicy {
@@ -853,7 +868,7 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 	}
 	groupCandidates := make([][]dynamicChannelCandidate, len(groups))
 	for index, group := range groups {
-		if !p.AllowDisabledPricingGroups && ratio_setting.ContainsGroupRatio(group) && !ratio_setting.IsPricingGroupEnabled(group) {
+		if p.groupIsDisabled(group) {
 			continue
 		}
 		if !ratio_setting.PricingGroupAllowsModel(group, p.ModelName) {
@@ -877,7 +892,6 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 				entryByID[entry.ChannelId] = dynamicChannelCandidate{
 					routePriority: entry.Priority,
 					routeOrder:    order,
-					routeWeight:   entry.Weight,
 				}
 			}
 		}
@@ -912,13 +926,6 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 				}
 				candidate.routePriority = entry.routePriority
 				candidate.routeOrder = entry.routeOrder
-				candidate.routeWeight = entry.routeWeight
-				// A zero route weight explicitly opts a channel out of normal
-				// traffic. A forced channel remains eligible so its hard layer can
-				// still provide an intentional emergency path.
-				if entry.routeWeight == 0 && !channel.IsForcePriority() {
-					continue
-				}
 			}
 			candidatesForGroup = append(candidatesForGroup, candidate)
 		}
@@ -957,8 +964,8 @@ func groupCandidatesHaveCrossForce(grouped [][]dynamicChannelCandidate) bool {
 }
 
 // selectDynamicGroupIndex chooses one pricing group before channel-level
-// ranking. Group scores use common price/TTFT baselines and weighted aggregate
-// availability/load, so a group with more channels does not receive more
+// ranking. Group scores use common price/TTFT baselines and mean availability
+// and aggregate capacity, so a group with more channels does not receive more
 // traffic merely because it has a larger candidate set.
 func selectDynamicGroupIndex(p *RetryParam, grouped [][]dynamicChannelCandidate, _ []int, commit ...bool) int {
 	commitState := len(commit) == 0 || commit[0]
@@ -1022,7 +1029,7 @@ func selectDynamicGroupIndex(p *RetryParam, grouped [][]dynamicChannelCandidate,
 			continue
 		}
 		grouped[index] = candidates
-		strategy := routingStrategyForCandidates(candidates)
+		strategy := routingStrategyForCandidate(candidates[0])
 		score := dynamicGroupScore(candidates, globalMinPrice, strategy, globalMinTTFT, globalMinRecentTestTTFT)
 		if math.IsInf(score, -1) || math.IsNaN(score) {
 			continue
@@ -1100,10 +1107,6 @@ func (p *RetryParam) rankDynamicCandidates(candidates []dynamicChannelCandidate,
 	if len(candidates) == 0 {
 		return candidates
 	}
-	candidates = filterZeroWeightCandidates(candidates)
-	if len(candidates) == 0 {
-		return nil
-	}
 	result := rankDynamicCandidateOrder(candidates)
 	if p.prioritizeCurrentChannel(result) {
 		return result
@@ -1112,7 +1115,7 @@ func (p *RetryParam) rankDynamicCandidates(candidates []dynamicChannelCandidate,
 	if len(pool) > 1 {
 		totalWeight := 0.0
 		for _, candidate := range pool {
-			totalWeight += dynamicCandidateSelectionWeightFloat(candidate)
+			totalWeight += candidate.selectionWeight
 		}
 		if totalWeight > 0 {
 			var selectedIndex int
@@ -1136,10 +1139,6 @@ func rankDynamicCandidateOrder(candidates []dynamicChannelCandidate) []dynamicCh
 	if len(candidates) == 0 {
 		return candidates
 	}
-	candidates = filterZeroWeightCandidates(candidates)
-	if len(candidates) == 0 {
-		return nil
-	}
 	candidates = filterForcePriorityLayer(candidates, false)
 	if len(candidates) == 0 {
 		return candidates
@@ -1161,24 +1160,6 @@ func rankDynamicCandidateOrder(candidates []dynamicChannelCandidate) []dynamicCh
 			continue
 		}
 		seen[key] = struct{}{}
-		result = append(result, candidate)
-	}
-	return result
-}
-
-// filterZeroWeightCandidates applies the route-weight contract at the edge of
-// the selector as well as in the database-backed candidate builder. Keeping it
-// here protects direct callers and tests that construct candidates in memory.
-func filterZeroWeightCandidates(candidates []dynamicChannelCandidate) []dynamicChannelCandidate {
-	if len(candidates) == 0 {
-		return candidates
-	}
-	result := make([]dynamicChannelCandidate, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.routeConfigured && dynamicCandidateSelectionWeight(candidate) <= 0 &&
-			(candidate.channel == nil || !candidate.channel.IsForcePriority()) {
-			continue
-		}
 		result = append(result, candidate)
 	}
 	return result
@@ -1253,14 +1234,11 @@ func forcePriorityLevel(candidate dynamicChannelCandidate) int {
 	return 1
 }
 
-func routingStrategyForCandidates(candidates []dynamicChannelCandidate) ratio_setting.PricingGroupRoutingStrategy {
-	if len(candidates) == 0 {
-		return ratio_setting.DefaultPricingGroupRoutingStrategy()
-	}
-	strategy := candidates[0].routingStrategy
+func routingStrategyForCandidate(candidate dynamicChannelCandidate) ratio_setting.PricingGroupRoutingStrategy {
+	strategy := candidate.routingStrategy
 	if strategy.Strategy == "" {
 		var exists bool
-		strategy, exists = ratio_setting.GetPricingGroupRoutingStrategy(candidates[0].group)
+		strategy, exists = ratio_setting.GetPricingGroupRoutingStrategy(candidate.group)
 		if !exists {
 			strategy = ratio_setting.DefaultPricingGroupRoutingStrategy()
 		}
@@ -1285,14 +1263,14 @@ func dynamicAvailabilityScore(channel *model.Channel) float64 {
 	if channel == nil {
 		return 0
 	}
-	availability := channel.PreviousDayProbeSuccessRate / 100
+	availability := channel.Last24hProbeSuccessRate / 100
 	if math.IsNaN(availability) || math.IsInf(availability, 0) || availability < 0 {
 		availability = 0
 	}
 	if availability > 1 {
 		availability = 1
 	}
-	samples := float64(channel.PreviousDayProbeSampleCount)
+	samples := float64(channel.Last24hProbeSampleCount)
 	if samples < 0 || math.IsNaN(samples) || math.IsInf(samples, 0) {
 		samples = 0
 	}
@@ -1304,7 +1282,7 @@ func dynamicChannelTTFT(channel *model.Channel) float64 {
 	if channel == nil {
 		return 0
 	}
-	ttft := channel.PreviousDayAverageTTFTMs
+	ttft := channel.Last24hAverageTTFTMs
 	if ttft <= 0 || math.IsNaN(ttft) || math.IsInf(ttft, 0) {
 		return 0
 	}
@@ -1332,7 +1310,7 @@ func dynamicTTFTBaseline(candidates []dynamicChannelCandidate) float64 {
 	return baseline
 }
 
-// dynamicTTFTScore maps lower previous-day average TTFT to a higher score.
+// dynamicTTFTScore maps lower 24-hour average TTFT to a higher score.
 // A missing sample uses a neutral prior and never establishes the baseline.
 func dynamicTTFTScore(channel *model.Channel, baseline float64) float64 {
 	ttft := dynamicChannelTTFT(channel)
@@ -1403,7 +1381,7 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 	if len(ttftBaselines) > 0 {
 		ttftBaseline = ttftBaselines[0]
 	}
-	priceSum, availabilitySum, ttftSum, recentTestTTFTSum, iqConfidenceSum, weightSum := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+	priceSum, availabilitySum, ttftSum, recentTestTTFTSum, iqConfidenceSum, channelCount := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
 	recentTestTTFTBaseline := dynamicRecentTestTTFTBaseline(candidates)
 	totalCapacity, totalCurrent := 0.0, 0.0
 	if len(ttftBaselines) > 1 {
@@ -1414,25 +1392,14 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 			continue
 		}
 		price, availability, _ := dynamicCandidateFeatures(candidate, minPrice)
-		weight := float64(dynamicCandidateSelectionWeight(candidate))
-		if weight <= 0 {
-			// A zero route weight does not participate in normal traffic. A
-			// forced channel is the deliberate exception, and still needs a
-			// finite group score so its hard layer can be selected.
-			if candidate.channel == nil || !candidate.channel.IsForcePriority() {
-				continue
-			}
-			weight = 1
-		}
-		priceSum += price * weight
-		availabilitySum += availability * weight
-		ttftSum += dynamicTTFTScore(candidate.channel, ttftBaseline) * weight
-		recentTestTTFTSum += dynamicRecentTestTTFTScore(candidate.channel, recentTestTTFTBaseline) * weight
-		iqConfidenceSum += dynamicIQTestConfidenceScore(candidate.channel) * weight
-		weightSum += weight
+		priceSum += price
+		availabilitySum += availability
+		ttftSum += dynamicTTFTScore(candidate.channel, ttftBaseline)
+		recentTestTTFTSum += dynamicRecentTestTTFTScore(candidate.channel, recentTestTTFTBaseline)
+		iqConfidenceSum += dynamicIQTestConfidenceScore(candidate.channel)
+		channelCount++
 
 		// At the group level, load represents aggregate remaining capacity.
-		// Route weight is a traffic preference, not a capacity declaration.
 		if maxConcurrency := candidate.channel.GetMaxConcurrency(); maxConcurrency > 0 {
 			totalCapacity += float64(maxConcurrency)
 			current := CurrentChannelConcurrency(candidate.channel.Id)
@@ -1445,7 +1412,7 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 			totalCurrent += float64(current)
 		}
 	}
-	if weightSum == 0 {
+	if channelCount == 0 {
 		return math.Inf(-1)
 	}
 	loadScore := 1.0
@@ -1453,12 +1420,12 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 		loadScore = 1 - totalCurrent/totalCapacity
 		loadScore = math.Min(1, math.Max(0, loadScore))
 	}
-	return strategy.PriceWeight*(priceSum/weightSum) +
-		strategy.AvailabilityWeight*(availabilitySum/weightSum) +
+	return strategy.PriceWeight*(priceSum/channelCount) +
+		strategy.AvailabilityWeight*(availabilitySum/channelCount) +
 		strategy.LoadWeight*loadScore +
-		strategy.TTFTWeight*(ttftSum/weightSum) +
-		strategy.RecentTestTTFTWeight*(recentTestTTFTSum/weightSum) +
-		strategy.IQTestConfidenceWeight*(iqConfidenceSum/weightSum)
+		strategy.TTFTWeight*(ttftSum/channelCount) +
+		strategy.RecentTestTTFTWeight*(recentTestTTFTSum/channelCount) +
+		strategy.IQTestConfidenceWeight*(iqConfidenceSum/channelCount)
 }
 
 func smoothWeightedCandidateIndex(p *RetryParam, candidates []dynamicChannelCandidate) int {
@@ -1471,7 +1438,7 @@ func smoothWeightedCandidateIndex(p *RetryParam, candidates []dynamicChannelCand
 	deltas := make(map[string]float64, len(candidates))
 	dynamicScheduleState.Lock()
 	for _, candidate := range candidates {
-		weight := dynamicCandidateSelectionWeightFloat(candidate)
+		weight := candidate.selectionWeight
 		if weight < 0 || math.IsNaN(weight) || math.IsInf(weight, 0) {
 			weight = 0
 		}
@@ -1523,6 +1490,18 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 		byGroup[candidates[index].group] = append(byGroup[candidates[index].group], index)
 	}
 	for _, indices := range byGroup {
+		strategy := routingStrategyForCandidate(candidates[indices[0]])
+		// Excluded channels must not set the price or latency baseline for
+		// eligible channels, including the score displayed by the admin UI.
+		indices = slices.DeleteFunc(indices, func(index int) bool {
+			candidate := &candidates[index]
+			if strategy.AllowsPriceMultiplier(channelPriceMultiplier(*candidate)) {
+				return false
+			}
+			candidate.score = 0
+			candidate.selectionWeight = 0
+			return true
+		})
 		minPrice := math.Inf(1)
 		for _, index := range indices {
 			price := channelPriceMultiplier(candidates[index])
@@ -1531,7 +1510,6 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 			}
 		}
 		groupCandidates := candidatesForIndices(candidates, indices)
-		strategy := routingStrategyForCandidates(groupCandidates)
 		minTTFT := dynamicTTFTBaseline(groupCandidates)
 		minRecentTestTTFT := dynamicRecentTestTTFTBaseline(groupCandidates)
 		maxScore := 0.0
@@ -1544,14 +1522,13 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 		}
 		for _, index := range indices {
 			candidate := &candidates[index]
-			baseWeight := float64(dynamicCandidateSelectionWeight(*candidate))
 			utilization := dynamicCandidateUtilization(*candidate)
 			loadFactor := math.Pow(math.Max(0, 1-utilization), 1.5)
 			if loadFactor < 0.25 {
 				loadFactor = 0.25
 			}
 			scoreFactor := math.Exp((candidate.score - maxScore) / dynamicScoreTemperature)
-			candidate.selectionWeight = baseWeight * loadFactor * scoreFactor
+			candidate.selectionWeight = loadFactor * scoreFactor
 		}
 	}
 }
@@ -1567,7 +1544,7 @@ func candidatesForIndices(candidates []dynamicChannelCandidate, indices []int) [
 }
 
 func dynamicCandidateScore(candidate dynamicChannelCandidate, minPrice float64, strategy ratio_setting.PricingGroupRoutingStrategy, ttftBaselines ...float64) float64 {
-	if candidate.channel == nil {
+	if candidate.channel == nil || !strategy.AllowsPriceMultiplier(channelPriceMultiplier(candidate)) {
 		return 0
 	}
 	strategy = normalizeRoutingStrategy(strategy)
@@ -1630,19 +1607,12 @@ func dynamicCandidatePool(candidates []dynamicChannelCandidate) []dynamicChannel
 	return pool
 }
 
-func dynamicCandidateSelectionWeightFloat(candidate dynamicChannelCandidate) float64 {
-	if candidate.selectionWeight > 0 {
-		return candidate.selectionWeight
-	}
-	return float64(dynamicCandidateSelectionWeight(candidate))
-}
-
 func weightedDynamicCandidateIndexFloat(candidates []dynamicChannelCandidate, randomWeight float64) int {
 	if len(candidates) == 0 {
 		return -1
 	}
 	for index, candidate := range candidates {
-		randomWeight -= dynamicCandidateSelectionWeightFloat(candidate)
+		randomWeight -= candidate.selectionWeight
 		if randomWeight < 0 {
 			return index
 		}
@@ -1747,9 +1717,6 @@ func dynamicCandidateLess(left, right dynamicChannelCandidate) bool {
 	if math.Abs(left.selectionWeight-right.selectionWeight) > 0.000001 {
 		return left.selectionWeight > right.selectionWeight
 	}
-	if left.routeWeight != right.routeWeight {
-		return left.routeWeight > right.routeWeight
-	}
 	if left.routePriority != right.routePriority {
 		return left.routePriority < right.routePriority
 	}
@@ -1757,29 +1724,6 @@ func dynamicCandidateLess(left, right dynamicChannelCandidate) bool {
 		return left.routeOrder < right.routeOrder
 	}
 	return left.channel.Id < right.channel.Id
-}
-
-func dynamicCandidateSelectionWeight(candidate dynamicChannelCandidate) int {
-	if candidate.routeConfigured {
-		if candidate.routeWeight < 0 {
-			return 1
-		}
-		return candidate.routeWeight
-	}
-	return 1
-}
-
-func weightedDynamicCandidateIndex(candidates []dynamicChannelCandidate, randomWeight int) int {
-	if len(candidates) == 0 {
-		return -1
-	}
-	for index, candidate := range candidates {
-		randomWeight -= dynamicCandidateSelectionWeight(candidate)
-		if randomWeight < 0 {
-			return index
-		}
-	}
-	return len(candidates) - 1
 }
 
 // channelPriceMultiplier is the only price feature used by dynamic priority.

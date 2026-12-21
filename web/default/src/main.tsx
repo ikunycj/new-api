@@ -89,19 +89,11 @@ const queryClient = new QueryClient({
   },
   queryCache: new QueryCache({
     onError: (error) => {
-      if (error instanceof AxiosError) {
-        if (error.response?.status === 401) {
-          showErrorToast(i18next.t('Session expired!'))
-          useAuthStore.getState().auth.reset()
-          const redirect = `${router.history.location.href}`
-          router.navigate({ to: '/sign-in', search: { redirect } })
-        }
-        // Optional/background queries may explicitly suppress the global
-        // error handler. They must not take the entire application to /500.
-        if (error.response?.status === 500 && !error.config?.skipErrorHandler) {
-          showErrorToast(i18next.t('Internal Server Error!'))
-          router.navigate({ to: '/500' })
-        }
+      if (error instanceof AxiosError && error.response?.status === 401) {
+        showErrorToast(i18next.t('Session expired!'))
+        useAuthStore.getState().auth.reset()
+        const redirect = `${router.history.location.href}`
+        router.navigate({ to: '/sign-in', search: { redirect } })
       }
     },
   }),

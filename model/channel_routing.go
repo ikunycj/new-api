@@ -12,23 +12,21 @@ import (
 // The billing group is the existing group used by tokens, abilities, and
 // channels, and routes directly to channels.
 type BillingGroupRoute struct {
-	Id           int    `json:"id"`
-	BillingGroup string `json:"billing_group" gorm:"type:varchar(64);uniqueIndex"`
-	Name         string `json:"name" gorm:"type:varchar(128)"`
-	Enabled      bool   `json:"enabled" gorm:"index"`
-	CreatedTime  int64  `json:"created_time" gorm:"bigint"`
-	UpdatedTime  int64  `json:"updated_time" gorm:"bigint"`
+	Id             int    `json:"id"`
+	BillingGroup   string `json:"billing_group" gorm:"-"`
+	PricingGroupID int    `json:"-" gorm:"not null;uniqueIndex"`
+	Name           string `json:"name" gorm:"type:varchar(128)"`
+	Enabled        bool   `json:"enabled" gorm:"index"`
+	CreatedTime    int64  `json:"created_time" gorm:"bigint"`
+	UpdatedTime    int64  `json:"updated_time" gorm:"bigint"`
 }
 
-// BillingGroupChannel stores the stable route order and the long-term weight
-// used when dynamic scores are equivalent. Priority is a lower-is-earlier
-// tie-breaker; dynamic pricing-group strategies decide the normal score tier.
+// BillingGroupChannel records membership and stable priority within a route.
 type BillingGroupChannel struct {
 	Id                  int  `json:"id"`
 	BillingGroupRouteId int  `json:"billing_group_route_id" gorm:"index;uniqueIndex:idx_billing_route_channel"`
 	ChannelId           int  `json:"channel_id" gorm:"index;uniqueIndex:idx_billing_route_channel"`
 	Priority            int  `json:"priority"`
-	Weight              int  `json:"weight"`
 	Enabled             bool `json:"enabled" gorm:"index"`
 }
 

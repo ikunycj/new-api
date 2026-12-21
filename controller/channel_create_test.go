@@ -34,6 +34,7 @@ func TestAddChannelDefaultsPostgres(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, db.Exec(`DROP SCHEMA "`+schema+`" CASCADE`).Error) })
 	require.NoError(t, db.Exec(`SET search_path TO "`+schema+`"`).Error)
 	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.User{}, &model.Log{}))
+	setupGroupReferences(t, db, "default")
 
 	previousDB, previousLogDB, previousRedis := model.DB, model.LOG_DB, common.RedisEnabled
 	model.DB, model.LOG_DB, common.RedisEnabled = db, db, false
@@ -57,7 +58,7 @@ func TestAddChannelDefaultsPostgres(t *testing.T) {
 		{name: "multiplier sync disabled", field: `,"price_multiplier_auto_sync":false`, randomDelay: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := fmt.Sprintf(`{"mode":"single","channel":{"name":%q,"type":1,"key":"test-key","models":"test-model","test_model":"test-model","group":"default"%s}}`, tc.name, tc.field)
+			body := fmt.Sprintf(`{"mode":"single","channel":{"name":%q,"type":1,"key":"test-key","models":"test-model","test_model":"test-model","group":"1"%s}}`, tc.name, tc.field)
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodPost, "/api/channel/", strings.NewReader(body))

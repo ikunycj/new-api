@@ -16,119 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { memo, useCallback, useState } from 'react'
-import { useFormState, useWatch, type UseFormReturn } from 'react-hook-form'
-import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 
-import { Button } from '@/components/ui/button'
-import { Form } from '@/components/ui/form'
-
-import { SettingsPageActionsPortal } from '../components/settings-page-context'
+import { getPricingGroupConfiguration } from '../api'
 import { GroupRatioVisualEditor } from './group-ratio-visual-editor'
 
-type GroupFormValues = {
-  GroupRatio: string
-  PricingGroupEnabled: string
-  PricingGroupDisplayName: string
-  PricingGroupRemark: string
-  PricingGroupModelAllowlist: string
-  PricingGroupOrder: string
-  PricingGroupRetryPolicy: string
-  PricingGroupRoutingStrategy: string
-}
-
-type GroupRatioFormProps = {
-  form: UseFormReturn<GroupFormValues>
-  savedGroupRatio: string
-  onSave: (values: GroupFormValues) => Promise<string | undefined>
-}
-
-export const GroupRatioForm = memo(function GroupRatioForm({
-  form,
-  savedGroupRatio,
-  onSave,
-}: GroupRatioFormProps) {
-  const { t } = useTranslation()
-  const [isEditorValid, setIsEditorValid] = useState(true)
-  const [saveError, setSaveError] = useState<string>()
-  const [
-    groupRatio,
-    pricingGroupEnabled,
-    pricingGroupDisplayName,
-    pricingGroupRemark,
-    pricingGroupModelAllowlist,
-    pricingGroupOrder,
-    pricingGroupRetryPolicy,
-    pricingGroupRoutingStrategy,
-  ] = useWatch({
-    control: form.control,
-    name: [
-      'GroupRatio',
-      'PricingGroupEnabled',
-      'PricingGroupDisplayName',
-      'PricingGroupRemark',
-      'PricingGroupModelAllowlist',
-      'PricingGroupOrder',
-      'PricingGroupRetryPolicy',
-      'PricingGroupRoutingStrategy',
-    ],
+export function GroupRatioForm() {
+  const catalog = useQuery({
+    queryKey: ['pricing-group-catalog'],
+    queryFn: getPricingGroupConfiguration,
+    refetchOnWindowFocus: false,
   })
-  const { isSubmitting, isValid } = useFormState({ control: form.control })
-  const isSaveDisabled = isSubmitting || !isEditorValid || !isValid
-
-  const submit = useCallback(
-    (onSaved?: () => void) => {
-      void form.handleSubmit(async (values) => {
-        setSaveError(undefined)
-        const error = await onSave(values)
-        setSaveError(error)
-        if (!error) onSaved?.()
-      })()
-    },
-    [form, onSave]
-  )
-
-  const handleFieldChange = useCallback(
-    (field: keyof GroupFormValues, value: string) => {
-      form.setValue(field, value, {
-        shouldValidate: true,
-        shouldDirty: true,
-      })
-    },
-    [form]
-  )
-
-  return (
-    <Form {...form}>
-      <SettingsPageActionsPortal>
-        <Button
-          type='button'
-          size='sm'
-          onClick={() => submit()}
-          disabled={isSaveDisabled}
-        >
-          {isSubmitting ? t('Saving...') : t('Save')}
-        </Button>
-      </SettingsPageActionsPortal>
-      <GroupRatioVisualEditor
-        groupRatio={groupRatio}
-        pricingGroupEnabled={pricingGroupEnabled}
-        pricingGroupDisplayName={pricingGroupDisplayName}
-        pricingGroupRemark={pricingGroupRemark}
-        pricingGroupModelAllowlist={pricingGroupModelAllowlist}
-        pricingGroupOrder={pricingGroupOrder}
-        pricingGroupRetryPolicy={pricingGroupRetryPolicy}
-        pricingGroupRoutingStrategy={pricingGroupRoutingStrategy}
-        savedGroupRatio={savedGroupRatio}
-        isSaving={isSubmitting}
-        isSaveDisabled={isSaveDisabled}
-        saveError={saveError}
-        onSave={submit}
-        onValidationChange={setIsEditorValid}
-        onChange={(field, value) =>
-          handleFieldChange(field as keyof GroupFormValues, value)
-        }
-      />
-    </Form>
-  )
-})
+  if (catalog.isPending) return <p>正在加载定价分组…</p>
+  if (catalog.isError) return <p role='alert'>{catalog.error.message}</p>
+  return <GroupRatioVisualEditor catalog={catalog.data} />
+}

@@ -128,6 +128,31 @@ func TestPricingGroupDisplayNameRoundTripAndFallback(t *testing.T) {
 	))
 }
 
+func TestPricingGroupLogoTypeValidationAndSnapshot(t *testing.T) {
+	previous := currentPricingGroupSnapshot()
+	previousNames := GetPricingGroupDisplayNameCopy()
+	t.Cleanup(func() {
+		pricingGroupSnapshotValue.Store(previous)
+		pricingGroupDisplayNamesValue.Store(previousNames)
+	})
+	parse := func(logos string) (*PricingGroupConfiguration, error) {
+		return ParsePricingGroupConfiguration(
+			`{"alpha":1}`, `{"alpha":true}`, `["alpha"]`, `{"alpha":{"mode":"follow_channels"}}`,
+			`{}`, `{}`, `{}`, "", `{"alpha":"subscription"}`, logos,
+		)
+	}
+	for _, value := range []string{`null`, `{}`, `{"other":14}`, `{"alpha":0}`, `{"alpha":28}`, `{"alpha":"14"}`} {
+		_, err := parse(value)
+		require.Error(t, err, value)
+	}
+	cfg, err := parse(`{"alpha":14}`)
+	require.NoError(t, err)
+	ApplyPricingGroupConfiguration(cfg)
+	require.NoError(t, UpdateGroupRatioByJSONString(`{"alpha":1,"beta":2}`))
+	assert.Equal(t, map[string]int{"alpha": 14, "beta": 58}, GetPricingGroupLogoTypesCopy())
+	assert.True(t, IsSubscriptionGroup("alpha"))
+}
+
 func TestParsePricingGroupConfigurationRequiresMatchingGroups(t *testing.T) {
 	configuration, err := ParsePricingGroupConfiguration(
 		`{"alpha":1,"beta":2}`,
@@ -389,4 +414,31 @@ func TestGetPricingGroupRoutingStrategyResolvesGroupBinding(t *testing.T) {
 	require.True(t, betaExists)
 	assert.Equal(t, "shared", alpha.Strategy)
 	assert.Equal(t, alpha, beta)
+}
+
+func TestRoutingPriceMultiplierLimits(t *testing.T) {
+	for _, tc := range []struct {
+		bounds  string
+		valid   bool
+		allowed bool
+	}{
+		{`"min_price_multiplier":null,"max_price_multiplier":null`, true, true},
+		{`"min_price_multiplier":1,"max_price_multiplier":1`, true, true},
+		{`"min_price_multiplier":1.01`, true, false},
+		{`"max_price_multiplier":0`, true, false},
+		{`"max_price_multiplier":-1`, false, false},
+		{`"min_price_multiplier":1,"max_price_multiplier":0.9`, false, false},
+		{`"min_price_multiplier":1e400`, false, false},
+	} {
+		t.Run(tc.bounds, func(t *testing.T) {
+			config, err := ParsePricingGroupRoutingConfiguration(
+				`{"strategies":{"a":{"name":"限定倍率","price_weight":200,"availability_weight":0,"load_weight":0,`+tc.bounds+`}},"group_bindings":{"test":"a"}}`, nil)
+			if !tc.valid {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.allowed, config.Strategies["a"].AllowsPriceMultiplier(1))
+		})
+	}
 }

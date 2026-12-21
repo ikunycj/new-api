@@ -338,11 +338,19 @@ export interface WaffoPaymentRequest {
 
 export type WaffoPancakeCurrency = 'CNY' | 'USD'
 
+export type WaffoPancakeMethod =
+  | 'wechat'
+  | 'alipay'
+  | 'card'
+  | 'googlepay'
+  | 'applepay'
+
 export type WaffoPancakeAmountRequest = AmountRequest & {
   currency: WaffoPancakeCurrency
 }
 
 export type WaffoPancakePaymentRequest = WaffoPancakeAmountRequest & {
+  payment_method: WaffoPancakeMethod
   quoted_amount: string
   quoted_quota: number
 }
@@ -388,7 +396,7 @@ export interface UserWalletData {
 /**
  * Topup record status
  */
-export type TopupStatus = 'success' | 'pending' | 'expired'
+export type TopupStatus = 'success' | 'pending' | 'expired' | 'failed'
 
 /**
  * Topup billing record
@@ -414,6 +422,7 @@ export interface TopupRecord {
   complete_time?: number
   /** Payment status */
   status: TopupStatus
+  can_view_invoice?: boolean
 }
 
 /**

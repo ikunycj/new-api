@@ -2,6 +2,7 @@ package ratio_setting
 
 import (
 	"errors"
+	"maps"
 	"math"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -20,7 +22,9 @@ var defaultGroupRatio = map[string]float64{
 }
 
 const (
-	PricingGroupRetryModeFixed = "fixed"
+	PricingGroupTypeNormal       = "normal"
+	PricingGroupTypeSubscription = "subscription"
+	PricingGroupRetryModeFixed   = "fixed"
 	// PricingGroupRetryModeActiveChannels is the legacy persisted value. It is
 	// accepted and normalized to follow_channels when configurations load.
 	PricingGroupRetryModeActiveChannels = "active_channels"
@@ -49,14 +53,33 @@ type PricingGroupRetryPolicy struct {
 // from JSON; the ID is the key in PricingGroupRoutingConfiguration.Strategies.
 // Weights are relative values and are stored as entered.
 type PricingGroupRoutingStrategy struct {
-	Strategy               string  `json:"-"`
-	Name                   string  `json:"name"`
-	PriceWeight            float64 `json:"price_weight"`
-	AvailabilityWeight     float64 `json:"availability_weight"`
-	LoadWeight             float64 `json:"load_weight"`
-	TTFTWeight             float64 `json:"ttft_weight"`
-	RecentTestTTFTWeight   float64 `json:"recent_test_ttft_weight"`
-	IQTestConfidenceWeight float64 `json:"iq_test_confidence_weight"`
+	Strategy               string   `json:"-"`
+	Name                   string   `json:"name"`
+	MinPriceMultiplier     *float64 `json:"min_price_multiplier,omitempty"`
+	MaxPriceMultiplier     *float64 `json:"max_price_multiplier,omitempty"`
+	PriceWeight            float64  `json:"price_weight"`
+	AvailabilityWeight     float64  `json:"availability_weight"`
+	LoadWeight             float64  `json:"load_weight"`
+	TTFTWeight             float64  `json:"ttft_weight"`
+	RecentTestTTFTWeight   float64  `json:"recent_test_ttft_weight"`
+	IQTestConfidenceWeight float64  `json:"iq_test_confidence_weight"`
+}
+
+func (s PricingGroupRoutingStrategy) AllowsPriceMultiplier(price float64) bool {
+	return (s.MinPriceMultiplier == nil || price >= *s.MinPriceMultiplier) &&
+		(s.MaxPriceMultiplier == nil || price <= *s.MaxPriceMultiplier)
+}
+
+func (s PricingGroupRoutingStrategy) clone() PricingGroupRoutingStrategy {
+	if s.MinPriceMultiplier != nil {
+		v := *s.MinPriceMultiplier
+		s.MinPriceMultiplier = &v
+	}
+	if s.MaxPriceMultiplier != nil {
+		v := *s.MaxPriceMultiplier
+		s.MaxPriceMultiplier = &v
+	}
+	return s
 }
 
 // WithNormalizedWeights returns a copy on the 100-point scale used for routing scores.
@@ -142,6 +165,9 @@ func DefaultPricingGroupRoutingStrategies() map[string]PricingGroupRoutingStrate
 }
 
 type PricingGroupConfiguration struct {
+	GroupIDs                map[string]int
+	GroupTypes              map[string]string
+	GroupLogoTypes          map[string]int
 	GroupRatios             map[string]float64
 	GroupEnabled            map[string]bool
 	GroupDisplayNames       map[string]string
@@ -154,6 +180,9 @@ type PricingGroupConfiguration struct {
 }
 
 type pricingGroupSnapshot struct {
+	groupIDs                map[string]int
+	groupTypes              map[string]string
+	groupLogoTypes          map[string]int
 	groupRatios             map[string]float64
 	groupEnabled            map[string]bool
 	groupRemarks            map[string]string
@@ -185,6 +214,7 @@ var groupRatioSetting GroupRatioSetting
 func init() {
 	pricingGroupDisplayNamesValue.Store(map[string]string{})
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		nil, nil, nil,
 		defaultGroupRatio,
 		defaultPricingGroupEnabled(defaultGroupRatio),
 		map[string]string{},
@@ -209,6 +239,9 @@ func init() {
 }
 
 func newPricingGroupSnapshot(
+	ids map[string]int,
+	types map[string]string,
+	logoTypes map[string]int,
 	ratios map[string]float64,
 	enabled map[string]bool,
 	remarks map[string]string,
@@ -219,7 +252,21 @@ func newPricingGroupSnapshot(
 	modelAllowlist map[string][]string,
 ) *pricingGroupSnapshot {
 	ratioCopy := make(map[string]float64, len(ratios))
+	groupIDs := make(map[string]int, len(ids))
+	groupTypes := make(map[string]string, len(ratios))
+	groupLogoTypes := make(map[string]int, len(ratios))
 	for group, ratio := range ratios {
+		if id := ids[group]; id > 0 {
+			groupIDs[group] = id
+		}
+		groupTypes[group] = types[group]
+		if groupTypes[group] == "" {
+			groupTypes[group] = PricingGroupTypeNormal
+		}
+		groupLogoTypes[group] = logoTypes[group]
+		if groupLogoTypes[group] == 0 {
+			groupLogoTypes[group] = constant.ChannelTypeAdvancedCustom
+		}
 		ratioCopy[group] = ratio
 	}
 	enabledCopy := make(map[string]bool, len(enabled))
@@ -242,7 +289,7 @@ func newPricingGroupSnapshot(
 		// The map key is the only persisted identity. Ignore any stale value
 		// supplied in the in-memory struct and keep runtime IDs coherent.
 		strategy.Strategy = group
-		strategyCopy[group] = strategy
+		strategyCopy[group] = strategy.clone()
 	}
 	bindingCopy := make(map[string]string)
 	for group, strategyID := range routingStrategyBindings {
@@ -279,6 +326,9 @@ func newPricingGroupSnapshot(
 	ordered = append(ordered, remaining...)
 
 	return &pricingGroupSnapshot{
+		groupIDs:                groupIDs,
+		groupTypes:              groupTypes,
+		groupLogoTypes:          groupLogoTypes,
 		groupRatios:             ratioCopy,
 		groupEnabled:            enabledCopy,
 		groupRemarks:            remarksCopy,
@@ -337,6 +387,30 @@ func GetGroupRatioCopy() map[string]float64 {
 		result[group] = ratio
 	}
 	return result
+}
+
+func PricingGroupID(name string) int {
+	return currentPricingGroupSnapshot().groupIDs[name]
+}
+
+func IsSubscriptionGroup(name string) bool {
+	return currentPricingGroupSnapshot().groupTypes[name] == PricingGroupTypeSubscription
+}
+
+func GetPricingGroupTypesCopy() map[string]string {
+	return maps.Clone(currentPricingGroupSnapshot().groupTypes)
+}
+
+func GetPricingGroupLogoType(name string) int {
+	return currentPricingGroupSnapshot().groupLogoTypes[name]
+}
+
+func GetPricingGroupLogoTypesCopy() map[string]int {
+	return maps.Clone(currentPricingGroupSnapshot().groupLogoTypes)
+}
+
+func GetPricingGroupIDsCopy() map[string]int {
+	return maps.Clone(currentPricingGroupSnapshot().groupIDs)
 }
 
 func ContainsGroupRatio(name string) bool {
@@ -436,6 +510,7 @@ func UpdatePricingGroupRemarkByJSONString(jsonStr string) error {
 		return err
 	}
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupIDs, snapshot.groupTypes, snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		remarks,
@@ -478,6 +553,7 @@ func UpdatePricingGroupEnabledByJSONString(jsonStr string) error {
 		return err
 	}
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupIDs, snapshot.groupTypes, snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		enabled,
 		snapshot.groupRemarks,
@@ -522,6 +598,7 @@ func UpdateGroupRatioByJSONString(jsonStr string) error {
 		return err
 	}
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupIDs, snapshot.groupTypes, snapshot.groupLogoTypes,
 		ratios,
 		enabled,
 		snapshot.groupRemarks,
@@ -567,7 +644,7 @@ func GetPricingGroupRoutingStrategy(group string) (PricingGroupRoutingStrategy, 
 			// Name is catalog metadata for the admin UI. Runtime scoring only
 			// consumes the ID and weights.
 			strategy.Name = ""
-			return strategy, true
+			return strategy.clone(), true
 		}
 	}
 	if _, exists := snapshot.groupRatios[group]; !exists {
@@ -587,7 +664,7 @@ func GetPricingGroupRoutingStrategyCopy() map[string]PricingGroupRoutingStrategy
 		if strategy.Strategy == "" {
 			strategy.Strategy = strategyID
 		}
-		result[strategyID] = strategy
+		result[strategyID] = strategy.clone()
 	}
 	return result
 }
@@ -612,7 +689,7 @@ func GetPricingGroupRoutingConfiguration() PricingGroupRoutingConfiguration {
 		if strategy.Strategy == "" {
 			strategy.Strategy = strategyID
 		}
-		strategies[strategyID] = strategy
+		strategies[strategyID] = strategy.clone()
 	}
 	bindings := make(map[string]string, len(snapshot.routingStrategyBindings))
 	for group, strategyID := range snapshot.routingStrategyBindings {
@@ -641,6 +718,7 @@ func UpdatePricingGroupRoutingStrategyByJSONString(jsonStr string) error {
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	snapshot := currentPricingGroupSnapshot()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupIDs, snapshot.groupTypes, snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		snapshot.groupRemarks,
@@ -670,6 +748,7 @@ func UpdatePricingGroupRetryPolicyByJSONString(jsonStr string) error {
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	snapshot := currentPricingGroupSnapshot()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupIDs, snapshot.groupTypes, snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		snapshot.groupRemarks,
@@ -689,6 +768,7 @@ func ApplyPricingGroupConfiguration(configuration *PricingGroupConfiguration) {
 	pricingGroupSnapshotUpdateMutex.Lock()
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		configuration.GroupIDs, configuration.GroupTypes, configuration.GroupLogoTypes,
 		configuration.GroupRatios,
 		configuration.GroupEnabled,
 		configuration.GroupRemarks,
@@ -755,14 +835,47 @@ func ParsePricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, groupOrder
 		return nil, err
 	}
 	var modelAllowlist map[string][]string
-	if len(optionalJSON) > 2 {
+	if len(optionalJSON) > 2 && optionalJSON[2] != "" {
 		modelAllowlist, err = ParsePricingGroupModelAllowlist(optionalJSON[2], ratioMap)
 		if err != nil {
 			return nil, err
 		}
 	}
 
+	var groupTypes map[string]string
+	if len(optionalJSON) > 3 && optionalJSON[3] != "" {
+		if err := common.UnmarshalJsonStr(optionalJSON[3], &groupTypes); err != nil {
+			return nil, err
+		}
+		if groupTypes == nil {
+			return nil, errors.New("定价分组类型必须是 JSON 对象")
+		}
+		if err := validatePricingGroupMapCoverage("定价分组类型", ratioMap, groupTypes); err != nil {
+			return nil, err
+		}
+		for name, groupType := range groupTypes {
+			if groupType != PricingGroupTypeNormal && groupType != PricingGroupTypeSubscription {
+				return nil, errors.New("分组 " + name + " 的定价分组类型无效")
+			}
+		}
+	}
+	var groupLogoTypes map[string]int
+	if len(optionalJSON) > 4 {
+		if err := common.UnmarshalJsonStr(optionalJSON[4], &groupLogoTypes); err != nil || groupLogoTypes == nil {
+			return nil, errors.New("分组图标必须是渠道类型编号组成的 JSON 对象")
+		}
+		if err := validatePricingGroupMapCoverage("分组图标", ratioMap, groupLogoTypes); err != nil {
+			return nil, err
+		}
+		for name, logoType := range groupLogoTypes {
+			if _, ok := constant.ChannelTypeNames[logoType]; !ok || logoType == constant.ChannelTypeUnknown {
+				return nil, errors.New("分组 " + name + " 的图标类型无效")
+			}
+		}
+	}
 	return &PricingGroupConfiguration{
+		GroupLogoTypes:          groupLogoTypes,
+		GroupTypes:              groupTypes,
 		GroupRatios:             ratioMap,
 		GroupEnabled:            enabledMap,
 		GroupDisplayNames:       displayNames,
@@ -837,6 +950,7 @@ func ParsePersistedPricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, g
 	}
 
 	snapshot := newPricingGroupSnapshot(
+		nil, nil, nil,
 		ratioMap,
 		enabledMap,
 		remarks,
@@ -848,6 +962,7 @@ func ParsePersistedPricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, g
 	)
 
 	return &PricingGroupConfiguration{
+		GroupLogoTypes:          snapshot.groupLogoTypes,
 		GroupRatios:             snapshot.groupRatios,
 		GroupEnabled:            snapshot.groupEnabled,
 		GroupDisplayNames:       displayNames,
@@ -1024,6 +1139,8 @@ func ParsePricingGroupRoutingConfiguration(
 	groupRatios map[string]float64,
 ) (PricingGroupRoutingConfiguration, error) {
 	type rawRoutingStrategy struct {
+		MinPriceMultiplier     *float64 `json:"min_price_multiplier"`
+		MaxPriceMultiplier     *float64 `json:"max_price_multiplier"`
 		Name                   *string  `json:"name"`
 		PriceWeight            *float64 `json:"price_weight"`
 		AvailabilityWeight     *float64 `json:"availability_weight"`
@@ -1084,7 +1201,17 @@ func ParsePricingGroupRoutingConfiguration(
 		if definition.IQTestConfidenceWeight != nil {
 			iqTestConfidenceWeight = *definition.IQTestConfidenceWeight
 		}
+		for _, bound := range []*float64{definition.MinPriceMultiplier, definition.MaxPriceMultiplier} {
+			if bound != nil && (*bound < 0 || math.IsNaN(*bound) || math.IsInf(*bound, 0)) {
+				return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的倍率上下限必须是有限的非负数")
+			}
+		}
+		if definition.MinPriceMultiplier != nil && definition.MaxPriceMultiplier != nil && *definition.MinPriceMultiplier > *definition.MaxPriceMultiplier {
+			return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的最低倍率不能高于最高倍率")
+		}
 		strategy := PricingGroupRoutingStrategy{
+			MinPriceMultiplier:     definition.MinPriceMultiplier,
+			MaxPriceMultiplier:     definition.MaxPriceMultiplier,
 			Strategy:               strategyID,
 			Name:                   name,
 			PriceWeight:            *definition.PriceWeight,
@@ -1158,6 +1285,7 @@ func UpdatePricingGroupOrderByJSONString(jsonStr string) error {
 	defer pricingGroupSnapshotUpdateMutex.Unlock()
 	snapshot := currentPricingGroupSnapshot()
 	pricingGroupSnapshotValue.Store(newPricingGroupSnapshot(
+		snapshot.groupIDs, snapshot.groupTypes, snapshot.groupLogoTypes,
 		snapshot.groupRatios,
 		snapshot.groupEnabled,
 		snapshot.groupRemarks,

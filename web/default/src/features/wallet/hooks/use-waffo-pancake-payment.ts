@@ -21,7 +21,7 @@ import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 
 import { requestWaffoPancakePayment, isApiSuccess } from '../api'
-import type { WaffoPancakeCurrency } from '../types'
+import type { WaffoPancakeCurrency, WaffoPancakeMethod } from '../types'
 
 function getCheckoutUrl(data: unknown): string | null {
   if (!data || typeof data !== 'object') {
@@ -83,6 +83,7 @@ export function useWaffoPancakePayment() {
     async (
       topupAmount: number,
       currency: WaffoPancakeCurrency,
+      paymentMethod: WaffoPancakeMethod,
       quote: { amount: string; quota: number }
     ) => {
       setProcessing(true)
@@ -92,6 +93,7 @@ export function useWaffoPancakePayment() {
           amount: topupAmount,
           face_value: true,
           currency,
+          payment_method: paymentMethod,
           quoted_amount: quote.amount,
           quoted_quota: quote.quota,
         })

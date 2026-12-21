@@ -25,5 +25,7 @@ func registerChannelMonitorRoutes(apiRouter *gin.RouterGroup) {
 	{
 		userRoute.GET("/", controller.GetGroupStatus)
 		userRoute.POST("/:id/test", controller.RunGroupStatusTest)
+		userRoute.POST("/:id/iq-test", controller.RunGroupStatusIQTest)
+		userRoute.GET("/:id/iq-test/latest", controller.GetLatestGroupStatusIQTest)
 	}
 }

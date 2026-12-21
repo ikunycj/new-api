@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestIsPublicSiteFilePath(t *testing.T) {
+func TestValidatePublicSiteFilePath(t *testing.T) {
 	cases := []struct {
 		path  string
 		valid bool
@@ -35,6 +35,7 @@ func TestIsPublicSiteFilePath(t *testing.T) {
 		{"/api/option.json", false},
 		{"/v1beta/routes.json", false},
 		{"/sign-in", false},
+		{"/agent/system-info", false},
 		{"/WALLET", false},
 		{"/docs/quick-start", true},
 		{"/docs", true},
@@ -48,7 +49,7 @@ func TestIsPublicSiteFilePath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {
-			assert.Equal(t, tc.valid, IsPublicSiteFilePath(tc.path))
+			assert.Equal(t, tc.valid, ValidatePublicSiteFilePath(tc.path) == nil)
 		})
 	}
 }
@@ -172,15 +173,14 @@ func TestListPublicSiteFilesPage(t *testing.T) {
 	}, documentPaths)
 }
 
-func TestSeedPublicSiteDocumentsPreservesExistingFiles(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Option{}, &PublicSiteFile{}, &PublicSiteDocumentImage{})
-	existing := PublicSiteFile{
-		Name: "local.md", Path: "/docs/quick-start", Content: "# Customized guide", Hidden: true,
-	}
-	require.NoError(t, CreatePublicSiteFile(&existing))
-	require.NoError(t, seedPublicSiteDocuments(DB))
+func TestFreshSiteStartsWithoutDocuments(t *testing.T) {
+	setupUsageDatabases(t, false)
+	require.NoError(t, CreateMainSchema(DB))
+	require.NoError(t, SeedMainDatabase(DB))
 
-	unchanged, err := GetPublicSiteFileByPath(existing.Path)
-	require.NoError(t, err)
-	assert.Equal(t, existing, *unchanged)
+	var count int64
+	require.NoError(t, DB.Model(&PublicSiteFile{}).Count(&count).Error)
+	assert.Zero(t, count)
+	require.NoError(t, DB.Model(&PublicSiteDocumentImage{}).Count(&count).Error)
+	assert.Zero(t, count)
 }

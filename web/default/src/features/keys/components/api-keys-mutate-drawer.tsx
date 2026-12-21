@@ -70,6 +70,10 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { getGroupStatus } from '@/features/channel-monitors/api'
+import {
+  getSubscriptionSettings,
+  subscriptionSettingsKey,
+} from '@/features/subscriptions/api'
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
@@ -108,21 +112,29 @@ export function ApiKeysMutateDrawer({
   const { t } = useTranslation()
   const isUpdate = !!currentRow
   const { triggerRefresh } = useApiKeys()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const accountGroup = useAuthStore((state) => state.auth.user?.group ?? '')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
 
   // Fetch groups
   const { data: groupsData } = useQuery({
-    queryKey: ['user-groups'],
+    queryKey: ['user-groups', userId],
     queryFn: getUserGroups,
     enabled: open,
     staleTime: 0,
   })
 
+  const settings = useQuery({
+    queryKey: subscriptionSettingsKey,
+    queryFn: getSubscriptionSettings,
+    enabled: open,
+    staleTime: 0,
+  })
+  const allowMixedGroups = settings.data?.allow_mixed_groups === true
   const groupsRaw = groupsData?.data
   const status = useQuery({
-    queryKey: ['group-status'],
+    queryKey: ['group-status', userId],
     queryFn: getGroupStatus,
     enabled: open,
     refetchOnWindowFocus: false,
@@ -143,6 +155,7 @@ export function ApiKeysMutateDrawer({
       .map(([key, info]) => ({
         value: key,
         label: info.desc || key,
+        groupType: info.group_type,
         remark: info.remark || undefined,
         ratio: info.ratio,
         monitor: monitors.get(key),
@@ -158,7 +171,10 @@ export function ApiKeysMutateDrawer({
       '',
     [accountGroup, groups]
   )
-  const schema = getApiKeyFormSchema(t)
+  const schema = getApiKeyFormSchema(t, {
+    groups: groupsRaw ?? {},
+    allowMixedGroups,
+  })
 
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(schema),
@@ -251,7 +267,7 @@ export function ApiKeysMutateDrawer({
   const { modelsByGroup, models, isLoadingModels, modelCatalogFailed } =
     useQueries({
       queries: selectedGroups.map((group) => ({
-        queryKey: ['user-models', group],
+        queryKey: ['user-models', userId, group],
         queryFn: () => getUserModels(group),
         enabled: open,
         staleTime: 0,
@@ -427,6 +443,23 @@ export function ApiKeysMutateDrawer({
                 icon={<Route className='size-4' />}
                 iconTone='info'
               />
+              {settings.isError && (
+                <p className='text-destructive text-xs' role='alert'>
+                  {t('Failed to load subscription settings')}
+                </p>
+              )}
+              {groups.some((group) => group.groupType === 'subscription') &&
+                settings.data && (
+                  <p className='text-muted-foreground text-xs'>
+                    {allowMixedGroups
+                      ? t(
+                          'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.'
+                        )
+                      : t(
+                          'Subscription and regular groups cannot be combined on one API key.'
+                        )}
+                  </p>
+                )}
               {status.isError && (
                 <p className='text-destructive text-xs' role='status'>
                   {t('Failed to load group status')}
@@ -443,6 +476,8 @@ export function ApiKeysMutateDrawer({
                           'Add one or more groups to retry in order'
                         )}
                         options={groups}
+                        allowMixedGroups={allowMixedGroups}
+                        disabled={!settings.data}
                         value={field.value}
                         modelsByGroup={modelsByGroup}
                         onValueChange={(value) => {
@@ -658,6 +693,7 @@ export function ApiKeysMutateDrawer({
             form='api-key-form'
             disabled={
               isSubmitting ||
+              !settings.data ||
               (selectedModelLimits !== null &&
                 (isLoadingModels || modelCatalogFailed))
             }

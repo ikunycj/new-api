@@ -21,6 +21,7 @@ import { test } from 'node:test'
 
 import {
   strategyWeightPercentages,
+  validMultiplierBounds,
   type StrategyWeightDraft,
 } from './routing-strategy-weights'
 
@@ -57,5 +58,24 @@ test('accepts a single positive weight and rejects invalid drafts', () => {
   assert.equal(strategyWeightPercentages(zeroWeights), null)
   for (const priceWeight of ['', ' ', '-1', 'invalid', '1e309']) {
     assert.equal(strategyWeightPercentages({ ...iqOnly, priceWeight }), null)
+  }
+})
+
+test('accepts unbounded or inclusive multiplier ranges and rejects invalid limits', () => {
+  for (const [min, max] of [
+    ['', ''],
+    ['', '0'],
+    ['2.5', ''],
+    ['0.7', '0.7'],
+  ]) {
+    assert.equal(validMultiplierBounds(min, max), true)
+  }
+  for (const [min, max] of [
+    ['-1', ''],
+    ['2', '1.9'],
+    ['0', '1e309'],
+    ['x', '2'],
+  ]) {
+    assert.equal(validMultiplierBounds(min, max), false)
   }
 })

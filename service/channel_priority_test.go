@@ -13,28 +13,28 @@ import (
 func TestCalculateChannelPriorityScoresUsesMultiplierAndFullReference(t *testing.T) {
 	channels := []*model.Channel{
 		{
-			Id:                          95001,
-			Status:                      common.ChannelStatusEnabled,
-			Group:                       "priority-test",
-			PriceMultiplier:             0.10,
-			PreviousDayProbeSuccessRate: 95,
-			PreviousDayProbeSampleCount: 100,
+			Id:                      95001,
+			Status:                  common.ChannelStatusEnabled,
+			Group:                   "priority-test",
+			PriceMultiplier:         0.10,
+			Last24hProbeSuccessRate: 95,
+			Last24hProbeSampleCount: 100,
 		},
 		{
-			Id:                          95002,
-			Status:                      common.ChannelStatusEnabled,
-			Group:                       "priority-test",
-			PriceMultiplier:             0.11,
-			PreviousDayProbeSuccessRate: 95,
-			PreviousDayProbeSampleCount: 100,
+			Id:                      95002,
+			Status:                  common.ChannelStatusEnabled,
+			Group:                   "priority-test",
+			PriceMultiplier:         0.11,
+			Last24hProbeSuccessRate: 95,
+			Last24hProbeSampleCount: 100,
 		},
 		{
-			Id:                          95003,
-			Status:                      common.ChannelStatusEnabled,
-			Group:                       "priority-test",
-			PriceMultiplier:             0.14,
-			PreviousDayProbeSuccessRate: 95,
-			PreviousDayProbeSampleCount: 100,
+			Id:                      95003,
+			Status:                  common.ChannelStatusEnabled,
+			Group:                   "priority-test",
+			PriceMultiplier:         0.14,
+			Last24hProbeSuccessRate: 95,
+			Last24hProbeSampleCount: 100,
 		},
 	}
 
@@ -52,20 +52,20 @@ func TestCalculateChannelPriorityScoresUsesMultiplierAndFullReference(t *testing
 func TestSortChannelsByPriorityOrdersScoresInRequestedDirection(t *testing.T) {
 	channels := []*model.Channel{
 		{
-			Id:                          95011,
-			Status:                      common.ChannelStatusEnabled,
-			Group:                       "priority-sort-test",
-			PriceMultiplier:             0.10,
-			PreviousDayProbeSuccessRate: 95,
-			PreviousDayProbeSampleCount: 100,
+			Id:                      95011,
+			Status:                  common.ChannelStatusEnabled,
+			Group:                   "priority-sort-test",
+			PriceMultiplier:         0.10,
+			Last24hProbeSuccessRate: 95,
+			Last24hProbeSampleCount: 100,
 		},
 		{
-			Id:                          95012,
-			Status:                      common.ChannelStatusEnabled,
-			Group:                       "priority-sort-test",
-			PriceMultiplier:             0.14,
-			PreviousDayProbeSuccessRate: 95,
-			PreviousDayProbeSampleCount: 100,
+			Id:                      95012,
+			Status:                  common.ChannelStatusEnabled,
+			Group:                   "priority-sort-test",
+			PriceMultiplier:         0.14,
+			Last24hProbeSuccessRate: 95,
+			Last24hProbeSampleCount: 100,
 		},
 	}
 
@@ -128,4 +128,30 @@ func TestChannelPriorityUsesRecentTestTTFTFromFullReferenceSet(t *testing.T) {
 	assert.Equal(t, slow.Id, page[1].Id)
 	assert.InDelta(t, 50, *page[0].PriorityScore, 0.0001)
 	assert.InDelta(t, 25, *page[1].PriorityScore, 0.0001)
+}
+
+func TestPriorityScoreIgnoresExcludedPriceAndTTFTBaselines(t *testing.T) {
+	const group = "bounded"
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	previousStrategies := ratio_setting.PricingGroupRoutingStrategy2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+		require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(previousStrategies))
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"bounded":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(`{
+		"strategies":{"bounded":{"name":"限定倍率","price_weight":1,"availability_weight":0,"load_weight":0,"ttft_weight":1,"recent_test_ttft_weight":1,"min_price_multiplier":0.5,"max_price_multiplier":1}},
+		"group_bindings":{"bounded":"bounded"}
+	}`))
+	reference := []*model.Channel{
+		{Id: 96101, Status: common.ChannelStatusEnabled, Group: group, PriceMultiplier: 0.49, Last24hAverageTTFTMs: 1, LastTestTTFTMs: 1},
+		{Id: 96102, Status: common.ChannelStatusEnabled, Group: group, PriceMultiplier: 0.5, Last24hAverageTTFTMs: 50, LastTestTTFTMs: 50},
+		{Id: 96103, Status: common.ChannelStatusEnabled, Group: group, PriceMultiplier: 1, Last24hAverageTTFTMs: 100, LastTestTTFTMs: 100},
+		{Id: 96104, Status: common.ChannelStatusEnabled, Group: group, PriceMultiplier: 1.01, Last24hAverageTTFTMs: 1, LastTestTTFTMs: 1},
+	}
+	CalculateChannelPriorityScores(reference, reference, group)
+	for index, expected := range []float64{0, 100, 50, 0} {
+		require.NotNil(t, reference[index].PriorityScore)
+		assert.InDelta(t, expected, *reference[index].PriorityScore, 0.0001)
+	}
 }

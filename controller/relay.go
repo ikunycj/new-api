@@ -390,20 +390,7 @@ func reserveRelayGroupBilling(c *gin.Context, info *relaycommon.RelayInfo, promp
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest))
 	}
-	if priceData.FreeModel {
-		return nil
-	}
-	if info.Billing == nil {
-		return service.PreConsumeBilling(c, priceData.QuotaToPreConsume, info)
-	}
-	if err := info.Billing.Reserve(priceData.QuotaToPreConsume); err != nil {
-		var apiErr *types.NewAPIError
-		if errors.As(err, &apiErr) {
-			return apiErr
-		}
-		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
-	}
-	return nil
+	return service.ReserveGroupBilling(c, info, priceData.QuotaToPreConsume, priceData.FreeModel)
 }
 
 // Once streaming output is visible to the client, replaying the request against
@@ -767,6 +754,7 @@ func RelayTask(c *gin.Context) {
 		service.LogTaskConsumption(c, relayInfo, task.TaskID)
 		task.PrivateData.UpstreamTaskID = result.UpstreamTaskID
 		task.PrivateData.BillingSource = relayInfo.BillingSource
+		task.PrivateData.SubscriptionRequestID = relayInfo.SubscriptionRequestID
 		task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 		task.PrivateData.TokenId = relayInfo.TokenId
 		task.PrivateData.NodeName = common.NodeName

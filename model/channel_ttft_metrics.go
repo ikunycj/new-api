@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -62,18 +63,47 @@ type channelTTFTStats struct {
 	Count     int64
 }
 
-func previousDayChannelTTFTs(channelIDs []int, now time.Time) (map[int]channelTTFTStats, error) {
-	samples := make(map[int]channelTTFTStats, len(channelIDs))
+// Use published sums for complete quarters and events for the uncovered edges.
+// Read progress and both sample sources in one snapshot so they never overlap.
+func last24hChannelTTFTs(channelIDs []int, now time.Time) (map[int]channelTTFTStats, error) {
+	result := make(map[int]channelTTFTStats, len(channelIDs))
 	if len(channelIDs) == 0 {
-		return samples, nil
+		return result, nil
 	}
-	start, end := PreviousNaturalDayBounds(now)
-	var rows []usageChannelDay
-	if err := LOG_DB.Select("channel_id,ttft_sum,ttft_count").Where("channel_id IN ? AND bucket_start=? AND ttft_count>0 AND EXISTS (SELECT 1 FROM usage_progress WHERE id=1 AND from_at<=? AND until_at>=?)", channelIDs, start, start, end).Find(&rows).Error; err != nil {
+	var rows []struct {
+		ChannelID int
+		AverageMS float64 `gorm:"column:average_ms"`
+		Samples   int64
+	}
+	err := consoleReadSnapshot(context.Background(), LOG_DB, func(tx *gorm.DB) error {
+		var state usageProgress
+		if err := tx.First(&state, 1).Error; err != nil {
+			return err
+		}
+		start, end := max(now.Add(-24*time.Hour).Unix(), state.FromAt), now.Unix()
+		if start >= end {
+			return nil
+		}
+		first, after := completeConsoleBuckets(start, min(end, state.UntilAt), consoleSliceSeconds)
+		if after == 0 {
+			first, after = start, start
+		}
+		return tx.Raw(`SELECT channel_id, SUM(ttft_sum) / SUM(ttft_count) AS average_ms, SUM(ttft_count) AS samples
+ FROM (
+   SELECT channel_id, ttft_sum, ttft_count FROM usage_channel_15m
+   WHERE channel_id IN ? AND bucket_start >= ? AND bucket_start < ? AND ttft_count > 0
+   UNION ALL
+   SELECT channel_id, SUM(ttft_ms), COUNT(*) FROM usage_events
+   WHERE channel_id IN ? AND kind = ? AND is_stream AND ttft_ms IS NOT NULL
+     AND ((occurred_at >= ? AND occurred_at < ?) OR (occurred_at >= ? AND occurred_at < ?))
+   GROUP BY channel_id
+ ) AS samples GROUP BY channel_id`, channelIDs, first, after, channelIDs, LogTypeConsume, start, first, after, end).Scan(&rows).Error
+	})
+	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		samples[row.ChannelID] = channelTTFTStats{AverageMS: row.TTFTSum / float64(row.TTFTCount), Count: row.TTFTCount}
+		result[row.ChannelID] = channelTTFTStats{AverageMS: row.AverageMS, Count: row.Samples}
 	}
-	return samples, nil
+	return result, nil
 }

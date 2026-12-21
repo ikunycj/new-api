@@ -271,6 +271,16 @@ export async function getAllBillingHistory(
   return res.data
 }
 
+export async function getOrderInvoice(
+  id: number
+): Promise<ApiResponse<{ url: string }>> {
+  const res = await api.get(`/api/user/topup/${id}/invoice`, {
+    skipBusinessError: true,
+    skipErrorHandler: true,
+  })
+  return res.data
+}
+
 /**
  * Complete a pending order (admin only)
  */

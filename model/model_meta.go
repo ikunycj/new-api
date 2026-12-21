@@ -176,7 +176,7 @@ func GetPreferredModelOwnerChannelTypes(modelNames []string, groups []string) (m
 			Where("abilities.model IN ? AND abilities.enabled = ? AND channels.status = ?", modelNames, true, common.ChannelStatusEnabled).
 			Order("abilities.channel_id ASC")
 		if group != "" {
-			query = query.Where("abilities."+commonGroupCol+" = ?", group)
+			query = query.Where("abilities.pricing_group_id = (SELECT id FROM pricing_groups WHERE id = ? AND deleted_at IS NULL)", group)
 		}
 
 		if err := query.Scan(&rows).Error; err != nil {

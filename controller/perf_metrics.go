@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
@@ -19,10 +20,16 @@ func GetPerfMetricsSummary(c *gin.Context) {
 		}
 	}
 
+	access, err := service.LoadSubscriptionAccess(c.GetInt("id"), ratio_setting.GetPricingGroupOrder())
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
 	groupEnabled := ratio_setting.GetPricingGroupEnabledCopy()
 	activeGroups := make([]string, 0, len(groupEnabled)+1)
 	for group, enabled := range groupEnabled {
-		if enabled {
+		if enabled && access.Allows(group) {
 			activeGroups = append(activeGroups, group)
 		}
 	}
@@ -72,7 +79,13 @@ func GetPerfMetrics(c *gin.Context) {
 		return
 	}
 
-	result.Groups = filterActiveGroups(result.Groups)
+	access, err := service.LoadSubscriptionAccess(c.GetInt("id"), ratio_setting.GetPricingGroupOrder())
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	result.Groups = filterActiveGroups(access, result.Groups)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -80,9 +93,9 @@ func GetPerfMetrics(c *gin.Context) {
 	})
 }
 
-func filterActiveGroups(groups []perfmetrics.GroupResult) []perfmetrics.GroupResult {
+func filterActiveGroups(access service.SubscriptionAccess, groups []perfmetrics.GroupResult) []perfmetrics.GroupResult {
 	groupEnabled := ratio_setting.GetPricingGroupEnabledCopy()
 	return lo.Filter(groups, func(g perfmetrics.GroupResult, _ int) bool {
-		return groupEnabled[g.Group] || g.Group == "auto"
+		return groupEnabled[g.Group] && access.Allows(g.Group) || g.Group == "auto"
 	})
 }

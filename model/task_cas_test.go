@@ -14,6 +14,14 @@ import (
 	"gorm.io/gorm"
 )
 
+type groupReferenceFixture struct {
+	ID        int
+	Name      string
+	DeletedAt gorm.DeletedAt
+}
+
+func (groupReferenceFixture) TableName() string { return "pricing_groups" }
+
 func TestMain(m *testing.M) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -34,6 +42,8 @@ func TestMain(m *testing.M) {
 	sqlDB.SetMaxOpenConns(1)
 
 	if err := db.AutoMigrate(
+		&groupReferenceFixture{},
+		&ChannelPricingGroup{},
 		&Task{},
 		&UserGroup{},
 		&User{},
@@ -77,6 +87,11 @@ func TestMain(m *testing.M) {
 		panic("failed to migrate: " + err.Error())
 	}
 
+	for _, name := range []string{"default", "vip", "svip", "claude", "enterprise-pricing", "availability-pricing", "lease-pricing", "boost-pricing", "kept-pricing", "removed-pricing", "cooldown-pricing", "test", "g1", "g2", "a", "b", "first", "second", "other", "backup", "paid"} {
+		if err := db.Create(&groupReferenceFixture{Name: name}).Error; err != nil {
+			panic(err)
+		}
+	}
 	os.Exit(m.Run())
 }
 
@@ -93,6 +108,7 @@ func truncateTables(t *testing.T) {
 		DB.Exec("DELETE FROM user_groups")
 		DB.Exec("DELETE FROM options")
 		DB.Exec("DELETE FROM logs")
+		DB.Exec("DELETE FROM channel_pricing_groups")
 		DB.Exec("DELETE FROM channels")
 		DB.Exec("DELETE FROM abilities")
 		DB.Exec("DELETE FROM top_ups")

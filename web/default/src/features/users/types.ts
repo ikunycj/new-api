@@ -128,7 +128,6 @@ export interface GetUsersResponse {
 
 export interface SearchUsersParams extends GetUsersParams {
   keyword?: string
-  ip?: string
   group?: string
   role?: string
   status?: string

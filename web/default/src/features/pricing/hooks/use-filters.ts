@@ -20,25 +20,21 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useMemo, useCallback, useState } from 'react'
 
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
-import { useDisplayCurrency } from '@/lib/currency'
-import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
   LEADERBOARD_SORTS,
   SORT_OPTIONS,
-  DEFAULT_TOKEN_UNIT,
   VIEW_MODES,
   type SortOption,
   type ViewMode,
 } from '../constants'
 import { filterAndSortModels } from '../lib/filters'
-import type { PricingDisplayModel, TokenUnit } from '../types'
+import type { PricingDisplayModel } from '../types'
 
 type FilterState = {
   search?: string
   vendors?: string[]
   groups?: string[]
-  tokenUnit?: TokenUnit
 }
 
 function parseSearchValues(value?: string): string[] | undefined {
@@ -58,7 +54,6 @@ export function useFilters(models: PricingDisplayModel[]) {
     search: search.search,
     vendors: parseSearchValues(search.vendor),
     groups: parseSearchValues(search.group),
-    tokenUnit: search.tokenUnit,
   }))
 
   const searchInput = filterState.search || ''
@@ -110,9 +105,6 @@ export function useFilters(models: PricingDisplayModel[]) {
     () => filterState.groups ?? [],
     [filterState.groups]
   )
-  const tokenUnit: TokenUnit =
-    filterState.tokenUnit === 'K' ? 'K' : DEFAULT_TOKEN_UNIT
-  const displayCurrency = useDisplayCurrency(search.currency)
 
   const updateFilters = useCallback((updates: Record<string, unknown>) => {
     setFilterState((prev) => {
@@ -160,14 +152,6 @@ export function useFilters(models: PricingDisplayModel[]) {
   const toggleGroupFilter = useCallback(
     (value: string) => toggleSelection('groups', value),
     [toggleSelection]
-  )
-  const setTokenUnit = useCallback(
-    (v: TokenUnit) =>
-      updateFilters({ tokenUnit: v === DEFAULT_TOKEN_UNIT ? undefined : v }),
-    [updateFilters]
-  )
-  const setDisplayCurrency = useSystemConfigStore(
-    (state) => state.setPreferredCurrency
   )
   const setViewMode = useCallback(
     (v: ViewMode) => {
@@ -237,15 +221,11 @@ export function useFilters(models: PricingDisplayModel[]) {
     ),
     vendorFilters,
     groupFilters,
-    tokenUnit,
-    displayCurrency,
     viewMode,
     setSearchInput,
     setSortingRule,
     toggleVendorFilter,
     toggleGroupFilter,
-    setTokenUnit,
-    setDisplayCurrency,
     setViewMode,
     filteredModels,
     hasActiveFilters,

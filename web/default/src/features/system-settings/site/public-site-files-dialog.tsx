@@ -17,9 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Controller, useForm } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -40,11 +40,18 @@ import {
   FieldLabel,
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  getDocumentExtension,
+  getDocumentTitle,
+} from '@/features/docs/docs-navigation'
+import { useDebounce } from '@/hooks/use-debounce'
 
 import {
+  checkPublicSiteFilePath,
   maxPublicSiteFilePriority,
   publicSiteFileErrorMessage,
   savePublicSiteFile,
@@ -58,17 +65,17 @@ const fileSchema = z
     name: z
       .string()
       .trim()
-      .regex(/^[^/\\]+\.[^./\\]+$/, '文件名需要带扩展名，例如 guide.md。')
+      .min(1, '请输入文档名。')
       .refine(
         (name) => new TextEncoder().encode(name).length <= 255,
-        '文件名不能超过 255 字节。'
+        '文档名不能超过 255 字节。'
       ),
     path: z.string().trim().min(1, '请输入路由。'),
     content: z
       .string()
       .refine(
         (content) => new TextEncoder().encode(content).length <= 1024 * 1024,
-        '文件内容不能超过 1 MiB。'
+        '文档内容不能超过 1 MiB。'
       ),
     show_in_docs: z.boolean(),
     category: z.string().trim(),
@@ -107,23 +114,50 @@ type PublicSiteFileDialogProps = {
 export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
   const [fileId, setFileId] = useState(props.file?.id)
   const isDocsHome = props.file?.path === '/docs'
-  const { control, register, handleSubmit, formState } = useForm<FileForm>({
-    resolver: zodResolver(fileSchema),
-    defaultValues: {
-      name: props.file?.name ?? '',
-      path: props.file?.path ?? '',
-      content: props.file?.content ?? '',
-      show_in_docs: props.file?.show_in_docs ?? false,
-      category: props.file?.category ?? '',
-      priority: String(props.file?.priority ?? 0),
-    },
+  const { control, register, handleSubmit, formState, setValue } =
+    useForm<FileForm>({
+      resolver: zodResolver(fileSchema),
+      defaultValues: {
+        name: props.file?.name ?? '',
+        path: props.file?.path ?? '',
+        content: props.file?.content ?? '',
+        show_in_docs: props.file?.show_in_docs ?? false,
+        category: props.file?.category ?? '',
+        priority: String(props.file?.priority ?? 0),
+      },
+    })
+  const name = useWatch({ control, name: 'name' }).trim()
+  const extension = getDocumentExtension(name).toLowerCase()
+  const format = extension === '.yml' ? '.yaml' : extension
+  const path = useWatch({ control, name: 'path' }).trim()
+  const debouncedPath = useDebounce(path, 300)
+  const shouldCheck = path !== '' && path !== props.file?.path
+  const pathCheck = useQuery({
+    queryKey: ['public-site-file-path', debouncedPath, fileId],
+    queryFn: () => checkPublicSiteFilePath(debouncedPath, fileId),
+    enabled: shouldCheck && path === debouncedPath,
+    retry: false,
+    staleTime: 0,
   })
+  const checkingPath =
+    shouldCheck && (path !== debouncedPath || pathCheck.isFetching)
+  const pathError =
+    shouldCheck && !checkingPath && !pathCheck.isError
+      ? pathCheck.data
+      : undefined
+  let pathHint = '请使用未被系统或其他文档占用的站内路由。'
+  if (checkingPath) {
+    pathHint = '正在校验路由…'
+  } else if (shouldCheck && pathCheck.isError) {
+    pathHint = '暂时无法校验路由，保存时将重新检查。'
+  }
+
   const save = useMutation({
     mutationFn: (input: { file: PublicSiteFileFields; keepOpen: boolean }) =>
       savePublicSiteFile({ file: input.file, id: fileId }),
     onSuccess: async (id, input) => {
       await props.onSaved()
-      toast.success(fileId === undefined ? '文件已添加' : '文件已更新')
+      toast.success(fileId === undefined ? '文档已添加' : '文档已更新')
       if (input.keepOpen) {
         setFileId(id)
       } else {
@@ -132,7 +166,10 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
     },
   })
 
+  const saveDisabled = save.isPending || checkingPath || !!pathError
+
   function submitFile(file: FileForm, keepOpen: boolean) {
+    if (saveDisabled) return
     save.mutate({
       file: {
         ...file,
@@ -156,10 +193,10 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
       >
         <DialogHeader>
           <DialogTitle>
-            {fileId === undefined ? '添加文件' : '编辑文件'}
+            {fileId === undefined ? '添加文档' : '编辑文档'}
           </DialogTitle>
           <DialogDescription className='sr-only'>
-            设置文件名、公开路由和内容。
+            设置文档名、公开路由和内容。
           </DialogDescription>
         </DialogHeader>
         <form
@@ -167,12 +204,12 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
           onSubmit={handleSubmit((file) => submitFile(file, false))}
         >
           <FieldGroup className='gap-4'>
-            <div className='grid gap-4 sm:grid-cols-2'>
+            <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'>
               <Field data-invalid={!!formState.errors.name}>
-                <FieldLabel htmlFor='public-site-file-name'>文件名</FieldLabel>
+                <FieldLabel htmlFor='public-site-file-name'>文档名</FieldLabel>
                 <Input
                   id='public-site-file-name'
-                  placeholder='robots.txt'
+                  placeholder='例如 接入指南.md 或 地区声明.html'
                   disabled={save.isPending}
                   aria-invalid={!!formState.errors.name}
                   aria-describedby='public-site-file-name-error'
@@ -183,24 +220,59 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
                   errors={[formState.errors.name]}
                 />
               </Field>
-              <Field data-invalid={!!formState.errors.path}>
+              <Field>
+                <FieldLabel htmlFor='public-site-file-format'>
+                  内容格式
+                </FieldLabel>
+                <NativeSelect
+                  id='public-site-file-format'
+                  disabled={!name || save.isPending}
+                  value={!format || format === '.markdown' ? '.md' : format}
+                  onChange={(event) =>
+                    setValue(
+                      'name',
+                      getDocumentTitle(name) + event.target.value,
+                      {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      }
+                    )
+                  }
+                >
+                  <NativeSelectOption value='.md'>Markdown</NativeSelectOption>
+                  <NativeSelectOption value='.html'>HTML</NativeSelectOption>
+                  <NativeSelectOption value='.json'>JSON</NativeSelectOption>
+                  <NativeSelectOption value='.txt'>TXT</NativeSelectOption>
+                  <NativeSelectOption value='.xml'>XML</NativeSelectOption>
+                  <NativeSelectOption value='.yaml'>YAML</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+              <Field
+                className='col-span-2 sm:col-span-1'
+                data-invalid={!!formState.errors.path || !!pathError}
+              >
                 <FieldLabel htmlFor='public-site-file-path'>路由</FieldLabel>
                 <Input
                   id='public-site-file-path'
                   placeholder='例如 /robots.txt、/guide 或 /docs/guide'
                   disabled={save.isPending}
                   readOnly={isDocsHome}
-                  aria-invalid={!!formState.errors.path}
+                  aria-invalid={!!formState.errors.path || !!pathError}
                   aria-describedby='public-site-file-path-error'
                   {...register('path')}
                 />
-                <FieldDescription>
-                  可使用任意未占用的站内路由，是否列入文档目录由单独开关控制。
-                </FieldDescription>
-                <FieldError
-                  id='public-site-file-path-error'
-                  errors={[formState.errors.path]}
-                />
+                {pathError || formState.errors.path ? (
+                  <FieldError id='public-site-file-path-error'>
+                    {pathError || formState.errors.path?.message}
+                  </FieldError>
+                ) : (
+                  <FieldDescription
+                    id='public-site-file-path-error'
+                    aria-live='polite'
+                  >
+                    {pathHint}
+                  </FieldDescription>
+                )}
               </Field>
             </div>
             <Field orientation='horizontal'>
@@ -289,7 +361,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
                 type='button'
                 size='sm'
                 variant='outline'
-                disabled={save.isPending}
+                disabled={saveDisabled}
                 onClick={handleSubmit((file) => submitFile(file, true))}
               >
                 保存后上传
@@ -312,7 +384,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
             >
               取消
             </Button>
-            <Button type='submit' disabled={save.isPending}>
+            <Button type='submit' disabled={saveDisabled}>
               {save.isPending && <Spinner />}
               保存
             </Button>

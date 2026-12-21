@@ -42,29 +42,45 @@ function formatBytes(bytes: number): string {
 const pelicanCSP =
   "default-src 'none'; base-uri 'none'; form-action 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src data: blob:;"
 
-function PelicanFrame({
-  html,
-  thumbnail = false,
-}: {
+const compactAnimation = `<style>
+  html, body { margin: 0 !important; overflow: hidden !important; }
+  svg { max-width: 100vw; max-height: 100vh; }
+  *, *::before, *::after { animation-iteration-count: infinite !important; }
+</style><script>
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const animation of document.querySelectorAll('animate, animateTransform, animateMotion')) {
+      animation.setAttribute('repeatCount', 'indefinite')
+    }
+  })
+</script>`
+
+const frameSizes = {
+  compact:
+    'pointer-events-none absolute inset-0 h-[1600%] w-[1600%] origin-top-left scale-[0.0625] border-0',
+  thumbnail:
+    'pointer-events-none absolute inset-0 h-[500%] w-[500%] origin-top-left scale-[0.2] border-0',
+  preview: 'aspect-video max-h-full min-h-0 w-full border-0',
+}
+
+export function PelicanFrame(props: {
   html: string
-  thumbnail?: boolean
+  size?: keyof typeof frameSizes
 }) {
+  const { t } = useTranslation()
+  const size = props.size ?? 'preview'
+  const thumbnail = size !== 'preview'
   // Parse the generated document only inside the sandbox, with its policy first.
-  const srcDoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${pelicanCSP}">${html}`
+  const srcDoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${pelicanCSP}">${size === 'compact' ? compactAnimation : ''}${props.html}`
   return (
     <iframe
-      className={
-        thumbnail
-          ? 'pointer-events-none absolute inset-0 h-[500%] w-[500%] origin-top-left scale-[0.2] border-0'
-          : 'aspect-video max-h-full min-h-0 w-full border-0'
-      }
+      className={frameSizes[size]}
       sandbox='allow-scripts'
       referrerPolicy='no-referrer'
-      loading={thumbnail ? 'lazy' : 'eager'}
+      loading={size === 'thumbnail' ? 'lazy' : 'eager'}
       tabIndex={thumbnail ? -1 : undefined}
       aria-hidden={thumbnail || undefined}
       srcDoc={srcDoc}
-      title={thumbnail ? '鹈鹕测试缩略图' : '鹈鹕测试预览'}
+      title={t('Pelican test')}
     />
   )
 }
@@ -117,7 +133,7 @@ export function ChannelIQRunResult({
   }
   return (
     <div className='relative aspect-video w-40 shrink-0 overflow-hidden rounded-md border bg-white'>
-      <PelicanFrame html={run.html} thumbnail />
+      <PelicanFrame html={run.html} size='thumbnail' />
       <button
         type='button'
         className='group focus-visible:ring-ring absolute inset-0 rounded-md focus-visible:ring-2 focus-visible:ring-inset'
@@ -135,7 +151,10 @@ export function ChannelIQRunResult({
 
 export function ChannelIQTestPreview(props: {
   channelName: string
-  run: ChannelIQTestRun
+  run: Pick<
+    ChannelIQTestRun,
+    'model' | 'engine' | 'analysis' | 'html' | 'error_message'
+  >
   onClose: () => void
 }) {
   const { t } = useTranslation()

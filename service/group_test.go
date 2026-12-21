@@ -32,7 +32,7 @@ func TestValidateTokenGroupCandidates(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ValidateTokenGroupCandidates(tt.userGroup, tt.groups)
+			err := SubscriptionAccess(nil).ValidateTokenGroupCandidates(tt.userGroup, tt.groups)
 			if !tt.wantErr {
 				require.NoError(t, err)
 				return
@@ -62,27 +62,27 @@ func TestValidateTokenGroupCandidatesAllowsMaximum(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(string(ratioJSON)))
 
-	require.NoError(t, ValidateTokenGroupCandidates("default", groups))
+	require.NoError(t, SubscriptionAccess(nil).ValidateTokenGroupCandidates("default", groups))
 	tooMany := append(append([]string(nil), groups...), "boundary-group-overflow")
-	err = ValidateTokenGroupCandidates("default", tooMany)
+	err = SubscriptionAccess(nil).ValidateTokenGroupCandidates("default", tooMany)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "不能超过 16 个")
 }
 
 func TestValidateTokenGroupAutoRequiresVirtualPermission(t *testing.T) {
-	err := ValidateTokenGroup("default", "auto")
+	err := SubscriptionAccess(nil).ValidateTokenGroup("default", "auto")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "无权访问")
 
-	require.NoError(t, ValidateTokenGroupCandidates("default", []string{"default", "vip"}))
+	require.NoError(t, SubscriptionAccess(nil).ValidateTokenGroupCandidates("default", []string{"default", "vip"}))
 }
 
 func TestAccountGroupDoesNotBecomePricingGroup(t *testing.T) {
 	const accountGroup = "legacy-account-group-only"
-	_, ok := GetUserGroupPricingGroups(accountGroup)[accountGroup]
+	_, ok := SubscriptionAccess(nil).PricingGroups(accountGroup, false)[accountGroup]
 	assert.False(t, ok)
 
-	err := ValidateTokenGroup(accountGroup, accountGroup)
+	err := SubscriptionAccess(nil).ValidateTokenGroup(accountGroup, accountGroup)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "无权访问")
 }
@@ -97,10 +97,38 @@ func TestDisabledPricingGroupIsHiddenAndRejectedForTokens(t *testing.T) {
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"default":true,"vip":false}`))
 
-	groups := GetUserGroupPricingGroups("default")
+	groups := SubscriptionAccess(nil).PricingGroups("default", false)
 	assert.Contains(t, groups, "default")
 	assert.NotContains(t, groups, "vip")
 
-	err := ValidateTokenGroupCandidates("default", []string{"vip"})
+	err := SubscriptionAccess(nil).ValidateTokenGroupCandidates("default", []string{"vip"})
 	require.ErrorContains(t, err, "已关闭")
+}
+
+func TestDisabledSubscriptionGroupRemainsUsableByActiveSubscribers(t *testing.T) {
+	original := ratio_setting.PricingGroupConfiguration{
+		GroupRatios: ratio_setting.GetGroupRatioCopy(), GroupTypes: ratio_setting.GetPricingGroupTypesCopy(), GroupIDs: ratio_setting.GetPricingGroupIDsCopy(),
+		GroupEnabled: ratio_setting.GetPricingGroupEnabledCopy(), GroupOrder: ratio_setting.GetPricingGroupOrder(),
+		GroupRemarks: ratio_setting.GetPricingGroupRemarkCopy(), GroupDisplayNames: ratio_setting.GetPricingGroupDisplayNameCopy(),
+		RoutingStrategies: ratio_setting.GetPricingGroupRoutingStrategyCopy(), RoutingStrategyBindings: ratio_setting.GetPricingGroupRoutingStrategyBindingsCopy(),
+		RetryPolicies: ratio_setting.GetPricingGroupRetryPolicyCopy(),
+	}
+	var err error
+	original.GroupModelAllowlist, err = ratio_setting.ParsePricingGroupModelAllowlist(ratio_setting.PricingGroupModelAllowlist2JSONString(), original.GroupRatios)
+	require.NoError(t, err)
+	t.Cleanup(func() { ratio_setting.ApplyPricingGroupConfiguration(&original) })
+	ratio_setting.ApplyPricingGroupConfiguration(&ratio_setting.PricingGroupConfiguration{
+		GroupRatios:  map[string]float64{"normal-off": 1, "subscriber-off": 1},
+		GroupTypes:   map[string]string{"normal-off": ratio_setting.PricingGroupTypeNormal, "subscriber-off": ratio_setting.PricingGroupTypeSubscription},
+		GroupIDs:     map[string]int{"normal-off": 40, "subscriber-off": 41},
+		GroupEnabled: map[string]bool{"normal-off": false, "subscriber-off": false},
+		GroupOrder:   []string{"normal-off", "subscriber-off"},
+	})
+
+	access := SubscriptionAccess{41: true}
+	require.NoError(t, access.ValidateTokenGroupCandidates("default", []string{"subscriber-off"}))
+	assert.Contains(t, access.PricingGroups("default", false), "subscriber-off")
+	assert.ErrorContains(t, (SubscriptionAccess{}).ValidateTokenGroup("default", "subscriber-off"), "无权访问")
+	assert.ErrorContains(t, access.ValidateTokenGroup("default", "normal-off"), "已关闭")
+	assert.NotContains(t, access.PricingGroups("default", false), "normal-off")
 }

@@ -122,7 +122,7 @@ func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleSta
 		}
 		stats.Revenue = revenue
 		var channels []Channel
-		if err := main.Select("id", "status", "price_multiplier", "price_multiplier_mode").Find(&channels).Error; err != nil {
+		if err := main.Select("id", "status", "price_multiplier", "price_multiplier_mode", "price_per_request_cny").Find(&channels).Error; err != nil {
 			return err
 		}
 		pricing = make(map[int]*Channel, len(channels))
@@ -234,11 +234,11 @@ func readConsoleUsage(tx *gorm.DB, pricing map[int]*Channel, coverage AdminConso
 		stats.Requests.Failed += row.Failed
 		cacheInput += row.CacheInput
 		cacheRead += row.CacheRead
-		if row.Success == 0 {
+		if row.Success == 0 && row.Charged == 0 {
 			continue
 		}
-		estimate := pricing[row.ChannelID].EstimateCostCNY(row.BaseUSD.InexactFloat64(), row.BaseCNY.InexactFloat64())
-		if row.Unpriced > 0 || estimate == nil {
+		estimate := pricing[row.ChannelID].EstimateCostCNY(row.BaseUSD.InexactFloat64(), row.BaseCNY.InexactFloat64(), row.Success)
+		if (row.Unpriced > 0 && pricing[row.ChannelID].GetPriceMultiplierMode() != ChannelPriceMultiplierModeCount) || estimate == nil {
 			stats.ProfitUnavailableReason = "渠道成本或计价信息不完整"
 			continue
 		}

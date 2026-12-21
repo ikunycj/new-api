@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -109,6 +109,19 @@ export function DocsPage(props: { route: string }) {
   const locale = useDocumentDirectoryLocale()
   const list = useQuery(publicDocumentsQuery(locale))
   const page = useQuery(publicDocumentQuery(props.route))
+  const standalonePath = page.data?.standalone ? page.data.path : undefined
+  useEffect(() => {
+    if (!standalonePath) return
+    const devOrigin = import.meta.env.PUBLIC_SITE_FILES_DEV_ORIGIN
+    if (devOrigin) {
+      const url = new URL(standalonePath, devOrigin)
+      url.search = window.location.search
+      url.hash = window.location.hash
+      window.location.replace(url)
+    } else {
+      window.location.reload()
+    }
+  }, [standalonePath])
   const docs = list.data ?? emptyDocuments
   const isDirectory = props.route === '/docs'
   const isErrorSelfCheck = props.route === '/docs/error-self-check'
@@ -128,6 +141,8 @@ export function DocsPage(props: { route: string }) {
   const title = page.data
     ? getDocumentTitle(page.data.name)
     : t('Documentation')
+
+  if (standalonePath) return null
 
   return (
     <DocsLayout

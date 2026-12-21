@@ -41,6 +41,7 @@ export interface StatCardDetail {
 interface StatCardProps {
   title: string
   value: string | number
+  valueSuffix?: ReactNode
   description: string
   icon: LucideIcon
   sparkline?: number[]
@@ -273,8 +274,11 @@ export function StatCard(props: StatCardProps) {
   } else {
     valueContent = (
       <div className='flex flex-col gap-1'>
-        <div className='text-foreground font-mono text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl'>
-          {props.value}
+        <div className='flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums'>
+          <span className='text-foreground font-mono text-base font-semibold tracking-tight break-all sm:text-2xl'>
+            {props.value}
+          </span>
+          {props.valueSuffix}
         </div>
         <p
           className={cn(
@@ -304,7 +308,7 @@ export function StatCard(props: StatCardProps) {
         props.compactMobile ? 'gap-1' : 'gap-1.5'
       )}
     >
-      <div className='flex items-start justify-between gap-1'>
+      <div className='flex flex-wrap items-center justify-between gap-1'>
         <div className='text-muted-foreground flex items-center gap-1 text-[11px] font-medium sm:gap-2 sm:text-xs'>
           <IconBadge
             tone={iconTone}

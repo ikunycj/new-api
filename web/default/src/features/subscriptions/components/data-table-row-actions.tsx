@@ -82,13 +82,13 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
               size='icon-sm'
               disabled={!complianceConfirmed}
               onClick={handleResetSubscriptions}
-              aria-label={t('Reset subscription quota')}
+              aria-label='重置全部额度'
             />
           }
         >
           <RotateCcw />
         </TooltipTrigger>
-        <TooltipContent>{t('Reset subscription quota')}</TooltipContent>
+        <TooltipContent>重置全部额度</TooltipContent>
       </Tooltip>
 
       <Tooltip>

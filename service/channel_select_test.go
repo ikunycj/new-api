@@ -26,24 +26,24 @@ func setupChannelRoute(t *testing.T) []model.Channel {
 	t.Helper()
 	resetDynamicScheduleStates()
 	require.NoError(t, model.DB.AutoMigrate(&model.Ability{}, &model.BillingGroupRoute{}, &model.BillingGroupChannel{}))
-	for _, table := range []string{"billing_group_channels", "billing_group_routes", "abilities", "channels"} {
+	for _, table := range []string{"channel_pricing_groups", "billing_group_channels", "billing_group_routes", "abilities", "channels"} {
 		require.NoError(t, model.DB.Exec("DELETE FROM "+table).Error)
 	}
 	channelRetries := 1
 	channelNoRetries := 0
 	channels := []model.Channel{
-		{Id: 92001, Name: "Claude Pro", Key: "pro", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "claude", UpstreamMaxRetries: &channelRetries},
-		{Id: 92002, Name: "Claude Official", Key: "official", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "claude", UpstreamMaxRetries: &channelNoRetries},
+		{Id: 92001, Name: "Claude Pro", Key: "pro", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "1", UpstreamMaxRetries: &channelRetries},
+		{Id: 92002, Name: "Claude Official", Key: "official", Status: common.ChannelStatusEnabled, Models: "claude-test", Group: "1", UpstreamMaxRetries: &channelNoRetries},
 	}
 	require.NoError(t, model.DB.Create(&channels).Error)
 	for _, channel := range channels {
-		require.NoError(t, model.DB.Create(&model.Ability{Group: "claude", Model: "claude-test", ChannelId: channel.Id, Enabled: true}).Error)
+		require.NoError(t, model.DB.Create(&model.Ability{Group: "1", Model: "claude-test", ChannelId: channel.Id, Enabled: true}).Error)
 	}
-	route := model.BillingGroupRoute{Id: 81, BillingGroup: "claude", Name: "Claude", Enabled: true}
+	route := model.BillingGroupRoute{Id: 81, BillingGroup: "1", Name: "Claude", Enabled: true}
 	require.NoError(t, model.DB.Create(&route).Error)
 	require.NoError(t, model.DB.Create(&[]model.BillingGroupChannel{
-		{BillingGroupRouteId: route.Id, ChannelId: channels[0].Id, Priority: 1, Weight: 100, Enabled: true},
-		{BillingGroupRouteId: route.Id, ChannelId: channels[1].Id, Priority: 2, Weight: 100, Enabled: true},
+		{BillingGroupRouteId: route.Id, ChannelId: channels[0].Id, Priority: 1, Enabled: true},
+		{BillingGroupRouteId: route.Id, ChannelId: channels[1].Id, Priority: 2, Enabled: true},
 	}).Error)
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
 	common.MemoryCacheEnabled = true
@@ -61,12 +61,12 @@ func setupChannelRoute(t *testing.T) []model.Channel {
 func TestConfiguredRouteRetriesChannelThenSwitchesInOrder(t *testing.T) {
 	channels := setupChannelRoute(t)
 	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{Ctx: ctx, TokenGroup: "claude", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
 
 	first, group, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
 	require.NotNil(t, first)
-	assert.Equal(t, "claude", group)
+	assert.Equal(t, "1", group)
 	assert.Equal(t, channels[0].Id, first.Id)
 
 	param.MarkChannelAttempted(first.Id)
@@ -91,7 +91,7 @@ func TestConfiguredRouteRetriesChannelThenSwitchesInOrder(t *testing.T) {
 func TestConfiguredRouteSwitchActionSkipsRemainingChannelAttempts(t *testing.T) {
 	channels := setupChannelRoute(t)
 	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{Ctx: ctx, TokenGroup: "claude", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
 
 	first, _, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestConfiguredRouteSwitchActionSkipsRemainingChannelAttempts(t *testing.T) 
 func TestCrossGroupRetryRequiresTokenPermission(t *testing.T) {
 	setupChannelRoute(t)
 	ctx, _ := gin.CreateTestContext(nil)
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"claude", "missing"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"1", "missing"})
 	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, false)
 	param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
 	channel, _, err := CacheGetRandomSatisfiedChannel(param)
@@ -130,37 +130,95 @@ func TestRuntimeRoutingRejectsDisabledPricingGroup(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
 		require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(previousEnabled))
 	})
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"claude":1}`))
-	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"claude":false}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":false}`))
 
-	param := &RetryParam{TokenGroup: "claude", ModelName: "claude-test"}
+	param := &RetryParam{TokenGroup: "1", ModelName: "claude-test"}
 	channel, _, err := CacheGetRandomSatisfiedChannel(param)
 	assert.Nil(t, channel)
 	require.ErrorContains(t, err, "pricing group is disabled")
 
-	adminParam := &RetryParam{TokenGroup: "claude", ModelName: "claude-test", AllowDisabledPricingGroups: true}
+	adminParam := &RetryParam{TokenGroup: "1", ModelName: "claude-test", AllowDisabledPricingGroups: true}
 	channel, group, err := CacheGetRandomSatisfiedChannel(adminParam)
 	require.NoError(t, err)
 	require.NotNil(t, channel)
-	assert.Equal(t, "claude", group)
+	assert.Equal(t, "1", group)
 
 	require.NoError(t, model.DB.Create(&model.Ability{
-		Group:     "active",
+		Group:     "3",
 		Model:     "claude-test",
 		ChannelId: channels[0].Id,
 		Enabled:   true,
 	}).Error)
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"claude":1,"active":1}`))
-	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"claude":false,"active":true}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1,"3":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":false,"3":true}`))
 	model.InitChannelCache()
 	ctx, _ := gin.CreateTestContext(nil)
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"claude", "active"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"1", "3"})
 	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
 	autoParam := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: "claude-test"}
 	channel, group, err = CacheGetRandomSatisfiedChannel(autoParam)
 	require.NoError(t, err)
 	require.NotNil(t, channel)
-	assert.Equal(t, "active", group)
+	assert.Equal(t, "3", group)
+}
+
+func TestRuntimeRoutingAllowsEntitledDisabledSubscriptionGroup(t *testing.T) {
+	channels := setupChannelRoute(t)
+	original := ratio_setting.PricingGroupConfiguration{
+		GroupRatios: ratio_setting.GetGroupRatioCopy(), GroupTypes: ratio_setting.GetPricingGroupTypesCopy(), GroupIDs: ratio_setting.GetPricingGroupIDsCopy(),
+		GroupEnabled: ratio_setting.GetPricingGroupEnabledCopy(), GroupOrder: ratio_setting.GetPricingGroupOrder(),
+		GroupRemarks: ratio_setting.GetPricingGroupRemarkCopy(), GroupDisplayNames: ratio_setting.GetPricingGroupDisplayNameCopy(),
+		RoutingStrategies: ratio_setting.GetPricingGroupRoutingStrategyCopy(), RoutingStrategyBindings: ratio_setting.GetPricingGroupRoutingStrategyBindingsCopy(),
+		RetryPolicies: ratio_setting.GetPricingGroupRetryPolicyCopy(),
+	}
+	var err error
+	original.GroupModelAllowlist, err = ratio_setting.ParsePricingGroupModelAllowlist(ratio_setting.PricingGroupModelAllowlist2JSONString(), original.GroupRatios)
+	require.NoError(t, err)
+	t.Cleanup(func() { ratio_setting.ApplyPricingGroupConfiguration(&original) })
+
+	configuration := original
+	configuration.GroupRatios = make(map[string]float64, len(original.GroupRatios)+1)
+	for key, value := range original.GroupRatios {
+		configuration.GroupRatios[key] = value
+	}
+	configuration.GroupTypes = make(map[string]string, len(original.GroupTypes)+1)
+	for key, value := range original.GroupTypes {
+		configuration.GroupTypes[key] = value
+	}
+	configuration.GroupIDs = make(map[string]int, len(original.GroupIDs)+1)
+	for key, value := range original.GroupIDs {
+		configuration.GroupIDs[key] = value
+	}
+	configuration.GroupEnabled = make(map[string]bool, len(original.GroupEnabled)+1)
+	for key, value := range original.GroupEnabled {
+		configuration.GroupEnabled[key] = value
+	}
+	configuration.GroupModelAllowlist = make(map[string][]string, len(original.GroupModelAllowlist))
+	for key, value := range original.GroupModelAllowlist {
+		configuration.GroupModelAllowlist[key] = value
+	}
+	configuration.GroupOrder = append([]string(nil), original.GroupOrder...)
+	configuration.GroupRatios["9041"] = 1
+	configuration.GroupTypes["9041"] = ratio_setting.PricingGroupTypeSubscription
+	configuration.GroupIDs["9041"] = 9041
+	configuration.GroupEnabled["9041"] = false
+	configuration.GroupOrder = append(configuration.GroupOrder, "9041")
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "9041", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true}).Error)
+	model.InitChannelCache()
+	ratio_setting.ApplyPricingGroupConfiguration(&configuration)
+
+	param := &RetryParam{TokenGroup: "9041", ModelName: "claude-test"}
+	channel, group, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, "9041", group)
+	assert.Equal(t, channels[0].Id, channel.Id)
+
+	ctx, _ := gin.CreateTestContext(nil)
+	pinned, err := ResolvePinnedPricingGroup(ctx, "9041", "claude-test", channels[0].Id, "")
+	require.NoError(t, err)
+	assert.Equal(t, "9041", pinned)
 }
 
 func TestPricingGroupModelAllowlistControlsSelectionAndRetry(t *testing.T) {
@@ -171,10 +229,10 @@ func TestPricingGroupModelAllowlistControlsSelectionAndRetry(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
 		require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
 	})
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"claude":1,"economy":1}`))
-	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"claude":["another-model"],"economy":["claude-test"]}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1,"2":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"1":["another-model"],"2":["claude-test"]}`))
 	require.NoError(t, model.DB.Create(&model.Ability{
-		Group:     "economy",
+		Group:     "2",
 		Model:     "claude-test",
 		ChannelId: channels[0].Id,
 		Enabled:   true,
@@ -182,13 +240,13 @@ func TestPricingGroupModelAllowlistControlsSelectionAndRetry(t *testing.T) {
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"claude", "economy"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"1", "2"})
 	param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: "claude-test"}
 	selected, group, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Equal(t, channels[0].Id, selected.Id)
-	assert.Equal(t, "economy", group)
+	assert.Equal(t, "2", group)
 
 	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
 	param.MarkChannelAttempted(selected.Id)
@@ -196,10 +254,10 @@ func TestPricingGroupModelAllowlistControlsSelectionAndRetry(t *testing.T) {
 	assert.False(t, param.HasNextRetry())
 	assert.False(t, param.AdvanceRetry())
 
-	pinnedGroup, err := ResolvePinnedPricingGroup(ctx, "auto", "claude-test", channels[0].Id, "claude")
+	pinnedGroup, err := ResolvePinnedPricingGroup(ctx, "auto", "claude-test", channels[0].Id, "1")
 	require.NoError(t, err)
-	assert.Equal(t, "economy", pinnedGroup)
-	_, err = ResolvePinnedPricingGroup(ctx, "auto", "claude-test", channels[1].Id, "claude")
+	assert.Equal(t, "2", pinnedGroup)
+	_, err = ResolvePinnedPricingGroup(ctx, "auto", "claude-test", channels[1].Id, "1")
 	assert.ErrorIs(t, err, ErrPricingGroupModelForbidden)
 }
 
@@ -208,16 +266,16 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 	cheaperChannel := model.Channel{
 		Id:                  92003,
 		Name:                "Economy",
-		Key:                 "economy",
+		Key:                 "2",
 		Status:              common.ChannelStatusEnabled,
 		Models:              "claude-test",
-		Group:               "economy",
+		Group:               "2",
 		PriceMultiplier:     0.1,
 		PriceMultiplierMode: model.ChannelPriceMultiplierModeUSD,
 	}
 	require.NoError(t, model.DB.Create(&cheaperChannel).Error)
 	require.NoError(t, model.DB.Create(&model.Ability{
-		Group:     "economy",
+		Group:     "2",
 		Model:     "claude-test",
 		ChannelId: cheaperChannel.Id,
 		Enabled:   true,
@@ -225,7 +283,7 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"claude", "economy"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"1", "2"})
 	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
 	param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
 
@@ -233,7 +291,7 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, first)
 	assert.Equal(t, cheaperChannel.Id, first.Id)
-	assert.Equal(t, "economy", firstGroup)
+	assert.Equal(t, "2", firstGroup)
 
 	param.MarkChannelAttempted(first.Id)
 	param.HandleChannelFailure(first.Id, "switch_channel")
@@ -243,7 +301,7 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, second)
 	assert.Equal(t, channels[0].Id, second.Id)
-	assert.Equal(t, "claude", secondGroup)
+	assert.Equal(t, "1", secondGroup)
 
 	param.MarkChannelAttempted(second.Id)
 	param.HandleChannelFailure(second.Id, "switch_channel")
@@ -253,7 +311,7 @@ func TestCrossGroupRetryExhaustsEarlierGroupsFirst(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, third)
 	assert.Equal(t, channels[1].Id, third.Id)
-	assert.Equal(t, "claude", thirdGroup)
+	assert.Equal(t, "1", thirdGroup)
 }
 
 func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
@@ -261,21 +319,21 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 	economyChannel := model.Channel{
 		Id:     92003,
 		Name:   "Economy",
-		Key:    "economy",
+		Key:    "2",
 		Status: common.ChannelStatusEnabled,
 		Models: "claude-test",
-		Group:  "economy",
+		Group:  "2",
 	}
 	require.NoError(t, model.DB.Create(&economyChannel).Error)
 	require.NoError(t, model.DB.Create(&model.Ability{
-		Group:     "economy",
+		Group:     "2",
 		Model:     "claude-test",
 		ChannelId: economyChannel.Id,
 		Enabled:   true,
 	}).Error)
 	economyRoute := model.BillingGroupRoute{
 		Id:           82,
-		BillingGroup: "economy",
+		BillingGroup: "2",
 		Name:         "Economy",
 		Enabled:      true,
 	}
@@ -284,7 +342,6 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 		BillingGroupRouteId: economyRoute.Id,
 		ChannelId:           economyChannel.Id,
 		Priority:            100,
-		Weight:              100,
 		Enabled:             true,
 	}).Error)
 	previousPolicies := ratio_setting.PricingGroupRetryPolicy2JSONString()
@@ -292,12 +349,12 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(previousPolicies))
 	})
 	require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(
-		`{"claude":{"mode":"fixed","retry_times":1},"economy":{"mode":"fixed","retry_times":0}}`,
+		`{"1":{"mode":"fixed","retry_times":1},"2":{"mode":"fixed","retry_times":0}}`,
 	))
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"claude", "economy"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"1", "2"})
 	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
 	param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
 
@@ -306,7 +363,7 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, channel)
 		assert.Equal(t, expectedChannelID, channel.Id)
-		assert.Equal(t, "claude", group)
+		assert.Equal(t, "1", group)
 		param.MarkChannelAttempted(channel.Id)
 		param.HandleChannelFailure(channel.Id, "switch_channel")
 		require.True(t, param.HasNextRetry())
@@ -317,9 +374,9 @@ func TestCrossGroupRetryUsesIndependentPricingGroupRetryBudgets(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, channel)
 	assert.Equal(t, economyChannel.Id, channel.Id)
-	assert.Equal(t, "economy", group)
-	assert.Equal(t, 2, param.groupAttemptCounts["claude"])
-	assert.Zero(t, param.groupAttemptCounts["economy"])
+	assert.Equal(t, "2", group)
+	assert.Equal(t, 2, param.groupAttemptCounts["1"])
+	assert.Zero(t, param.groupAttemptCounts["2"])
 }
 
 func TestConfiguredRouteWithoutMemoryCacheUsesDynamicScoreBeforeRouteOrder(t *testing.T) {
@@ -328,7 +385,7 @@ func TestConfiguredRouteWithoutMemoryCacheUsesDynamicScoreBeforeRouteOrder(t *te
 	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[1].Id).Update("price_multiplier", 0.1).Error)
 	common.MemoryCacheEnabled = false
 	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{Ctx: ctx, TokenGroup: "claude", ModelName: "claude-test"}
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
 
 	first, _, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
@@ -349,7 +406,7 @@ func TestConfiguredRouteDynamicSignalsWinOverRoutePriority(t *testing.T) {
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{Ctx: ctx, TokenGroup: "claude", ModelName: "claude-test"}
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
 
 	selected, _, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
@@ -357,54 +414,41 @@ func TestConfiguredRouteDynamicSignalsWinOverRoutePriority(t *testing.T) {
 	assert.Equal(t, channels[1].Id, selected.Id)
 }
 
-func TestConfiguredRouteUsesWeightWithinEqualPriority(t *testing.T) {
+func TestConfiguredRouteExcludesDisabledMember(t *testing.T) {
 	channels := setupChannelRoute(t)
 	require.NoError(t, model.DB.Model(&model.BillingGroupChannel{}).
 		Where("billing_group_route_id = ? AND channel_id = ?", 81, channels[0].Id).
-		Update("weight", 0).Error)
-	require.NoError(t, model.DB.Model(&model.BillingGroupChannel{}).
-		Where("billing_group_route_id = ? AND channel_id = ?", 81, channels[1].Id).
-		Updates(map[string]any{"priority": 100, "weight": 50}).Error)
+		Update("enabled", false).Error)
 	model.InitChannelCache()
-
 	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{
-		Ctx:        ctx,
-		TokenGroup: "claude",
-		ModelName:  "claude-test",
-		randomIntn: func(total int) int {
-			assert.Equal(t, 50, total)
-			return 0
-		},
-	}
-
-	selected, _, err := CacheGetRandomSatisfiedChannel(param)
+	selected, _, err := CacheGetRandomSatisfiedChannel(&RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"})
 	require.NoError(t, err)
 	require.NotNil(t, selected)
 	assert.Equal(t, channels[1].Id, selected.Id)
 }
 
-func TestUnconfiguredRouteUsesEqualBaseWeights(t *testing.T) {
-	channels := setupChannelRoute(t)
-	require.NoError(t, model.DB.Exec("DELETE FROM billing_group_channels").Error)
-	require.NoError(t, model.DB.Exec("DELETE FROM billing_group_routes").Error)
-	model.InitChannelCache()
-
-	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{
-		Ctx:        ctx,
-		TokenGroup: "claude",
-		ModelName:  "claude-test",
-		randomIntn: func(total int) int {
-			assert.Equal(t, 2, total)
-			return 0
-		},
+func TestEqualChannelsRotateWithAndWithoutRoute(t *testing.T) {
+	for _, mode := range []string{"configured", "unconfigured"} {
+		t.Run(mode, func(t *testing.T) {
+			channels := setupChannelRoute(t)
+			if mode == "unconfigured" {
+				require.NoError(t, model.DB.Exec("DELETE FROM billing_group_channels").Error)
+				require.NoError(t, model.DB.Exec("DELETE FROM billing_group_routes").Error)
+				model.InitChannelCache()
+			}
+			var ids []int
+			for range 2 {
+				ctx, _ := gin.CreateTestContext(nil)
+				param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
+				selected, _, err := CacheGetRandomSatisfiedChannel(param)
+				require.NoError(t, err)
+				require.NotNil(t, selected)
+				param.MarkChannelAttempted(selected.Id)
+				ids = append(ids, selected.Id)
+			}
+			assert.ElementsMatch(t, []int{channels[0].Id, channels[1].Id}, ids)
+		})
 	}
-
-	selected, _, err := CacheGetRandomSatisfiedChannel(param)
-	require.NoError(t, err)
-	require.NotNil(t, selected)
-	assert.Equal(t, channels[0].Id, selected.Id)
 }
 
 func TestMarkChannelAttemptedInitializesDefaultBudget(t *testing.T) {
@@ -422,22 +466,22 @@ func TestFollowChannelRetryPolicyUsesRequestScopedChannelBudget(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(previousPolicies))
 	})
 	require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(
-		`{"claude":{"mode":"follow_channels","retry_times":0}}`,
+		`{"1":{"mode":"follow_channels","retry_times":0}}`,
 	))
 
-	param := &RetryParam{TokenGroup: "claude", ModelName: "claude-test", RequestPath: "/v1/messages"}
-	limit, configured := param.groupRetryLimit("claude")
+	param := &RetryParam{TokenGroup: "1", ModelName: "claude-test", RequestPath: "/v1/messages"}
+	limit, configured := param.groupRetryLimit("1")
 	require.True(t, configured)
 	assert.Equal(t, 3, limit)
 
 	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[1].Id).Update("status", common.ChannelStatusManuallyDisabled).Error)
 	model.InitChannelCache()
-	cachedLimit, configured := param.groupRetryLimit("claude")
+	cachedLimit, configured := param.groupRetryLimit("1")
 	require.True(t, configured)
 	assert.Equal(t, 3, cachedLimit)
 
-	newRequest := &RetryParam{TokenGroup: "claude", ModelName: "claude-test", RequestPath: "/v1/messages"}
-	newLimit, configured := newRequest.groupRetryLimit("claude")
+	newRequest := &RetryParam{TokenGroup: "1", ModelName: "claude-test", RequestPath: "/v1/messages"}
+	newLimit, configured := newRequest.groupRetryLimit("1")
 	require.True(t, configured)
 	assert.Equal(t, 2, newLimit)
 }
@@ -449,15 +493,15 @@ func TestFollowChannelRetryPolicySumsChannelBudgets(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(previousPolicies))
 	})
 	require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(
-		`{"claude":{"mode":"follow_channels","retry_times":0}}`,
+		`{"1":{"mode":"follow_channels","retry_times":0}}`,
 	))
 	require.NoError(t, model.DB.Model(&model.Channel{}).
 		Where("id = ?", channels[0].Id).
 		Update("upstream_max_retries", 2).Error)
 	model.InitChannelCache()
 
-	param := &RetryParam{TokenGroup: "claude", ModelName: "claude-test", RequestPath: "/v1/messages"}
-	limit, configured := param.groupRetryLimit("claude")
+	param := &RetryParam{TokenGroup: "1", ModelName: "claude-test", RequestPath: "/v1/messages"}
+	limit, configured := param.groupRetryLimit("1")
 
 	require.True(t, configured)
 	// Channel 1 contributes 1 + 2 attempts and channel 2 contributes 1.
@@ -471,7 +515,7 @@ func TestFollowChannelRetryPolicyCountsOnlyConfiguredRouteChannels(t *testing.T)
 		require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(previousPolicies))
 	})
 	require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(
-		`{"claude":{"mode":"follow_channels","retry_times":0}}`,
+		`{"1":{"mode":"follow_channels","retry_times":0}}`,
 	))
 	require.NoError(t, model.DB.Model(&model.Channel{}).
 		Where("id = ?", channels[0].Id).
@@ -481,8 +525,8 @@ func TestFollowChannelRetryPolicyCountsOnlyConfiguredRouteChannels(t *testing.T)
 		Update("enabled", false).Error)
 	model.InitChannelCache()
 
-	param := &RetryParam{TokenGroup: "claude", ModelName: "claude-test", RequestPath: "/v1/messages"}
-	limit, configured := param.groupRetryLimit("claude")
+	param := &RetryParam{TokenGroup: "1", ModelName: "claude-test", RequestPath: "/v1/messages"}
+	limit, configured := param.groupRetryLimit("1")
 
 	require.True(t, configured)
 	assert.Equal(t, 3, limit)
@@ -499,7 +543,7 @@ func TestUnconfiguredRouteHonorsChannelRetryBudget(t *testing.T) {
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
-	param := &RetryParam{Ctx: ctx, TokenGroup: "claude", ModelName: "claude-test"}
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
 	param.ExcludeChannel(channels[1].Id)
 	for attempt := 1; attempt <= 11; attempt++ {
 		channel, _, err := CacheGetRandomSatisfiedChannel(param)
@@ -519,7 +563,7 @@ func TestUnconfiguredRouteHonorsChannelRetryBudget(t *testing.T) {
 func TestDynamicCandidateRanking(t *testing.T) {
 	force := true
 	notForced := false
-	base := &model.Channel{Id: 1, PriceMultiplier: 1, PriceMultiplierMode: model.ChannelPriceMultiplierModeUSD, PreviousDayProbeSuccessRate: 90, PreviousDayProbeSampleCount: 100, ForcePriority: &notForced}
+	base := &model.Channel{Id: 1, PriceMultiplier: 1, PriceMultiplierMode: model.ChannelPriceMultiplierModeUSD, Last24hProbeSuccessRate: 90, Last24hProbeSampleCount: 100, ForcePriority: &notForced}
 
 	t.Run("cross-group force wins before price", func(t *testing.T) {
 		forced := *base
@@ -547,7 +591,7 @@ func TestDynamicCandidateRanking(t *testing.T) {
 	t.Run("probe rate breaks equal-cost ties", func(t *testing.T) {
 		healthier := *base
 		healthier.Id = 2
-		healthier.PreviousDayProbeSuccessRate = 99
+		healthier.Last24hProbeSuccessRate = 99
 		assert.True(t, dynamicCandidateLess(
 			dynamicChannelCandidate{channel: &healthier},
 			dynamicChannelCandidate{channel: base},
@@ -558,7 +602,7 @@ func TestDynamicCandidateRanking(t *testing.T) {
 		laterForced := *base
 		laterForced.Id = 2
 		laterForced.PriceMultiplier = 0.1
-		laterForced.PreviousDayProbeSuccessRate = 100
+		laterForced.Last24hProbeSuccessRate = 100
 		laterForced.ForcePriority = &force
 		laterForced.ForcePriorityScope = model.ChannelForcePriorityScopeGroup
 		assert.True(t, dynamicCandidateLess(
@@ -571,7 +615,7 @@ func TestDynamicCandidateRanking(t *testing.T) {
 		forced := *base
 		forced.Id = 2
 		forced.PriceMultiplier = 100
-		forced.PreviousDayProbeSuccessRate = 1
+		forced.Last24hProbeSuccessRate = 1
 		forced.ForcePriority = &force
 		forced.ForcePriorityScope = model.ChannelForcePriorityScopeGroup
 		assert.True(t, dynamicCandidateLess(
@@ -585,18 +629,18 @@ func TestForcePriorityLayerWinsOverHigherDynamicScore(t *testing.T) {
 	forced := true
 	normal := false
 	forcedChannel := &model.Channel{
-		Id:                          93901,
-		PriceMultiplier:             10,
-		PreviousDayProbeSuccessRate: 10,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &forced,
+		Id:                      93901,
+		PriceMultiplier:         10,
+		Last24hProbeSuccessRate: 10,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &forced,
 	}
 	normalChannel := &model.Channel{
-		Id:                          93902,
-		PriceMultiplier:             0.1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &normal,
+		Id:                      93902,
+		PriceMultiplier:         0.1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &normal,
 	}
 	candidates := []dynamicChannelCandidate{
 		{channel: forcedChannel, group: "forced", groupIndex: 0},
@@ -613,27 +657,27 @@ func TestDynamicGroupScoreIgnoresNormalChannelsWhenForceLayerIsActive(t *testing
 	forced := true
 	normal := false
 	forcedGroup := &model.Channel{
-		Id:                          93911,
-		PriceMultiplier:             10,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &forced,
-		ForcePriorityScope:          model.ChannelForcePriorityScopeCrossGroup,
+		Id:                      93911,
+		PriceMultiplier:         10,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &forced,
+		ForcePriorityScope:      model.ChannelForcePriorityScopeCrossGroup,
 	}
 	otherForcedGroup := &model.Channel{
-		Id:                          93912,
-		PriceMultiplier:             20,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &forced,
-		ForcePriorityScope:          model.ChannelForcePriorityScopeCrossGroup,
+		Id:                      93912,
+		PriceMultiplier:         20,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &forced,
+		ForcePriorityScope:      model.ChannelForcePriorityScopeCrossGroup,
 	}
 	normalChannel := &model.Channel{
-		Id:                          93913,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		ForcePriority:               &normal,
+		Id:                      93913,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		ForcePriority:           &normal,
 	}
 	grouped := [][]dynamicChannelCandidate{
 		{
@@ -650,16 +694,16 @@ func TestDynamicGroupScoreIgnoresNormalChannelsWhenForceLayerIsActive(t *testing
 func TestDynamicCandidateScoreUsesAvailabilityPriorAndLoad(t *testing.T) {
 	maxConcurrency := 10
 	lowLoad := &model.Channel{
-		Id:                          93001,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
-		MaxConcurrency:              &maxConcurrency,
+		Id:                      93001,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
+		MaxConcurrency:          &maxConcurrency,
 	}
 	highLoad := *lowLoad
 	highLoad.Id = 93002
-	highLoad.PreviousDayProbeSuccessRate = 50
-	highLoad.PreviousDayProbeSampleCount = 1
+	highLoad.Last24hProbeSuccessRate = 50
+	highLoad.Last24hProbeSampleCount = 1
 	for range 9 {
 		require.True(t, TryAcquireChannelConcurrency(highLoad.Id, highLoad.GetMaxConcurrency()))
 	}
@@ -697,34 +741,31 @@ func TestDynamicGroupScoreUsesAggregateCapacity(t *testing.T) {
 	})
 	score := dynamicGroupScore([]dynamicChannelCandidate{
 		{
-			channel:         &model.Channel{Id: 94101, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100, MaxConcurrency: &smallLimit},
+			channel:         &model.Channel{Id: 94101, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &smallLimit},
 			routeConfigured: true,
-			routeWeight:     100,
 		},
 		{
-			channel:         &model.Channel{Id: 94102, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100, MaxConcurrency: &largeLimit},
+			channel:         &model.Channel{Id: 94102, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &largeLimit},
 			routeConfigured: true,
-			routeWeight:     1,
 		},
 	}, 1, strategy)
 
-	// Group load is based on total capacity (10/110 in use), not the route
-	// weights. The expected score is 40% price + 40% availability + 20% load.
+	// With 10 of 110 slots in use, the expected score is 40% price + 40% availability + 20% load.
 	assert.InDelta(t, 96.18, score, 0.02)
 }
 
 func TestDynamicRoutingStrategiesChangeCandidatePreference(t *testing.T) {
 	cheapUnstable := &model.Channel{
-		Id:                          94111,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 50,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94111,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 50,
+		Last24hProbeSampleCount: 100,
 	}
 	expensiveStable := &model.Channel{
-		Id:                          94112,
-		PriceMultiplier:             1.2,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94112,
+		PriceMultiplier:         1.2,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
 	}
 	priceFirst := ratio_setting.PricingGroupRoutingStrategyPreset(ratio_setting.PricingGroupRoutingStrategyPriceFirst)
 	stable := ratio_setting.PricingGroupRoutingStrategyPreset(ratio_setting.PricingGroupRoutingStrategyStable)
@@ -740,16 +781,16 @@ func TestDynamicRoutingStrategiesChangeCandidatePreference(t *testing.T) {
 
 func TestDynamicRoutingUsesConfiguredStrategyWeights(t *testing.T) {
 	cheapUnstable := &model.Channel{
-		Id:                          94113,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 50,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94113,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 50,
+		Last24hProbeSampleCount: 100,
 	}
 	expensiveStable := &model.Channel{
-		Id:                          94114,
-		PriceMultiplier:             1.1,
-		PreviousDayProbeSuccessRate: 100,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94114,
+		PriceMultiplier:         1.1,
+		Last24hProbeSuccessRate: 100,
+		Last24hProbeSampleCount: 100,
 	}
 
 	priceHeavy := ratio_setting.PricingGroupRoutingStrategy{
@@ -795,7 +836,6 @@ func TestDynamicRoutingNormalizesRelativeStrategyWeights(t *testing.T) {
 	candidate := dynamicChannelCandidate{
 		channel:         &model.Channel{PriceMultiplier: 1, IQTestConfidence: &confidence},
 		routeConfigured: true,
-		routeWeight:     1,
 	}
 	for _, tc := range []struct {
 		name      string
@@ -818,8 +858,8 @@ func TestDynamicRoutingNormalizesRelativeStrategyWeights(t *testing.T) {
 }
 
 func TestDynamicRoutingUsesTTFTWeightAndNeutralMissingSamples(t *testing.T) {
-	fast := &model.Channel{Id: 94115, PreviousDayAverageTTFTMs: 100}
-	slow := &model.Channel{Id: 94116, PreviousDayAverageTTFTMs: 200}
+	fast := &model.Channel{Id: 94115, Last24hAverageTTFTMs: 100}
+	slow := &model.Channel{Id: 94116, Last24hAverageTTFTMs: 200}
 	missing := &model.Channel{Id: 94117}
 	strategy := ratio_setting.PricingGroupRoutingStrategy{
 		Strategy:           "custom_ttft_only",
@@ -905,34 +945,34 @@ func TestDynamicRoutingZeroConfidenceOnlyExcludesChannelInMatchingGroup(t *testi
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
 		require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(previousStrategies))
 	})
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"claude":1,"balanced":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1,"5":1}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(`{
 		"strategies":{
 			"confidence_only":{"name":"置信度优先","price_weight":0,"availability_weight":0,"load_weight":0,"ttft_weight":0,"recent_test_ttft_weight":0,"iq_test_confidence_weight":100},
 			"balanced":{"name":"均衡","price_weight":0,"availability_weight":100,"load_weight":0,"ttft_weight":0,"recent_test_ttft_weight":0,"iq_test_confidence_weight":0}
 		},
-		"group_bindings":{"claude":"confidence_only","balanced":"balanced"}
+		"group_bindings":{"1":"confidence_only","5":"balanced"}
 	}`))
 
 	testModel := "test-model"
 	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[0].Id).Updates(map[string]any{
-		"group":      "claude,balanced",
 		"test_model": testModel,
 		"other_info": `{"iq_probe_at":123,"iq_probe_model_confidences":{"test-model":0}}`,
 	}).Error)
 	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[1].Id).Update("test_model", testModel).Error)
-	require.NoError(t, model.DB.Create(&model.Ability{Group: "balanced", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true}).Error)
+	require.NoError(t, model.DB.Create(&model.ChannelPricingGroup{ChannelID: channels[0].Id, PricingGroupID: 5, Position: 1}).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "5", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true}).Error)
 	model.InitChannelCache()
 
 	ctx, _ := gin.CreateTestContext(nil)
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"claude", "balanced"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"1", "5"})
 	common.SetContextKey(ctx, constant.ContextKeyTokenCrossGroupRetry, true)
 	param := &RetryParam{Ctx: ctx, TokenGroup: "auto", ModelName: "claude-test", randomIntn: func(int) int { return 0 }}
 	require.True(t, param.HasNextRetry())
 	selected, group, err := CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
 	require.NotNil(t, selected)
-	require.Equal(t, "claude", group)
+	require.Equal(t, "1", group)
 	require.Equal(t, channels[1].Id, selected.Id)
 
 	param.MarkChannelAttempted(selected.Id)
@@ -942,7 +982,7 @@ func TestDynamicRoutingZeroConfidenceOnlyExcludesChannelInMatchingGroup(t *testi
 	selected, group, err = CacheGetRandomSatisfiedChannel(param)
 	require.NoError(t, err)
 	require.NotNil(t, selected)
-	assert.Equal(t, "balanced", group)
+	assert.Equal(t, "5", group)
 	assert.Equal(t, channels[0].Id, selected.Id)
 
 	var zeroScoreChannel model.Channel
@@ -958,30 +998,30 @@ func TestDynamicPriorityScoreUsesNormalizedPriceMultiplier(t *testing.T) {
 	candidates := []dynamicChannelCandidate{
 		{
 			channel: &model.Channel{
-				Id:                          94001,
-				PriceMultiplier:             0.10,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      94001,
+				PriceMultiplier:         0.10,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:           "plus",
 			routingStrategy: strategy,
 		},
 		{
 			channel: &model.Channel{
-				Id:                          94002,
-				PriceMultiplier:             0.11,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      94002,
+				PriceMultiplier:         0.11,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:           "plus",
 			routingStrategy: strategy,
 		},
 		{
 			channel: &model.Channel{
-				Id:                          94003,
-				PriceMultiplier:             0.14,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      94003,
+				PriceMultiplier:         0.14,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:           "plus",
 			routingStrategy: strategy,
@@ -1003,10 +1043,10 @@ func TestDynamicPriorityScoreUsesNormalizedPriceMultiplier(t *testing.T) {
 func TestDynamicPriorityIgnoresIQDegradation(t *testing.T) {
 	strategy := ratio_setting.DefaultPricingGroupRoutingStrategy()
 	base := &model.Channel{
-		Id:                          94011,
-		PriceMultiplier:             1,
-		PreviousDayProbeSuccessRate: 95,
-		PreviousDayProbeSampleCount: 100,
+		Id:                      94011,
+		PriceMultiplier:         1,
+		Last24hProbeSuccessRate: 95,
+		Last24hProbeSampleCount: 100,
 	}
 	baseScore := dynamicCandidateScore(dynamicChannelCandidate{channel: base}, 1, strategy)
 
@@ -1020,8 +1060,8 @@ func TestDynamicRoutingRotatesEqualQualityGroups(t *testing.T) {
 	resetDynamicScheduleStates()
 	t.Cleanup(resetDynamicScheduleStates)
 	grouped := [][]dynamicChannelCandidate{
-		{{channel: &model.Channel{Id: 94011, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100}, group: "fair-a"}},
-		{{channel: &model.Channel{Id: 94012, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 95, PreviousDayProbeSampleCount: 100}, group: "fair-b"}},
+		{{channel: &model.Channel{Id: 94011, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100}, group: "fair-a"}},
+		{{channel: &model.Channel{Id: 94012, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100}, group: "fair-b"}},
 	}
 	first := selectDynamicGroupIndex(nil, grouped, []int{0, 1})
 	second := selectDynamicGroupIndex(nil, grouped, []int{0, 1})
@@ -1035,10 +1075,10 @@ func TestRoutingSelectionRollbackRestoresSmoothSchedulerCredit(t *testing.T) {
 	newCandidate := func(id int, group string) dynamicChannelCandidate {
 		return dynamicChannelCandidate{
 			channel: &model.Channel{
-				Id:                          id,
-				PriceMultiplier:             1,
-				PreviousDayProbeSuccessRate: 95,
-				PreviousDayProbeSampleCount: 100,
+				Id:                      id,
+				PriceMultiplier:         1,
+				Last24hProbeSuccessRate: 95,
+				Last24hProbeSampleCount: 100,
 			},
 			group:      group,
 			groupIndex: id / 10,
@@ -1078,79 +1118,10 @@ func TestRoutingSelectionRollbackRestoresSmoothSchedulerCredit(t *testing.T) {
 	dynamicScheduleState.Unlock()
 }
 
-func TestForcedZeroWeightRemainsEmergencyCandidate(t *testing.T) {
-	forced := true
-	candidate := dynamicChannelCandidate{
-		channel:         &model.Channel{Id: 94021, ForcePriority: &forced, PriceMultiplier: 1},
-		group:           "emergency",
-		groupIndex:      0,
-		routeConfigured: true,
-		routeWeight:     0,
-	}
-	ranked := (&RetryParam{}).rankDynamicCandidates([]dynamicChannelCandidate{candidate})
-	require.Len(t, ranked, 1)
-	assert.Equal(t, candidate.channel.Id, ranked[0].channel.Id)
-}
-
-func TestWeightedDynamicCandidateIndexBoundaries(t *testing.T) {
-	channelOne := &model.Channel{Id: 1}
-	channelTwo := &model.Channel{Id: 2}
-
-	tests := []struct {
-		name       string
-		candidates []dynamicChannelCandidate
-		draw       int
-		want       int
-	}{
-		{
-			name: "configured zero weight excludes candidate",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne, routeConfigured: true, routeWeight: 0},
-				{channel: channelTwo, routeConfigured: true, routeWeight: 50},
-			},
-			draw: 0,
-			want: 1,
-		},
-		{
-			name: "negative configured weight uses one baseline",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne, routeConfigured: true, routeWeight: -1},
-				{channel: channelTwo, routeConfigured: true, routeWeight: 50},
-			},
-			draw: 0,
-			want: 0,
-		},
-		{
-			name: "unconfigured routes default to one",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne},
-				{channel: channelTwo},
-			},
-			draw: 0,
-			want: 0,
-		},
-		{
-			name: "unconfigured second interval",
-			candidates: []dynamicChannelCandidate{
-				{channel: channelOne},
-				{channel: channelTwo},
-			},
-			draw: 1,
-			want: 1,
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.want, weightedDynamicCandidateIndex(test.candidates, test.draw))
-		})
-	}
-}
-
 func TestRankDynamicCandidatesWeightsOnlyBestEquivalentSet(t *testing.T) {
-	first := &model.Channel{Id: 1, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	second := &model.Channel{Id: 2, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	worse := &model.Channel{Id: 3, PriceMultiplier: 2, PreviousDayProbeSuccessRate: 90}
+	first := &model.Channel{Id: 1, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
+	second := &model.Channel{Id: 2, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
+	worse := &model.Channel{Id: 3, PriceMultiplier: 2, Last24hProbeSuccessRate: 90}
 	draws := 0
 	param := &RetryParam{randomIntn: func(total int) int {
 		draws++
@@ -1170,8 +1141,8 @@ func TestRankDynamicCandidatesWeightsOnlyBestEquivalentSet(t *testing.T) {
 }
 
 func TestRankDynamicCandidatesKeepsConcreteRetryFirst(t *testing.T) {
-	first := &model.Channel{Id: 1, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
-	second := &model.Channel{Id: 2, PriceMultiplier: 1, PreviousDayProbeSuccessRate: 90}
+	first := &model.Channel{Id: 1, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
+	second := &model.Channel{Id: 2, PriceMultiplier: 1, Last24hProbeSuccessRate: 90}
 	param := &RetryParam{
 		concreteAttempted: true,
 		currentChannelID:  1,
@@ -1188,4 +1159,58 @@ func TestRankDynamicCandidatesKeepsConcreteRetryFirst(t *testing.T) {
 
 	require.Len(t, ranked, 2)
 	assert.Equal(t, 1, ranked[0].channel.Id)
+}
+
+func TestPricingGroupPriceLimitsExcludeForcedChannelFromRoutingAndRetryBudget(t *testing.T) {
+	channels := setupChannelRoute(t)
+	previous, err := ratio_setting.ParsePersistedPricingGroupConfiguration(
+		ratio_setting.GroupRatio2JSONString(), ratio_setting.PricingGroupEnabled2JSONString(),
+		ratio_setting.PricingGroupOrder2JSONString(), ratio_setting.PricingGroupRetryPolicy2JSONString(),
+		ratio_setting.PricingGroupRoutingStrategy2JSONString(), ratio_setting.PricingGroupRemark2JSONString(),
+		ratio_setting.PricingGroupDisplayName2JSONString(), ratio_setting.PricingGroupModelAllowlist2JSONString(),
+	)
+	require.NoError(t, err)
+	previous.GroupTypes = ratio_setting.GetPricingGroupTypesCopy()
+	previous.GroupIDs = ratio_setting.GetPricingGroupIDsCopy()
+	t.Cleanup(func() { ratio_setting.ApplyPricingGroupConfiguration(previous) })
+
+	config, err := ratio_setting.ParsePricingGroupConfiguration(
+		`{"1":1,"4":0.5}`, `{"1":true,"4":true}`, `["1","4"]`,
+		`{"1":{"mode":"follow_channels"},"4":{"mode":"follow_channels"}}`,
+		`{"strategies":{
+			"limited":{"name":"限制倍率","price_weight":0,"availability_weight":100,"load_weight":0,"min_price_multiplier":0.5,"max_price_multiplier":1},
+			"free":{"name":"无限制","price_weight":0,"availability_weight":100,"load_weight":0}
+		},"group_bindings":{"1":"limited","4":"free"}}`,
+		`{}`, `{}`, `{}`, `{"1":"normal","4":"subscription"}`,
+	)
+	require.NoError(t, err)
+	ratio_setting.ApplyPricingGroupConfiguration(config)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[0].Id).Updates(map[string]any{
+		"price_multiplier": 1.01, "force_priority": true,
+		"force_priority_scope": model.ChannelForcePriorityScopeCrossGroup,
+	}).Error)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[1].Id).Update("price_multiplier", 0.5).Error)
+	require.NoError(t, model.DB.Create(&model.ChannelPricingGroup{ChannelID: channels[0].Id, PricingGroupID: 4, Position: 1}).Error)
+	require.NoError(t, model.DB.Create(&model.Ability{Group: "4", Model: "claude-test", ChannelId: channels[0].Id, Enabled: true}).Error)
+	model.InitChannelCache()
+
+	ctx, _ := gin.CreateTestContext(nil)
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
+	selected, group, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, channels[1].Id, selected.Id)
+	assert.Equal(t, "1", group)
+	limit, configured := param.groupRetryLimit("1")
+	require.True(t, configured)
+	assert.Equal(t, 1, limit)
+
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"1", "4"})
+	pinned, err := ResolvePinnedPricingGroup(ctx, "auto", "claude-test", channels[0].Id, "1")
+	require.NoError(t, err)
+	assert.Equal(t, "4", pinned)
+	_, err = ResolvePinnedPricingGroup(ctx, "1", "claude-test", channels[0].Id, "")
+	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
+	_, err = ResolvePinnedPricingGroup(ctx, "4", "claude-test", channels[1].Id, "")
+	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
 }
