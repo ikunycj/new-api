@@ -22,6 +22,43 @@ func TestMigrateMainSchemaRequiresPricingDataCutover(t *testing.T) {
 	assert.False(t, DB.Migrator().HasTable(&Channel{}))
 }
 
+func TestMigrateSchemaWithRestrictedRuntimeRole(t *testing.T) {
+	setupUsageDatabases(t, false)
+	var superuser bool
+	require.NoError(t, DB.Raw("SELECT rolsuper FROM pg_roles WHERE rolname = current_user").Scan(&superuser).Error)
+	if !superuser {
+		t.Skip("creating an isolated runtime role requires a privileged PostgreSQL test account")
+	}
+	tx := DB.Begin()
+	require.NoError(t, tx.Error)
+	t.Cleanup(func() { assert.NoError(t, tx.Rollback().Error) })
+	require.NoError(t, CreateMainSchema(tx))
+	require.NoError(t, CreateLogSchema(tx, time.Now()))
+	var schema string
+	require.NoError(t, tx.Raw("SELECT current_schema()").Scan(&schema).Error)
+	role := fmt.Sprintf("runtime_%d", time.Now().UnixNano())
+	require.NoError(t, tx.Exec("CREATE ROLE "+role).Error)
+	require.NoError(t, tx.Exec("GRANT USAGE ON SCHEMA "+schema+" TO "+role).Error)
+	require.NoError(t, tx.Exec("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "+schema+" TO "+role).Error)
+	require.NoError(t, tx.Exec("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "+schema+" TO "+role).Error)
+	require.NoError(t, tx.Exec("SET LOCAL ROLE "+role).Error)
+	require.NoError(t, MigrateMainSchema(tx))
+	require.NoError(t, MigrateLogSchema(tx))
+
+	require.NoError(t, tx.Exec("RESET ROLE").Error)
+	require.NoError(t, tx.Exec("ALTER TABLE usage_events DROP CONSTRAINT usage_events_pkey").Error)
+	require.NoError(t, tx.Exec("SET LOCAL ROLE "+role).Error)
+	require.ErrorContains(t, MigrateLogSchema(tx), "usage_events 主键不匹配")
+
+	require.NoError(t, tx.Exec("RESET ROLE").Error)
+	require.NoError(t, tx.Exec("ALTER TABLE usage_events ADD PRIMARY KEY (event_id)").Error)
+	require.NoError(t, tx.Exec("ALTER TABLE subscription_orders DROP COLUMN payment_currency").Error)
+	require.NoError(t, tx.Exec("DROP INDEX idx_usage_span").Error)
+	require.NoError(t, tx.Exec("SET LOCAL ROLE "+role).Error)
+	require.ErrorContains(t, MigrateMainSchema(tx), "subscription_orders.payment_currency")
+	require.ErrorContains(t, MigrateLogSchema(tx), "usage_events.idx_usage_span")
+}
+
 func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {

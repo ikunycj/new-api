@@ -83,7 +83,7 @@ func CreateMainSchema(db *gorm.DB) error {
 // convert legacy configuration, because those operations need their own
 // deployment-level review.
 func MigrateMainSchema(db *gorm.DB) error {
-	return migrateSchema(db, "new_api_main_schema_migration", func(tx *gorm.DB) error {
+	return migrateSchema(db, "new_api_main_schema_migration", func(tx *gorm.DB, canCreate bool) error {
 		if !tx.Migrator().HasTable(&PricingGroup{}) ||
 			!tx.Migrator().HasTable(&PricingGroupStrategy{}) ||
 			!tx.Migrator().HasTable(&SubscriptionPlan{}) {
@@ -106,6 +106,9 @@ func MigrateMainSchema(db *gorm.DB) error {
 		}
 		if tx.Migrator().HasColumn(&ChannelMonitor{}, "visible") {
 			return errors.New("请先离线执行 scripts/remove-channel-monitor-visible.sql 移除监控展示开关")
+		}
+		if !canCreate {
+			return verifySchema(tx, mainSchemaModels())
 		}
 		return tx.AutoMigrate(mainSchemaModels()...)
 	})

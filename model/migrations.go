@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -9,7 +11,7 @@ import (
 // GORM inspects a table with SELECT * before and after adding columns. A
 // prepared plan cannot return both row shapes in PostgreSQL. Keep the same
 // transaction and lock, but bypass the statement cache for schema changes.
-func migrateSchema(db *gorm.DB, lockName string, migrate func(*gorm.DB) error) error {
+func migrateSchema(db *gorm.DB, lockName string, migrate func(*gorm.DB, bool) error) error {
 	if db == nil {
 		return gorm.ErrInvalidDB
 	}
@@ -22,8 +24,84 @@ func migrateSchema(db *gorm.DB, lockName string, migrate func(*gorm.DB) error) e
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", lockName).Error; err != nil {
 			return err
 		}
-		return migrate(tx)
+		var canCreate bool
+		if err := tx.Raw("SELECT has_schema_privilege(current_schema(), 'CREATE')").Scan(&canCreate).Error; err != nil {
+			return err
+		}
+		return migrate(tx, canCreate)
 	})
+}
+
+// Even an up-to-date database can receive ALTER TABLE from AutoMigrate. A
+// runtime role without schema CREATE relies on the owner for offline upgrades.
+func verifySchema(tx *gorm.DB, models []any) error {
+	var indexes []struct {
+		TableName, Name, Columns       string
+		IsUnique, IsPrimary, IsPartial bool
+	}
+	if err := tx.Raw(`SELECT t.relname AS table_name, i.relname AS name,
+		x.indisunique AS is_unique, x.indisprimary AS is_primary, x.indpred IS NOT NULL AS is_partial,
+		array_to_string(ARRAY(SELECT a.attname FROM unnest(x.indkey) WITH ORDINALITY AS k(num, pos)
+			JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.num ORDER BY k.pos), ',') AS columns
+		FROM pg_index x JOIN pg_class t ON t.oid = x.indrelid JOIN pg_class i ON i.oid = x.indexrelid
+		WHERE t.relnamespace = current_schema()::regnamespace AND x.indisvalid AND x.indisready`).Scan(&indexes).Error; err != nil {
+		return err
+	}
+	primary := make(map[string]string)
+	unique := make(map[string]bool)
+	named := make(map[string]bool)
+	for _, index := range indexes {
+		named[index.TableName+"."+index.Name] = index.IsUnique
+		if index.IsPrimary {
+			primary[index.TableName] = index.Columns
+		}
+		if index.IsUnique && !index.IsPartial {
+			unique[index.TableName+"."+index.Columns] = true
+		}
+	}
+	for _, value := range models {
+		stmt := &gorm.Statement{DB: tx}
+		if err := stmt.Parse(value); err != nil {
+			return err
+		}
+		s := stmt.Schema
+		var columns []string
+		if err := tx.Raw(`SELECT column_name FROM information_schema.columns
+			WHERE table_schema = current_schema() AND table_name = ?`, s.Table).Scan(&columns).Error; err != nil {
+			return err
+		}
+		for _, name := range s.DBNames {
+			field := s.FieldsByDBName[name]
+			if field.IgnoreMigration {
+				continue
+			}
+			if !slices.Contains(columns, name) {
+				return fmt.Errorf("请由数据库所有者离线升级并授权，缺少或无法访问列 %s.%s", s.Table, name)
+			}
+			if _, ok := field.TagSettings["UNIQUE"]; ok && !unique[s.Table+"."+name] {
+				return fmt.Errorf("请由数据库所有者离线升级，缺少唯一约束 %s.%s", s.Table, name)
+			}
+		}
+		if len(s.PrimaryFieldDBNames) > 0 && primary[s.Table] != strings.Join(s.PrimaryFieldDBNames, ",") {
+			return fmt.Errorf("请由数据库所有者离线升级，表 %s 主键不匹配", s.Table)
+		}
+		for name, index := range s.ParseIndexes() {
+			if isUnique, ok := named[s.Table+"."+name]; !ok || (index.Class == "UNIQUE" && !isUnique) {
+				return fmt.Errorf("请由数据库所有者离线升级，缺少有效索引 %s.%s", s.Table, name)
+			}
+		}
+		if _, ok := value.(*UsageEvent); ok {
+			if _, ok := named[s.Table+".idx_usage_span"]; !ok {
+				return fmt.Errorf("请由数据库所有者离线升级，缺少有效索引 usage_events.idx_usage_span")
+			}
+		}
+		for name := range s.ParseCheckConstraints() {
+			if !tx.Migrator().HasConstraint(value, name) {
+				return fmt.Errorf("请由数据库所有者离线升级，缺少约束 %s.%s", s.Table, name)
+			}
+		}
+	}
+	return nil
 }
 
 // MigrateLogSchema reconciles an already initialized event
@@ -44,9 +122,12 @@ func MigrateLogSchema(db *gorm.DB) error {
 		&usageFrequency{},
 	}
 
-	return migrateSchema(db, "new_api_log_schema_migration", func(tx *gorm.DB) error {
+	return migrateSchema(db, "new_api_log_schema_migration", func(tx *gorm.DB, canCreate bool) error {
 		if !tx.Migrator().HasTable(&Log{}) || !tx.Migrator().HasTable(&UsageEvent{}) || !tx.Migrator().HasTable(&usageProgress{}) {
 			return fmt.Errorf("日志库缺少历史切换所需的 logs、usage_events 或 usage_progress 表，请先完成离线用量切换")
+		}
+		if !canCreate {
+			return verifySchema(tx, logModels)
 		}
 		if err := tx.AutoMigrate(logModels...); err != nil {
 			return err
