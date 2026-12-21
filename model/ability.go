@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -18,11 +19,12 @@ import (
 )
 
 type Ability struct {
-	Group     string  `json:"group" gorm:"type:varchar(64);primaryKey;autoIncrement:false"`
-	Model     string  `json:"model" gorm:"type:varchar(255);primaryKey;autoIncrement:false"`
-	ChannelId int     `json:"channel_id" gorm:"primaryKey;autoIncrement:false;index"`
-	Enabled   bool    `json:"enabled"`
-	Tag       *string `json:"tag" gorm:"index"`
+	Group          string  `json:"group" gorm:"-"`
+	PricingGroupID int     `json:"-" gorm:"primaryKey;autoIncrement:false"`
+	Model          string  `json:"model" gorm:"type:varchar(255);primaryKey;autoIncrement:false"`
+	ChannelId      int     `json:"channel_id" gorm:"primaryKey;autoIncrement:false;index"`
+	Enabled        bool    `json:"enabled"`
+	Tag            *string `json:"tag" gorm:"index"`
 }
 
 type AbilityWithChannel struct {
@@ -33,16 +35,24 @@ type AbilityWithChannel struct {
 func GetAllEnableAbilityWithChannels() ([]AbilityWithChannel, error) {
 	var abilities []AbilityWithChannel
 	err := DB.Table("abilities").
-		Select("abilities.*, channels.type as channel_type").
+		Select(`abilities.*, channels.type as channel_type`).
+		Joins("JOIN pricing_groups pg ON pg.id=abilities.pricing_group_id AND pg.deleted_at IS NULL").
 		Joins("left join channels on abilities.channel_id = channels.id").
 		Where("abilities.enabled = ?", true).
 		Scan(&abilities).Error
+	for i := range abilities {
+		abilities[i].Group = strconv.Itoa(abilities[i].PricingGroupID)
+	}
 	return abilities, err
 }
 
 // GetPricingGroupModels lists the models available in each requested pricing group.
 func GetPricingGroupModels(groups []string) (map[string][]string, error) {
-	modelsByGroup, err := getPricingGroupModelCandidates(groups)
+	return getPricingGroupModelsTx(DB, groups)
+}
+
+func getPricingGroupModelsTx(tx *gorm.DB, groups []string) (map[string][]string, error) {
+	modelsByGroup, err := getPricingGroupModelCandidates(tx, groups)
 	if err != nil {
 		return nil, err
 	}
@@ -57,20 +67,24 @@ func GetPricingGroupModels(groups []string) (map[string][]string, error) {
 // GetPricingGroupModelAllowlistCandidates lists the group's configured model
 // capabilities before applying its current allowlist.
 func GetPricingGroupModelAllowlistCandidates(group string) ([]string, error) {
-	modelsByGroup, err := getPricingGroupModelCandidates([]string{group})
+	modelsByGroup, err := getPricingGroupModelCandidates(DB, []string{group})
 	return modelsByGroup[group], err
 }
 
-func getPricingGroupModelCandidates(groups []string) (map[string][]string, error) {
+func getPricingGroupModelCandidates(tx *gorm.DB, groups []string) (map[string][]string, error) {
 	modelsByGroup := make(map[string][]string, len(groups))
-	groupColumn := "abilities." + commonGroupCol
+	groupColumn := "abilities.pricing_group_id"
 	var groupConditions *gorm.DB
 	for _, group := range groups {
 		if _, seen := modelsByGroup[group]; seen {
 			continue
 		}
 		modelsByGroup[group] = []string{}
-		condition := DB.Where(groupColumn+" = ?", group)
+		id, err := strconv.Atoi(group)
+		if err != nil || id <= 0 || strconv.Itoa(id) != group {
+			return nil, fmt.Errorf("定价分组 ID 无效：%s", group)
+		}
+		condition := tx.Where(groupColumn+" = ?", id)
 		if _, entries, configured := ResolveBillingGroupRoute(group); configured {
 			if len(entries) == 0 {
 				continue
@@ -83,11 +97,11 @@ func getPricingGroupModelCandidates(groups []string) (map[string][]string, error
 					channelIDs = append(channelIDs, entry.ChannelId)
 				}
 			}
-			condition = condition.Where(DB.Where("abilities.channel_id IN ?", channelIDs).
+			condition = condition.Where(tx.Where("abilities.channel_id IN ?", channelIDs).
 				Or("abilities.channel_id IN ? AND channels.force_priority = ?", forcePriorityIDs, true))
 		}
 		if groupConditions == nil {
-			groupConditions = DB.Where(condition)
+			groupConditions = tx.Where(condition)
 		} else {
 			groupConditions = groupConditions.Or(condition)
 		}
@@ -97,11 +111,12 @@ func getPricingGroupModelCandidates(groups []string) (map[string][]string, error
 	}
 
 	var candidates []struct {
-		Group string
+		Group string `gorm:"column:pricing_group_id"`
 		Model string
 	}
-	err := DB.Table("abilities").
+	err := tx.Table("abilities").
 		Joins("JOIN channels ON channels.id = abilities.channel_id").
+		Joins("JOIN pricing_groups pg ON pg.id=abilities.pricing_group_id AND pg.deleted_at IS NULL").
 		Where("abilities.enabled = ? AND channels.status = ?", true, common.ChannelStatusEnabled).
 		Where(groupConditions).
 		Distinct(groupColumn, "abilities.model").Order("abilities.model").Find(&candidates).Error
@@ -136,7 +151,7 @@ func GetChannel(group string, model string, retry int, requestPath string) (*Cha
 // is never persisted or used to alter channel health.
 func GetChannelExcluding(group string, model string, _ int, requestPath string, excluded map[int]struct{}) (*Channel, error) {
 	var abilities []Ability
-	channelQuery := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true)
+	channelQuery := DB.Where("pricing_group_id = (SELECT id FROM pricing_groups WHERE id = ? AND deleted_at IS NULL) and model = ? and enabled = ?", group, model, true)
 	if err := channelQuery.Find(&abilities).Error; err != nil {
 		return nil, err
 	}

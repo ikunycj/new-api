@@ -6,7 +6,7 @@
 
 | 范围 | 结构与职责 |
 | --- | --- |
-| [主库](../../model/schema.go) | 59 张表。账户与鉴权、配置与站点、路由与渠道、业务任务、交易和订阅、返佣、监控、采集异常。余额、订单和财务流水各自保留原有业务语义 |
+| [主库](../../model/schema.go) | 60 张表。账户与鉴权、配置与站点、路由与渠道、业务任务、交易和订阅、返佣、监控、采集异常。余额、订单和财务流水各自保留原有业务语义 |
 | [日志库](../../model/usage_schema.go) | 10 张表。诊断详情、用量事件、发布进度和 7 张汇总表。所有历史用量来自一份事件记录，清理诊断详情不改变已发布数据 |
 | 缓存 | 存放可重建的读取结果。切换时隔离实例缓存，避免把旧数据当成新版本结果 |
 
@@ -29,7 +29,7 @@
 
 ## 从旧版定价配置升级
 
-[主库迁移脚本](../../scripts/migrate-pricing-groups.sql) 将旧版 `options` 中的定价分组和调度策略一次性迁移至 `pricing_groups` 和 `pricing_group_strategies`，并升级订阅相关字段。已有分组按普通分组迁移，渠道、密钥和历史日志继续使用原分组名。脚本按分组名将 `PricingGroupLogoType` 中的渠道类型编号写入 `pricing_groups.logo_type`，未配置或值为 0 时使用 58（高级自定义）。已完成分组切换的库会在启动迁移时补齐该列。图标只用于展示，不参与分组计费或路由。旧套餐需要管理员根据实际业务绑定订阅专属组，未绑定的套餐无法销售或消费。
+[主库迁移脚本](../../scripts/migrate-pricing-groups.sql) 将旧版 `options` 中的定价分组和调度策略一次性迁移至 `pricing_groups` 和 `pricing_group_strategies`，并升级订阅相关字段。已有分组按普通分组迁移。脚本按分组名将 `PricingGroupLogoType` 中的渠道类型编号写入 `pricing_groups.logo_type`，未配置或值为 0 时使用 58（高级自定义）。已完成分组切换的库会在启动迁移时补齐该列。图标只用于展示，不参与分组计费或路由。旧套餐需要管理员根据实际业务绑定订阅专属组，未绑定的套餐无法销售或消费。
 
 先对恢复副本运行 `psql -X -v ON_ERROR_STOP=1 -f scripts/migrate-pricing-groups.sql`，通过环境指定目标主库。按 `sort_order, id` 核对分组名、倍率、启用状态、显示名称、备注、模型白名单、重试规则及策略。检查用户和订阅余额、旧套餐绑定安排，尤其是尚未到期的订阅。正式执行前停止写入、清理在途请求，确认备份可恢复。脚本在事务中创建新表、校验并删除原配置，失败会回滚。切换后在接入流量前完成套餐绑定并核对授权。需要回退时，在恢复写入前同时恢复原库和旧服务版本。
 
@@ -53,3 +53,33 @@
 - [渠道健康样本](../../model/channel_ttft_metrics_test.go)、[采购基数](../../model/channel_usage_metrics_test.go)、[对账](../../model/channel_reconciliation_test.go)
 
 PostgreSQL 测试使用单独的 `TEST_POSTGRES_DSN`，缺少该变量时相关用例会跳过。本地合成数据只能验证实现和已覆盖的转换规则，实际差额和切换时间以目标环境恢复副本的演练为准。
+
+## 分组监控展示
+
+新库通过 `CreateMainSchema` 初始化，使用 `channel_monitors.enabled` 同时控制定时测试和用户控制台展示。旧主库如有 `channel_monitors.visible`，请先停止写入、验证备份可恢复，并核对原本启用但隐藏的监控。执行 [移除监控展示开关](../../scripts/remove-channel-monitor-visible.sql) 后，这些监控会对有权访问相应分组的用户显示。原本停用的监控不再展示，配置和历史保留。日志库无需执行此脚本。
+
+## 定价分组 ID 升级
+
+新库由 `CreateMainSchema` 和 `SeedMainDatabase` 初始化。已有独立分组表的主库须先停止所有写入、验证备份可恢复，再用 `psql -v ON_ERROR_STOP=1` 执行 [分组 ID 迁移](../../scripts/migrate-pricing-group-identities.sql)，再执行[移除分组编码](../../scripts/migrate-pricing-group-selectors.sql)。已经有 `code` 和 `deleted_at` 的中间版本只执行第二个脚本。仍使用 options 的旧库先完成上面的独立表迁移。不要在日志库单独执行主库脚本。启动前核对分组数、令牌固定分组与候选顺序、渠道成员、能力、监控和路由。失败时回滚事务。提交后如需回退，停写并从备份恢复主库，再启用原版本。
+
+定价分组只用数据库生成的 `id` 标识。管理接口的 `id` 为数字，新增时省略 ID，修改和删除时在路径中指定 ID。排序单独提交全部未删除分组的 ID，仅更新 `sort_order`。令牌 `group`、`group_candidates`、渠道逗号列表、监控和权限中的具体分组使用十进制 ID 字符串。自动选择 `auto`、授权通配符 `*` 沿用各自原有语义。上线前检查未绑定定价分组的有效令牌，这类令牌需显式选择分组后才能调用，用户组名不能作为计费分组 ID。名称 `name` 和描述 `description` 可以修改。软删除后重新创建同名分组会获得新 ID。
+
+第一步会为令牌、渠道、能力、监控或路由仍引用的缺失编码创建已禁用、已软删除的分组。执行第二步前，导出下面第一条查询的结果供外部调用方更新配置，用第二条查询核对未删除令牌受影响的范围。候选列表中的退役引用与固定绑定分别统计，每个令牌只计一次。迁移不会自动改绑。
+
+```sql
+SELECT id, code, name, enabled, deleted_at FROM pricing_groups ORDER BY id;
+
+SELECT t.auto_group, count(*) AS affected_tokens
+FROM tokens t
+WHERE t.deleted_at IS NULL AND EXISTS (
+    SELECT 1 FROM pricing_groups p
+    WHERE p.deleted_at IS NOT NULL
+      AND (p.id = t.pricing_group_id
+           OR t.pricing_group_candidates::jsonb @> jsonb_build_array(p.id))
+)
+GROUP BY t.auto_group;
+```
+
+第二步转换用户组权限、默认令牌分组、限流和任务引用，最后删除 `code`。提前检查 `ModelRequestRateLimitGroup`，脚本将与旧定价分组编码匹配的键替换为 ID，保留其他键。用户组与旧编码同名时需先确认限流对象。转换后键冲突或权限、默认分组、任务引用无法解析时，第二步会回滚。两步各自提交，核对后只重试未提交的步骤。
+
+切换前更新外部调用方，停用旧版本，不能混跑新旧节点。新版本使用独立的 `token:v4:` 缓存前缀，旧缓存按原有效期过期。旧日志和聚合表保留原值，新请求记录分组 ID。

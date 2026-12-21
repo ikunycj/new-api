@@ -23,9 +23,7 @@ import { api } from '@/lib/api'
 
 import type {
   ChannelMonitor,
-  ChannelMonitorCreatePayload,
   ChannelMonitorRunResponse,
-  ChannelMonitorSettingsPayload,
   GroupStatusMonitor,
   GroupStatusTestResponse,
   GroupIQTestResponse,
@@ -60,27 +58,6 @@ export async function getPricingGroupMetrics(): Promise<PricingGroupMetrics[]> {
     { skipErrorHandler: true }
   )
   return requireData(response.data).items
-}
-
-export async function createChannelMonitor(
-  payload: ChannelMonitorCreatePayload
-): Promise<ChannelMonitor> {
-  const response = await api.post<ApiResponse<ChannelMonitor>>(
-    '/api/monitor/channel/',
-    payload
-  )
-  return requireData(response.data)
-}
-
-export async function updateChannelMonitor(
-  id: number,
-  payload: ChannelMonitorSettingsPayload
-): Promise<ChannelMonitor> {
-  const response = await api.put<ApiResponse<ChannelMonitor>>(
-    `/api/monitor/channel/${id}`,
-    payload
-  )
-  return requireData(response.data)
 }
 
 export async function runChannelMonitor(

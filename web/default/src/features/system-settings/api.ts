@@ -16,6 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { isAxiosError } from 'axios'
+
+import type { ChannelMonitorFormValues } from '@/features/channel-monitors/lib/schema'
 import { api, type ApiRequestConfig } from '@/lib/api'
 
 import type {
@@ -32,7 +35,8 @@ import type {
   ConfirmPaymentComplianceResponse,
   FetchUpstreamRatiosRequest,
   LogCleanupTask,
-  PricingGroupConfigurationRequest,
+  PricingGroupCatalog,
+  PricingGroupRoutingStrategy,
   SystemOptionsResponse,
   SystemTaskListResponse,
   SystemTaskResponse,
@@ -171,14 +175,89 @@ export async function applyUpstreamPrices(
   return res.data
 }
 
-export async function updatePricingGroupConfiguration(
-  request: PricingGroupConfigurationRequest
-) {
-  const res = await api.put<UpdateOptionResponse>(
-    '/api/option/pricing-groups',
-    request
-  )
-  return res.data
+type PricingGroupResponse = {
+  success: boolean
+  message: string
+  data: PricingGroupCatalog
+}
+
+export async function getPricingGroupConfiguration() {
+  const res = await api.get<PricingGroupResponse>('/api/option/pricing-groups')
+  if (!res.data.success) throw new Error(res.data.message || '加载定价分组失败')
+  return res.data.data
+}
+
+type PricingGroupChange =
+  | {
+      kind: 'group'
+      group: PricingGroupCatalog['groups'][number]
+      monitor?: ChannelMonitorFormValues
+    }
+  | { kind: 'deleteGroup'; id: number }
+  | { kind: 'order'; ids: number[] }
+  | { kind: 'strategy'; id: string; strategy: PricingGroupRoutingStrategy }
+  | { kind: 'deleteStrategy'; id: string }
+
+function pricingGroupRequest(change: PricingGroupChange) {
+  const base = '/api/option/pricing-groups'
+  switch (change.kind) {
+    case 'group': {
+      const { id, ...fields } = change.group
+      const data = { ...fields, monitor: change.monitor }
+      return id
+        ? { method: 'put', url: `${base}/${id}`, data }
+        : { method: 'post', url: base, data }
+    }
+    case 'deleteGroup':
+      return { method: 'delete', url: `${base}/${change.id}` }
+    case 'order':
+      return { method: 'put', url: `${base}/order`, data: { ids: change.ids } }
+    case 'strategy':
+      return change.id
+        ? {
+            method: 'put',
+            url: `${base}/strategies/${encodeURIComponent(change.id)}`,
+            data: change.strategy,
+          }
+        : { method: 'post', url: `${base}/strategies`, data: change.strategy }
+    case 'deleteStrategy':
+      return {
+        method: 'delete',
+        url: `${base}/strategies/${encodeURIComponent(change.id)}`,
+      }
+  }
+}
+
+export async function applyPricingGroupChange(change: PricingGroupChange) {
+  try {
+    const res = await api.request<PricingGroupResponse>({
+      ...pricingGroupRequest(change),
+      skipBusinessError: true,
+      skipErrorHandler: true,
+    })
+    if (!res.data.success) throw new Error(res.data.message || '操作失败')
+    return res.data.data
+  } catch (error) {
+    if (!isAxiosError(error)) throw error
+    if (!error.response) {
+      throw new Error('无法连接服务器，请检查网络后重试。', { cause: error })
+    }
+    throw new Error(
+      error.response.data?.message ||
+        `请求失败（HTTP ${error.response.status}）`,
+      { cause: error }
+    )
+  }
+}
+
+export async function getPricingGroupAvailableModels() {
+  const res = await api.get<{
+    success: boolean
+    message: string
+    data: Record<string, string[]>
+  }>('/api/option/pricing-groups/available-models')
+  if (!res.data.success) throw new Error(res.data.message || '可用模型加载失败')
+  return res.data.data
 }
 
 export async function getPricingGroupModels(group: string): Promise<string[]> {

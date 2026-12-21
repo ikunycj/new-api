@@ -58,22 +58,27 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 	require.NoError(t, tx.Exec("CREATE SCHEMA "+schema).Error)
 	require.NoError(t, tx.Exec("SET LOCAL search_path TO "+schema).Error)
 	require.NoError(t, tx.AutoMigrate(&model.User{}, &model.Token{}, &model.SubscriptionPlan{}, &model.UserSubscription{}, &model.SubscriptionPreConsumeRecord{}, &model.Option{}, &model.ChannelMonitor{}, &model.ChannelMonitorHistory{}, &model.ChannelIQTestRun{}, &model.Ability{}, &model.Channel{}))
+	setupGroupReferences(t, tx)
+	require.NoError(t, tx.Create(&[]groupReferenceFixture{{ID: 15}, {ID: 16}, {ID: 17}, {ID: 18}}).Error)
 	model.DB, model.LOG_DB = tx, tx
 	common.SetDatabaseTypes(common.DatabaseTypePostgreSQL, common.DatabaseTypePostgreSQL)
 	common.RedisEnabled, common.BatchUpdateEnabled = false, false
 	withOrderedRoutingBillingSettings(t)
-	enabled := ratio_setting.GetPricingGroupEnabledCopy()
-	enabled["cheap"] = false // Existing subscribers retain access after sales close.
+	ratios := ratio_setting.GetGroupRatioCopy()
+	enabled := map[string]bool{"16": true, "17": true, "18": true}
+	enabled["15"] = false // Existing subscribers retain access after sales close.
 	ratio_setting.ApplyPricingGroupConfiguration(&ratio_setting.PricingGroupConfiguration{
-		GroupRatios: ratio_setting.GetGroupRatioCopy(), GroupOrder: ratio_setting.GetPricingGroupOrder(), GroupEnabled: enabled,
-		GroupTypes: map[string]string{"cheap": "subscription", "expensive": "subscription", "paid": "normal"},
-		GroupIDs:   map[string]int{"cheap": 15, "expensive": 16, "paid": 17},
+		GroupRatios:  map[string]float64{"15": ratios["cheap"], "16": ratios["expensive"], "17": ratios["paid"], "18": ratios["free"]},
+		GroupOrder:   []string{"15", "17", "16", "18"},
+		GroupEnabled: enabled,
+		GroupTypes:   map[string]string{"15": "subscription", "16": "subscription", "17": "normal", "18": "normal"},
+		GroupIDs:     map[string]int{"15": 15, "16": 16, "17": 17, "18": 18},
 	})
 	user := model.User{Id: 1423, Username: "subscriber", Quota: 1000, Group: "default"}
 	key := model.Token{Id: 1965, UserId: user.Id, Key: common.GetUUID(), RemainQuota: 300}
 	require.NoError(t, tx.Create(&user).Error)
 	require.NoError(t, tx.Create(&key).Error)
-	groups := []string{"cheap", "paid", "expensive"}
+	groups := []string{"15", "17", "16"}
 	catalog := func(id int) map[string]map[string]any {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -88,7 +93,7 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 		require.True(t, response.Success, w.Body.String())
 		return response.Data
 	}
-	monitor := model.ChannelMonitor{PricingGroup: "cheap", TestModel: "guarded", Enabled: true, Visible: true}
+	monitor := model.ChannelMonitor{PricingGroup: "15", TestModel: "guarded", Enabled: true}
 	require.NoError(t, tx.Create(&monitor).Error)
 	monitorCatalog := func() string {
 		t.Helper()
@@ -103,7 +108,7 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 	assert.NotContains(t, monitorCatalog(), "guarded")
 	_, err = service.RunUserChannelMonitorTest(t.Context(), user.Id, monitor.Id, nil, nil)
 	require.ErrorIs(t, err, service.ErrChannelMonitorUserTestUnavailable)
-	assert.NotContains(t, catalog(user.Id), "cheap")
+	assert.NotContains(t, catalog(user.Id), "15")
 	require.Error(t, applyTokenGroupSelection(&key, "default", &groups))
 	plans := []model.SubscriptionPlan{{Id: 981, Title: "A", PricingGroupId: 15}, {Id: 982, Title: "B", PricingGroupId: 16}}
 	require.NoError(t, tx.Create(&plans).Error)
@@ -114,8 +119,8 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 	}
 	require.NoError(t, tx.Create(&subs).Error)
 	assert.Contains(t, monitorCatalog(), "guarded")
-	assert.Equal(t, "subscription", catalog(user.Id)["cheap"]["group_type"])
-	assert.NotContains(t, catalog(0), "cheap")
+	assert.Equal(t, "subscription", catalog(user.Id)["15"]["group_type"])
+	assert.NotContains(t, catalog(0), "15")
 	require.NoError(t, applyTokenGroupSelection(&key, "default", &groups))
 	selected, err := key.GetGroupCandidates()
 	require.NoError(t, err)
@@ -123,7 +128,7 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 	assert.True(t, key.CrossGroupRetry)
 	require.NoError(t, model.UpdateOption(service.AllowMixedGroupsOption, "false"))
 	require.ErrorContains(t, applyTokenGroupSelection(&key, "default", &groups), "不能加入")
-	require.NoError(t, applyTokenGroupSelection(&key, "default", &[]string{"cheap", "expensive"}))
+	require.NoError(t, applyTokenGroupSelection(&key, "default", &[]string{"15", "16"}))
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest("POST", "/v1/responses", nil)
@@ -150,55 +155,55 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 			assert.Equal(t, want, sub.Used7d)
 		}
 	}
-	require.Nil(t, reserve("cheap"))
+	require.Nil(t, reserve("15"))
 	assert.Equal(t, 881, info.SubscriptionId)
 	firstID := info.SubscriptionRequestID
 	require.NoError(t, info.Billing.Reserve(70))
 	check(1000, 230, 70, 0)
-	require.Nil(t, reserve("paid"))
+	require.Nil(t, reserve("17"))
 	assert.Equal(t, service.BillingSourceWallet, info.BillingSource)
 	assert.Empty(t, info.SubscriptionRequestID)
 	assert.Zero(t, info.SubscriptionPlanId)
 	check(900, 200, 0, 0)
-	require.Nil(t, reserve("cheap"))
+	require.Nil(t, reserve("15"))
 	assert.NotEqual(t, firstID, info.SubscriptionRequestID)
 	// The subscription holds 50, while the key still holds 100 until settlement.
 	check(1000, 200, 50, 0)
-	require.Nil(t, reserve("expensive"))
+	require.Nil(t, reserve("16"))
 	assert.Equal(t, 882, info.SubscriptionId)
 	check(1000, 100, 0, 200)
 	require.NoError(t, service.SettleBilling(ctx, info, 160))
 	info.Billing.Refund(ctx)
 	check(1000, 140, 0, 160)
 	info.Billing = nil
-	require.Nil(t, reserve("paid"))
-	require.Nil(t, reserve("cheap"))
-	require.Nil(t, reserve("free"))
+	require.Nil(t, reserve("17"))
+	require.Nil(t, reserve("15"))
+	require.Nil(t, reserve("18"))
 	require.NoError(t, service.SettleBilling(ctx, info, 0))
 	info.Billing.Refund(ctx)
 	check(1000, 140, 0, 160)
 	info.Billing = nil
-	require.Nil(t, reserve("cheap"))
+	require.Nil(t, reserve("15"))
 	require.Error(t, info.Billing.Reserve(81))
 	info.Billing.Refund(ctx)
 	info.Billing.Refund(ctx)
 	check(1000, 140, 0, 160)
 	info.Billing = nil
-	require.Nil(t, reserve("paid"))
-	require.Nil(t, reserve("cheap"))
+	require.Nil(t, reserve("17"))
+	require.Nil(t, reserve("15"))
 	require.NoError(t, service.SettleBilling(ctx, info, 50))
 	check(1000, 90, 50, 160)
 	info.Billing = nil
 	// Hold 50 of the remaining 90. Simulate the next lookup still returning
 	// 90 because the first debit has not reached the quota cache yet.
 	require.NoError(t, tx.Model(&subs[0]).Update("quota_5h", 100).Error)
-	require.Nil(t, reserve("cheap"))
+	require.Nil(t, reserve("15"))
 	check(1000, 40, 100, 160)
 	require.NoError(t, tx.Model(&key).UpdateColumn("remain_quota", 90).Error)
 	var sameGroupErr *types.NewAPIError
 	require.ErrorAs(t, info.Billing.Reserve(100), &sameGroupErr)
 	assert.Equal(t, types.ErrorCodePreConsumeTokenQuotaFailed, sameGroupErr.GetErrorCode())
-	overLimit := reserve("paid")
+	overLimit := reserve("17")
 	require.NotNil(t, overLimit)
 	assert.Equal(t, types.ErrorCodePreConsumeTokenQuotaFailed, overLimit.GetErrorCode())
 	// Restore only the simulated stale balance, leaving actual funding changes intact.
@@ -208,9 +213,9 @@ func TestMixedKeyBillingPostgres(t *testing.T) {
 	info.Billing = nil
 	require.NoError(t, tx.Model(&subs[0]).Update("status", "cancelled").Error)
 	visible := catalog(user.Id)
-	assert.NotContains(t, visible, "cheap")
-	assert.Contains(t, visible, "expensive")
-	denied := reserve("cheap")
+	assert.NotContains(t, visible, "15")
+	assert.Contains(t, visible, "16")
+	denied := reserve("15")
 	require.NotNil(t, denied)
 	assert.Equal(t, types.ErrorCodeInsufficientUserQuota, denied.GetErrorCode())
 	check(1000, 90, 50, 160)

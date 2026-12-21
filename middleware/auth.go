@@ -310,8 +310,8 @@ func validateTokenGroupAccess(userGroup string, token *model.Token) error {
 	}
 	if len(groupCandidates) == 0 {
 		group := token.Group
-		if group == "" && ratio_setting.IsSubscriptionGroup(userGroup) {
-			group = userGroup
+		if group == "" {
+			return errors.New("令牌未配置定价分组，请先为令牌选择分组")
 		}
 		access, err := service.LoadSubscriptionAccess(token.UserId, []string{group})
 		if err != nil {
@@ -542,11 +542,7 @@ func TokenAuth() func(c *gin.Context) {
 			abortWithOpenAiMessage(c, http.StatusForbidden, err.Error())
 			return
 		}
-		usingGroup := token.Group
-		if usingGroup == "" {
-			usingGroup = userGroup
-		}
-		common.SetContextKey(c, constant.ContextKeyUsingGroup, usingGroup)
+		common.SetContextKey(c, constant.ContextKeyUsingGroup, token.Group)
 
 		err = SetupContextForToken(c, token, parts...)
 		if err != nil {

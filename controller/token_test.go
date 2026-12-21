@@ -106,6 +106,22 @@ func openTokenControllerTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+type groupReferenceFixture struct {
+	ID        int
+	Name      string
+	DeletedAt gorm.DeletedAt
+}
+
+func (groupReferenceFixture) TableName() string { return "pricing_groups" }
+
+func setupGroupReferences(t *testing.T, db *gorm.DB, names ...string) {
+	t.Helper()
+	require.NoError(t, db.AutoMigrate(&groupReferenceFixture{}, &model.ChannelPricingGroup{}))
+	for _, name := range names {
+		require.NoError(t, db.Create(&groupReferenceFixture{Name: name}).Error)
+	}
+}
+
 func migrateTokenControllerTestDB(t *testing.T, db *gorm.DB) {
 	t.Helper()
 
@@ -119,6 +135,10 @@ func setupTokenControllerTestDB(t *testing.T) *gorm.DB {
 
 	db := openTokenControllerTestDB(t)
 	migrateTokenControllerTestDB(t, db)
+	setupGroupReferences(t, db, "default", "vip")
+	previous := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previous)) })
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1,"2":1}`))
 	return db
 }
 
@@ -183,7 +203,7 @@ func seedToken(t *testing.T, db *gorm.DB, userID int, name string, rawKey string
 		ExpiredTime:    -1,
 		RemainQuota:    100,
 		UnlimitedQuota: true,
-		Group:          "default",
+		Group:          "1",
 	}
 	if err := db.Create(token).Error; err != nil {
 		t.Fatalf("failed to create token: %v", err)
@@ -310,7 +330,7 @@ func runTokenMigrationCompatibilityTest(t *testing.T, db *gorm.DB, dialect strin
 		ModelLimits:        "",
 		AllowIps:           common.GetPointer(""),
 		UsedQuota:          0,
-		Group:              "default",
+		Group:              "1",
 		CrossGroupRetry:    false,
 	}).Error; err != nil {
 		t.Fatalf("failed to seed legacy token row: %v", err)
@@ -321,6 +341,7 @@ func runTokenMigrationCompatibilityTest(t *testing.T, db *gorm.DB, dialect strin
 	}
 
 	migrateTokenControllerTestDB(t, db)
+	setupGroupReferences(t, db, "default")
 
 	if got := getTokenKeyColumnType(t, db, dialect); got != "varchar(128)" {
 		t.Fatalf("expected migrated key column type varchar(128), got %q", got)
@@ -351,7 +372,7 @@ func runTokenMigrationCompatibilityTest(t *testing.T, db *gorm.DB, dialect strin
 		ModelLimits:        "",
 		AllowIps:           common.GetPointer(""),
 		UsedQuota:          0,
-		Group:              "default",
+		Group:              "1",
 		CrossGroupRetry:    false,
 	}
 	if err := db.Create(&inserted).Error; err != nil {
@@ -373,7 +394,7 @@ func TestTokenAutoMigrateUsesVarchar128KeyColumn(t *testing.T) {
 	if got := getTokenKeyColumnType(t, db, "sqlite"); got != "varchar(128)" {
 		t.Fatalf("expected key column type varchar(128), got %q", got)
 	}
-	assert.Equal(t, "text", getSQLiteColumnType(t, db, "tokens", "group_candidates"))
+	assert.Equal(t, "text", getSQLiteColumnType(t, db, "tokens", "pricing_group_candidates"))
 }
 
 func TestTokenMigrationFromChar48ToVarchar128(t *testing.T) {
@@ -462,7 +483,7 @@ func TestGetAllTokensIncludesCurrentConcurrencyPerApiKey(t *testing.T) {
 
 	ctx, recorder := newAuthenticatedContext(t, http.MethodGet, "/api/token/?p=1&size=10", nil, 1)
 	common.SetContextKey(ctx, constant.ContextKeyTokenId, token.Id)
-	finish := service.BeginPricingGroupActivity(ctx, "default", 1, "concurrency-test")
+	finish := service.BeginPricingGroupActivity(ctx, "1", 1, "concurrency-test")
 	t.Cleanup(finish)
 
 	GetAllTokens(ctx)
@@ -515,7 +536,7 @@ func TestUpdateTokenMasksKeyInResponse(t *testing.T) {
 		"unlimited_quota":      true,
 		"model_limits_enabled": false,
 		"model_limits":         "",
-		"group":                "default",
+		"group":                "1",
 		"cross_group_retry":    false,
 	}
 
@@ -582,8 +603,8 @@ func TestAddTokenNormalizesOrderedGroupCandidates(t *testing.T) {
 		"unlimited_quota":      true,
 		"model_limits_enabled": false,
 		"model_limits":         "",
-		"group":                "default",
-		"group_candidates":     []string{"default", "vip"},
+		"group":                "1",
+		"group_candidates":     []string{"1", "2"},
 		"cross_group_retry":    true,
 	}
 
@@ -599,7 +620,7 @@ func TestAddTokenNormalizesOrderedGroupCandidates(t *testing.T) {
 	assert.True(t, token.CrossGroupRetry)
 	groups, err := token.GetGroupCandidates()
 	require.NoError(t, err)
-	assert.Equal(t, []string{"default", "vip"}, groups)
+	assert.Equal(t, []string{"1", "2"}, groups)
 
 	var created tokenResponseItem
 	require.NoError(t, common.Unmarshal(response.Data, &created))
@@ -622,7 +643,7 @@ func TestAddTokenNormalizesSingleCandidateToFixedGroup(t *testing.T) {
 		"model_limits_enabled": false,
 		"model_limits":         "",
 		"group":                "auto",
-		"group_candidates":     []string{"vip"},
+		"group_candidates":     []string{"2"},
 		"cross_group_retry":    true,
 	}
 
@@ -634,7 +655,7 @@ func TestAddTokenNormalizesSingleCandidateToFixedGroup(t *testing.T) {
 
 	var token model.Token
 	require.NoError(t, db.First(&token, "name = ?", "single-group-token").Error)
-	assert.Equal(t, "vip", token.Group)
+	assert.Equal(t, "2", token.Group)
 	assert.Empty(t, token.GroupCandidates)
 	assert.False(t, token.CrossGroupRetry)
 }
@@ -642,6 +663,7 @@ func TestAddTokenNormalizesSingleCandidateToFixedGroup(t *testing.T) {
 func TestAddTokenUsesCurrentUserGroupForPermission(t *testing.T) {
 	db := openTokenControllerTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.User{}))
+	setupGroupReferences(t, db, "default", "vip", "ChatGPT高质量")
 	require.NoError(t, db.Create(&model.User{
 		Id:       1,
 		Username: "current-group-user",
@@ -657,16 +679,16 @@ func TestAddTokenUsesCurrentUserGroupForPermission(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
 		require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(previousPricingGroups))
 	})
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"ChatGPT高质量":1}`))
-	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"VIP":["ChatGPT高质量"],"default":["default"]}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"3":1}`))
+	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"VIP":["3"],"default":["1"]}`))
 
 	body := map[string]any{
 		"name":             "current-group-token",
 		"expired_time":     -1,
 		"remain_quota":     100,
 		"unlimited_quota":  true,
-		"group":            "ChatGPT高质量",
-		"group_candidates": []string{"ChatGPT高质量"},
+		"group":            "3",
+		"group_candidates": []string{"3"},
 	}
 	ctx, recorder := newAuthenticatedContext(t, http.MethodPost, "/api/token/", body, 1)
 	// Simulate a browser session created before the account group was changed.
@@ -677,7 +699,7 @@ func TestAddTokenUsesCurrentUserGroupForPermission(t *testing.T) {
 	require.True(t, response.Success, response.Message)
 	var token model.Token
 	require.NoError(t, db.First(&token, "name = ?", "current-group-token").Error)
-	assert.Equal(t, "ChatGPT高质量", token.Group)
+	assert.Equal(t, "3", token.Group)
 
 	// A stale session must not retain access after the persisted account group
 	// is changed back to a group without this pricing permission.
@@ -687,8 +709,8 @@ func TestAddTokenUsesCurrentUserGroupForPermission(t *testing.T) {
 		"expired_time":     -1,
 		"remain_quota":     100,
 		"unlimited_quota":  true,
-		"group":            "ChatGPT高质量",
-		"group_candidates": []string{"ChatGPT高质量"},
+		"group":            "3",
+		"group_candidates": []string{"3"},
 	}
 	deniedContext, deniedRecorder := newAuthenticatedContext(t, http.MethodPost, "/api/token/", deniedBody, 1)
 	common.SetContextKey(deniedContext, constant.ContextKeyUserGroup, "VIP")
@@ -726,7 +748,7 @@ func TestTokenResponsesExposeCandidatesWithoutLeakingStorage(t *testing.T) {
 	fixedToken := seedToken(t, db, 1, "fixed-group-token", "fixed1234token5678")
 	multiToken := seedToken(t, db, 1, "multi-group-token", "multi1234token5678")
 	multiToken.Group = "auto"
-	require.NoError(t, multiToken.SetGroupCandidates([]string{"default", "vip"}))
+	require.NoError(t, multiToken.SetGroupCandidates([]string{"1", "2"}))
 	require.NoError(t, db.Save(multiToken).Error)
 
 	fixedCtx, fixedRecorder := newAuthenticatedContext(t, http.MethodGet, "/api/token/"+strconv.Itoa(fixedToken.Id), nil, 1)
@@ -736,8 +758,8 @@ func TestTokenResponsesExposeCandidatesWithoutLeakingStorage(t *testing.T) {
 	require.True(t, fixedResponse.Success, fixedResponse.Message)
 	var fixedItem tokenResponseItem
 	require.NoError(t, common.Unmarshal(fixedResponse.Data, &fixedItem))
-	assert.Equal(t, "default", fixedItem.Group)
-	assert.Equal(t, []string{"default"}, fixedItem.GroupCandidates)
+	assert.Equal(t, "1", fixedItem.Group)
+	assert.Equal(t, []string{"1"}, fixedItem.GroupCandidates)
 	assert.Equal(t, fixedToken.GetMaskedKey(), fixedItem.Key)
 
 	multiCtx, multiRecorder := newAuthenticatedContext(t, http.MethodGet, "/api/token/"+strconv.Itoa(multiToken.Id), nil, 1)
@@ -748,7 +770,7 @@ func TestTokenResponsesExposeCandidatesWithoutLeakingStorage(t *testing.T) {
 	var multiItem tokenResponseItem
 	require.NoError(t, common.Unmarshal(multiResponse.Data, &multiItem))
 	assert.Equal(t, "auto", multiItem.Group)
-	assert.Equal(t, []string{"default", "vip"}, multiItem.GroupCandidates)
+	assert.Equal(t, []string{"1", "2"}, multiItem.GroupCandidates)
 	assert.Equal(t, multiToken.GetMaskedKey(), multiItem.Key)
 	assert.NotContains(t, multiRecorder.Body.String(), `"group_candidates":"`)
 }
@@ -757,7 +779,7 @@ func TestUpdateTokenPreservesOrReplacesGroupCandidatesExplicitly(t *testing.T) {
 	db := setupTokenControllerTestDB(t)
 	token := seedToken(t, db, 1, "editable-multi-group", "group1234token5678")
 	token.Group = "auto"
-	require.NoError(t, token.SetGroupCandidates([]string{"default", "vip"}))
+	require.NoError(t, token.SetGroupCandidates([]string{"1", "2"}))
 	require.NoError(t, db.Save(token).Error)
 	originalCandidates := token.GroupCandidates
 
@@ -774,14 +796,15 @@ func TestUpdateTokenPreservesOrReplacesGroupCandidatesExplicitly(t *testing.T) {
 	}
 	omittedCtx, omittedRecorder := newAuthenticatedContext(t, http.MethodPut, "/api/token/", omittedBody, 1)
 	UpdateToken(omittedCtx)
-	require.True(t, decodeAPIResponse(t, omittedRecorder).Success)
+	omittedResponse := decodeAPIResponse(t, omittedRecorder)
+	require.True(t, omittedResponse.Success, omittedResponse.Message)
 	require.NoError(t, db.First(token, token.Id).Error)
 	assert.Equal(t, originalCandidates, token.GroupCandidates)
 
 	statusBody := map[string]any{
 		"id":               token.Id,
 		"status":           common.TokenStatusDisabled,
-		"group":            "default",
+		"group":            "1",
 		"group_candidates": []string{},
 	}
 	statusCtx, statusRecorder := newAuthenticatedContext(t, http.MethodPut, "/api/token/?status_only=true", statusBody, 1)
@@ -801,7 +824,7 @@ func TestUpdateTokenPreservesOrReplacesGroupCandidatesExplicitly(t *testing.T) {
 		"model_limits_enabled": false,
 		"model_limits":         "",
 		"group":                "auto",
-		"group_candidates":     []string{"vip"},
+		"group_candidates":     []string{"2"},
 		"cross_group_retry":    false,
 	}
 	replacementCtx, replacementRecorder := newAuthenticatedContext(t, http.MethodPut, "/api/token/", replacementBody, 1)
@@ -809,12 +832,12 @@ func TestUpdateTokenPreservesOrReplacesGroupCandidatesExplicitly(t *testing.T) {
 	replacementResponse := decodeAPIResponse(t, replacementRecorder)
 	require.True(t, replacementResponse.Success, replacementResponse.Message)
 	require.NoError(t, db.First(token, token.Id).Error)
-	assert.Equal(t, "vip", token.Group)
+	assert.Equal(t, "2", token.Group)
 	assert.Empty(t, token.GroupCandidates)
 
 	var responseItem tokenResponseItem
 	require.NoError(t, common.Unmarshal(replacementResponse.Data, &responseItem))
-	assert.Equal(t, "vip", responseItem.Group)
-	assert.Equal(t, []string{"vip"}, responseItem.GroupCandidates)
+	assert.Equal(t, "2", responseItem.Group)
+	assert.Equal(t, []string{"2"}, responseItem.GroupCandidates)
 	assert.Equal(t, token.GetMaskedKey(), responseItem.Key)
 }

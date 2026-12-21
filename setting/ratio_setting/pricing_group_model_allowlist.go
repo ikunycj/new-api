@@ -64,18 +64,26 @@ func ParsePricingGroupModelAllowlist(jsonStr string, ratios map[string]float64) 
 		if _, exists := ratios[group]; ratios != nil && !exists {
 			return nil, fmt.Errorf("定价分组模型白名单包含不存在的分组: %s", group)
 		}
-		if len(models) == 0 {
-			return nil, fmt.Errorf("分组 %s 启用模型白名单时必须至少选择一个模型", group)
-		}
-		sort.Strings(models)
-		for index, name := range models {
-			if name == "" || name != strings.TrimSpace(name) {
-				return nil, fmt.Errorf("分组 %s 的模型白名单包含无效的模型名", group)
-			}
-			if index > 0 && models[index-1] == name {
-				return nil, fmt.Errorf("分组 %s 的模型白名单包含重复的模型: %s", group, name)
-			}
+		if err := NormalizePricingGroupModels(group, models); err != nil {
+			return nil, err
 		}
 	}
 	return allowlist, nil
+}
+
+// NormalizePricingGroupModels sorts an enabled allowlist for binary search.
+func NormalizePricingGroupModels(group string, models []string) error {
+	if len(models) == 0 {
+		return fmt.Errorf("分组 %s 启用模型白名单时必须至少选择一个模型", group)
+	}
+	sort.Strings(models)
+	for index, name := range models {
+		if name == "" || name != strings.TrimSpace(name) {
+			return fmt.Errorf("分组 %s 的模型白名单包含无效的模型名", group)
+		}
+		if index > 0 && models[index-1] == name {
+			return fmt.Errorf("分组 %s 的模型白名单包含重复的模型: %s", group, name)
+		}
+	}
+	return nil
 }

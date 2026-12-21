@@ -17,7 +17,6 @@ func newTestChannelMonitor(pricingGroup string) *ChannelMonitor {
 		IntervalSeconds:          60,
 		TimeoutSeconds:           15,
 		Enabled:                  true,
-		Visible:                  true,
 		AvailabilityBoostPercent: 12.5,
 	}
 }
@@ -25,22 +24,22 @@ func newTestChannelMonitor(pricingGroup string) *ChannelMonitor {
 func TestChannelMonitorIsOwnedByUniquePricingGroup(t *testing.T) {
 	truncateTables(t)
 
-	monitor := newTestChannelMonitor("enterprise-pricing")
+	monitor := newTestChannelMonitor("5")
 	require.NoError(t, CreateChannelMonitor(monitor))
 
 	persisted, err := GetChannelMonitorByID(monitor.Id)
 	require.NoError(t, err)
-	assert.Equal(t, "enterprise-pricing", persisted.PricingGroup)
+	assert.Equal(t, "5", persisted.PricingGroup)
 	assert.Equal(t, "gpt-test", persisted.TestModel)
 
-	duplicate := newTestChannelMonitor("enterprise-pricing")
+	duplicate := newTestChannelMonitor("5")
 	require.Error(t, CreateChannelMonitor(duplicate))
 }
 
 func TestChannelMonitorAvailabilityAndRecentHistory(t *testing.T) {
 	truncateTables(t)
 
-	monitor := newTestChannelMonitor("availability-pricing")
+	monitor := newTestChannelMonitor("6")
 	require.NoError(t, CreateChannelMonitor(monitor))
 
 	results := []*ChannelMonitorHistory{
@@ -68,7 +67,7 @@ func TestClaimDueChannelMonitorsOnlyClaimsOncePerLease(t *testing.T) {
 	truncateTables(t)
 
 	now := int64(2000)
-	monitor := newTestChannelMonitor("lease-pricing")
+	monitor := newTestChannelMonitor("7")
 	monitor.NextCheckAt = &now
 	require.NoError(t, CreateChannelMonitor(monitor))
 
@@ -87,7 +86,7 @@ func TestClaimDueChannelMonitorsOnlyClaimsOncePerLease(t *testing.T) {
 func TestUpdateChannelMonitorSettings(t *testing.T) {
 	truncateTables(t)
 
-	monitor := newTestChannelMonitor("boost-pricing")
+	monitor := newTestChannelMonitor("8")
 	require.NoError(t, CreateChannelMonitor(monitor))
 
 	monitor.AvailabilityBoostPercent = 7.75
@@ -98,11 +97,11 @@ func TestUpdateChannelMonitorSettings(t *testing.T) {
 	assert.Equal(t, 7.75, updated.AvailabilityBoostPercent)
 }
 
-func TestDeleteChannelMonitorsOutsidePricingGroupsRemovesOwnedHistory(t *testing.T) {
+func TestDeletePricingGroupMonitorsRemovesOwnedHistory(t *testing.T) {
 	truncateTables(t)
 
-	kept := newTestChannelMonitor("kept-pricing")
-	removed := newTestChannelMonitor("removed-pricing")
+	kept := newTestChannelMonitor("1")
+	removed := newTestChannelMonitor("2")
 	require.NoError(t, CreateChannelMonitor(kept))
 	require.NoError(t, CreateChannelMonitor(removed))
 	require.NoError(t, DB.Create(&[]ChannelMonitorHistory{
@@ -111,7 +110,7 @@ func TestDeleteChannelMonitorsOutsidePricingGroupsRemovesOwnedHistory(t *testing
 	}).Error)
 
 	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
-		return DeleteChannelMonitorsOutsidePricingGroups(tx, []string{"kept-pricing"})
+		return deletePricingGroupMonitors(tx, 2)
 	}))
 
 	_, err := GetChannelMonitorByID(kept.Id)
@@ -127,23 +126,11 @@ func TestDeleteChannelMonitorsOutsidePricingGroupsRemovesOwnedHistory(t *testing
 	assert.Zero(t, removedHistoryCount)
 }
 
-func TestUpdatePricingGroupConfigurationRemovesDeletedMonitorAndHistory(t *testing.T) {
+func TestDeletePricingGroupRemovesOwnedMonitorAndHistory(t *testing.T) {
 	setupPricingGroupDB(t)
 
-	initialGroupRatios := `{"kept-pricing":1,"removed-pricing":1}`
-	require.NoError(t, UpdatePricingGroupConfiguration(
-		initialGroupRatios,
-		`{"kept-pricing":true,"removed-pricing":true}`,
-		`["kept-pricing","removed-pricing"]`,
-		`{
-			"kept-pricing":{"mode":"fixed","retry_times":3},
-			"removed-pricing":{"mode":"fixed","retry_times":3}
-			}`,
-		`{}`,
-	))
-
-	kept := newTestChannelMonitor("kept-pricing")
-	removed := newTestChannelMonitor("removed-pricing")
+	kept := newTestChannelMonitor("1")
+	removed := newTestChannelMonitor("2")
 	require.NoError(t, CreateChannelMonitor(kept))
 	require.NoError(t, CreateChannelMonitor(removed))
 	require.NoError(t, DB.Create(&[]ChannelMonitorHistory{
@@ -151,21 +138,19 @@ func TestUpdatePricingGroupConfigurationRemovesDeletedMonitorAndHistory(t *testi
 		{MonitorId: removed.Id, Success: false, CheckedAt: 1000},
 	}).Error)
 
-	updatedGroupRatios := `{"kept-pricing":1}`
-	require.NoError(t, UpdatePricingGroupConfiguration(
-		updatedGroupRatios,
-		`{"kept-pricing":false}`,
-		`["kept-pricing"]`,
-		`{"kept-pricing":{"mode":"fixed","retry_times":3}}`,
-		`{}`,
-	))
-
+	catalog, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	*catalog.Groups[0].Enabled = false
+	_, err = SavePricingGroup(catalog.Groups[0])
+	require.NoError(t, err)
+	_, err = DeletePricingGroup(2)
+	require.NoError(t, err)
 	require.NoError(t, loadOptionsFromDatabase())
-	assert.True(t, ratio_setting.ContainsGroupRatio("kept-pricing"))
-	assert.False(t, ratio_setting.IsPricingGroupEnabled("kept-pricing"))
-	assert.False(t, ratio_setting.ContainsGroupRatio("removed-pricing"))
+	assert.True(t, ratio_setting.ContainsGroupRatio("1"))
+	assert.False(t, ratio_setting.IsPricingGroupEnabled("1"))
+	assert.False(t, ratio_setting.ContainsGroupRatio("2"))
 
-	_, err := GetChannelMonitorByID(kept.Id)
+	_, err = GetChannelMonitorByID(kept.Id)
 	require.NoError(t, err)
 	_, err = GetChannelMonitorByID(removed.Id)
 	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
@@ -181,7 +166,7 @@ func TestUpdatePricingGroupConfigurationRemovesDeletedMonitorAndHistory(t *testi
 func TestClaimChannelMonitorUserTestEnforcesSharedCooldown(t *testing.T) {
 	truncateTables(t)
 
-	monitor := newTestChannelMonitor("cooldown-pricing")
+	monitor := newTestChannelMonitor("11")
 	require.NoError(t, CreateChannelMonitor(monitor))
 
 	claimed, err := ClaimChannelMonitorUserTest(monitor.Id, 100, 125)
@@ -200,4 +185,88 @@ func TestClaimChannelMonitorUserTestEnforcesSharedCooldown(t *testing.T) {
 	claimed, err = ClaimChannelMonitorUserTest(monitor.Id, 120, 145)
 	require.NoError(t, err)
 	assert.True(t, claimed)
+}
+
+func TestCreatePricingGroupWithMonitorPostgres(t *testing.T) {
+	setupPricingGroupDB(t)
+	catalog, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	group := catalog.Groups[0]
+	group.ID = 0
+	group.Name = "监控新分组"
+	group.Monitor = &ChannelMonitorSettings{TestModel: "test-a", Enabled: true}
+	_, err = SavePricingGroup(group)
+	require.Error(t, err)
+
+	group.Monitor.IntervalSeconds = 60
+	_, err = SavePricingGroup(group)
+	require.NoError(t, err)
+	var created PricingGroup
+	require.NoError(t, DB.Where("name = ?", group.Name).First(&created).Error)
+	monitors, err := ListChannelMonitors(true)
+	require.NoError(t, err)
+	require.Len(t, monitors, 1)
+	assert.Equal(t, created.Id, monitors[0].PricingGroupID)
+	assert.Equal(t, "test-a", monitors[0].TestModel)
+	assert.NotNil(t, monitors[0].NextCheckAt)
+}
+
+func TestPricingGroupMonitorAtomicSavePostgres(t *testing.T) {
+	setupPricingGroupDB(t)
+	catalog, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	group := catalog.Groups[0]
+	group.Name = "标准"
+	group.Monitor = &ChannelMonitorSettings{TestModel: " test-a ", IntervalSeconds: 60, TimeoutSeconds: 15, CreatedBy: 8, Enabled: true}
+	_, err = SavePricingGroup(group)
+	require.NoError(t, err)
+	list, err := ListChannelMonitors(true)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	first := list[0]
+	assert.Equal(t, group.ID, first.PricingGroupID)
+	assert.Equal(t, "test-a", first.TestModel)
+	require.NotNil(t, first.NextCheckAt)
+	require.NoError(t, DB.Create(&ChannelMonitorHistory{MonitorId: first.Id, Success: true, CheckedAt: 100}).Error)
+	group.Name = "不应生效"
+	group.Monitor.IntervalSeconds = 0
+	_, err = SavePricingGroup(group)
+	require.Error(t, err)
+	loaded, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	assert.Equal(t, "标准", loaded.Groups[0].Name)
+	group = loaded.Groups[0]
+	group.Monitor = &ChannelMonitorSettings{TestModel: "test-b", IntervalSeconds: 300, TimeoutSeconds: 20, CreatedBy: 9, Enabled: false}
+	_, err = SavePricingGroup(group)
+	require.NoError(t, err)
+	list, err = ListChannelMonitors(true)
+	require.NoError(t, err)
+	assert.Empty(t, list)
+	claimed, err := ClaimChannelMonitorUserTest(first.Id, 111, 222)
+	require.NoError(t, err)
+	assert.False(t, claimed)
+	list, err = ListChannelMonitors(false)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, first.Id, list[0].Id)
+	assert.Equal(t, 8, list[0].CreatedBy)
+	assert.Equal(t, "test-b", list[0].TestModel)
+	assert.Nil(t, list[0].NextCheckAt)
+	latest, err := GetLatestChannelMonitorHistory(first.Id)
+	require.NoError(t, err)
+	require.NotNil(t, latest)
+	assert.True(t, latest.Success)
+	group.Monitor.Enabled = true
+	_, err = SavePricingGroup(group)
+	require.NoError(t, err)
+	require.NoError(t, DB.Model(&ChannelMonitor{}).Where("id = ?", first.Id).UpdateColumn("next_check_at", 999).Error)
+	group.Monitor = nil
+	group.Name = "新名称"
+	_, err = SavePricingGroup(group)
+	require.NoError(t, err)
+	list, err = ListChannelMonitors(true)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	require.NotNil(t, list[0].NextCheckAt)
+	assert.EqualValues(t, 999, *list[0].NextCheckAt)
 }

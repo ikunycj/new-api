@@ -108,6 +108,7 @@ func setupChannelRecoveryControllerDB(t *testing.T) (*gorm.DB, *model.Channel, i
 	})
 	require.NoError(t, model.CreateLogSchema(db, time.Now().Add(-time.Hour)))
 	require.NoError(t, db.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.BillingGroupRoute{}, &model.BillingGroupChannel{}, &model.User{}, &model.ChannelProbeState{}, &model.ChannelProbeHistory{}, &model.ChannelIQTestRun{}, &model.UsageIncident{}))
+	setupGroupReferences(t, db, "default")
 	if service.GetHttpClient() == nil {
 		service.InitHttpClient()
 	}
@@ -127,9 +128,9 @@ func setupChannelRecoveryControllerDB(t *testing.T) (*gorm.DB, *model.Channel, i
 	channel := &model.Channel{Id: userID, Type: constant.ChannelTypeOpenAI, Name: "probe-test", Key: "first", BaseURL: common.GetPointer("http://127.0.0.1"),
 		Status: common.ChannelStatusAutoDisabled, AutoBan: common.GetPointer(0), NotifyOnStatusChange: common.GetPointer(true),
 		AutoProbeEnabled: common.GetPointer(true),
-		Models:           "gpt-4o", TestModel: common.GetPointer("gpt-4o"), Group: "default"}
+		Models:           "gpt-4o", TestModel: common.GetPointer("gpt-4o"), Group: "1"}
 	require.NoError(t, db.Create(channel).Error)
-	require.NoError(t, db.Create(&model.Ability{ChannelId: channel.Id, Model: "gpt-4o", Group: "default"}).Error)
+	require.NoError(t, db.Create(&model.Ability{ChannelId: channel.Id, Model: "gpt-4o", Group: "1"}).Error)
 	responseTimeUpdated := make(chan struct{}, 8)
 	require.NoError(t, db.Callback().Update().After("gorm:commit_or_rollback_transaction").Register("test:response_time", func(update *gorm.DB) {
 		for _, field := range update.Statement.Selects {
@@ -417,7 +418,7 @@ func TestChannelProbeExecutorRecoversMultiKeyWithoutChangingIsolation(t *testing
 
 func TestPricingGroupMonitorSuccessDoesNotRecoverChannel(t *testing.T) {
 	db, channel, _, _, _ := setupChannelRecoveryControllerDB(t)
-	status, _, err := ProbePricingGroupChannel(context.Background(), channel, &model.ChannelMonitor{TestModel: "gpt-4o", PricingGroup: "default"})
+	status, _, err := ProbePricingGroupChannel(context.Background(), channel, &model.ChannelMonitor{TestModel: "gpt-4o", PricingGroup: "1"})
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, status)
 	require.NoError(t, db.First(channel, channel.Id).Error)

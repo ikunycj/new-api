@@ -42,6 +42,7 @@ type UsageEvent struct {
 	TokenID          int
 	Model            string
 	PricingGroup     string
+	PricingGroupID   *int
 	Node             string
 	PromptTokens     int64
 	CompletionTokens int64
@@ -97,6 +98,7 @@ func usageEvent(log *Log, origin UsageOrigin, node string, other map[string]any,
 		TokenID:          log.TokenId,
 		Model:            log.ModelName,
 		PricingGroup:     log.Group,
+		PricingGroupID:   log.PricingGroupID,
 		Node:             node,
 		PromptTokens:     int64(log.PromptTokens),
 		CompletionTokens: int64(log.CompletionTokens),

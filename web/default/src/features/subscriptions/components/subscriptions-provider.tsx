@@ -78,13 +78,10 @@ export function SubscriptionsProvider({
   const subscriptionGroups = useMemo(
     () =>
       catalog?.names
-        .filter((name) => catalog.groupTypes[name] === 'subscription')
-        .map((name) => ({
-          value: catalog.groupIds[name],
-          label:
-            catalog.displayNames[name] && catalog.displayNames[name] !== name
-              ? `${catalog.displayNames[name]} (${name})`
-              : name,
+        .filter((id) => catalog.groupTypes[id] === 'subscription')
+        .map((id) => ({
+          value: Number(id),
+          label: catalog.displayNames[id],
         })) ?? [],
     [catalog]
   )

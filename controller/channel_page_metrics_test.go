@@ -41,6 +41,7 @@ func TestChannelPageMetricsBeforeFirstPublication(t *testing.T) {
 	model.DB, model.LOG_DB = tx, tx
 	now := time.Now()
 	require.NoError(t, tx.AutoMigrate(&model.Channel{}, &model.ChannelProbeState{}, &model.ChannelProbeHistory{}))
+	setupGroupReferences(t, tx, "default")
 	require.NoError(t, model.CreateLogSchema(tx, now.Add(-time.Hour)))
 	require.NoError(t, tx.Create(&model.Channel{Id: 5, Name: "test", Key: "fixture"}).Error)
 	require.NoError(t, tx.Create(&model.ChannelProbeHistory{ChannelID: 5, Success: true, CheckedAt: now.Unix() - 60}).Error)

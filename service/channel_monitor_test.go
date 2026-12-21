@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const channelMonitorTestPricingGroup = "monitor-pricing"
+const channelMonitorTestPricingGroup = "1"
 
 func setupChannelMonitorServiceTest(t *testing.T) {
 	t.Helper()
@@ -63,22 +63,20 @@ func setupChannelMonitorServiceTest(t *testing.T) {
 	} {
 		require.NoError(t, model.DB.Exec("DELETE FROM "+table).Error)
 	}
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"monitor-pricing":1}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(
-		`{"monitor-pricing":{"mode":"fixed","retry_times":3}}`,
+		`{"1":{"mode":"fixed","retry_times":3}}`,
 	))
 	common.MemoryCacheEnabled = false
 	model.InitChannelRoutingCache()
 }
 
-func validChannelMonitorInput() ChannelMonitorInput {
-	return ChannelMonitorInput{
-		PricingGroup:             channelMonitorTestPricingGroup,
+func validChannelMonitorInput() model.ChannelMonitorSettings {
+	return model.ChannelMonitorSettings{
 		TestModel:                "gpt-test",
 		IntervalSeconds:          60,
 		TimeoutSeconds:           15,
 		Enabled:                  true,
-		Visible:                  true,
 		AvailabilityBoostPercent: 0,
 		CreatedBy:                1,
 	}
@@ -125,11 +123,16 @@ func seedAdditionalChannelMonitorCandidate(t *testing.T, id int) *model.Channel 
 }
 
 func TestChannelMonitorAvailabilityBoostValidation(t *testing.T) {
-	require.NoError(t, validateChannelMonitorAvailabilityBoost(99.95))
+	input := validChannelMonitorInput()
+	input.AvailabilityBoostPercent = 99.95
+	_, err := input.NewMonitor(channelMonitorTestPricingGroup)
+	require.NoError(t, err)
 
 	for _, invalid := range []float64{-0.01, 100.01, math.NaN(), math.Inf(1)} {
 		t.Run("invalid", func(t *testing.T) {
-			require.Error(t, validateChannelMonitorAvailabilityBoost(invalid))
+			input.AvailabilityBoostPercent = invalid
+			_, err := input.NewMonitor(channelMonitorTestPricingGroup)
+			require.Error(t, err)
 		})
 	}
 }
@@ -162,11 +165,10 @@ func TestCreateChannelMonitorRequiresExistingPricingGroup(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
 
 	input := validChannelMonitorInput()
-	input.PricingGroup = "missing-pricing"
-	_, err := CreateChannelMonitor(input)
+	_, err := CreateChannelMonitor("missing-pricing", input)
 	require.EqualError(t, err, "pricing group does not exist")
 
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 	assert.Equal(t, channelMonitorTestPricingGroup, monitor.PricingGroup)
 }
@@ -176,7 +178,7 @@ func TestUpdateChannelMonitorEnablesAndDisablesScheduling(t *testing.T) {
 
 	input := validChannelMonitorInput()
 	input.Enabled = false
-	monitor, err := CreateChannelMonitor(input)
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, input)
 	require.NoError(t, err)
 	assert.Nil(t, monitor.NextCheckAt)
 
@@ -194,7 +196,7 @@ func TestUpdateChannelMonitorEnablesAndDisablesScheduling(t *testing.T) {
 func TestRunUserChannelMonitorTestPersistsProbeResultAndEnforcesCooldown(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
 	channel := seedChannelMonitorCandidate(t)
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 
 	probeCalls := 0
@@ -242,7 +244,7 @@ func TestRunUserChannelMonitorIQTestUsesSharedCooldownWithoutAvailabilityHistory
 	require.NoError(t, model.DB.AutoMigrate(&model.ChannelIQTestRun{}))
 	t.Cleanup(func() { assert.NoError(t, model.DB.Exec("DELETE FROM channel_iq_test_runs").Error) })
 	channel := seedChannelMonitorCandidate(t)
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 
 	run := &model.ChannelIQTestRun{
@@ -299,7 +301,7 @@ func TestRunUserChannelMonitorIQTestPersistsCustomModelResults(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.ChannelIQTestRun{}))
 	channel := seedChannelMonitorCandidate(t)
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 
 	const userID = 93216
@@ -313,8 +315,8 @@ func TestRunUserChannelMonitorIQTestPersistsCustomModelResults(t *testing.T) {
 		assert.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(previousAccess))
 		assert.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
 	})
-	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"tester":["monitor-pricing"]}`))
-	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"monitor-pricing":["gpt-test","gpt-custom"]}`))
+	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"tester":["1"]}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"1":["gpt-test","gpt-custom"]}`))
 	require.NoError(t, model.DB.Model(channel).Update("models", channel.Models+","+customModel).Error)
 	require.NoError(t, model.DB.Create(&model.Ability{
 		Group: monitor.PricingGroup, Model: customModel, ChannelId: channel.Id, Enabled: true,
@@ -366,7 +368,7 @@ func TestRunUserChannelMonitorIQTestPersistsCustomModelResults(t *testing.T) {
 func TestUserMonitorTestModelsRespectAccessBeforeClaimingCooldown(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
 	channel := seedChannelMonitorCandidate(t)
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 	const userID = 93215
 	require.NoError(t, model.DB.Create(&model.User{Id: userID, Username: "monitor-models", Group: "tester"}).Error)
@@ -382,15 +384,15 @@ func TestUserMonitorTestModelsRespectAccessBeforeClaimingCooldown(t *testing.T) 
 		{Group: monitor.PricingGroup, Model: "disabled", ChannelId: channel.Id},
 		{Group: monitor.PricingGroup, Model: "forbidden", ChannelId: channel.Id, Enabled: true},
 		{Group: monitor.PricingGroup, Model: "embedding", ChannelId: channel.Id, Enabled: true},
-		{Group: "another", Model: "other", ChannelId: channel.Id, Enabled: true},
+		{Group: "2", Model: "other", ChannelId: channel.Id, Enabled: true},
 	}).Error)
 	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(
-		`{"monitor-pricing":["gpt-test","allowed","other","disabled","embedding"]}`,
+		`{"1":["gpt-test","allowed","other","disabled","embedding"]}`,
 	))
-	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"tester":["another"]}`))
+	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"tester":["2"]}`))
 	_, err = RunUserChannelMonitorTest(t.Context(), userID, monitor.Id, common.GetPointer("allowed"), nil)
 	require.ErrorIs(t, err, ErrChannelMonitorTestModelUnavailable)
-	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"tester":["monitor-pricing"]}`))
+	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"tester":["1"]}`))
 	models, err := UserMonitorTestModels(userID, nil, []string{monitor.PricingGroup})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"allowed", "embedding", "gpt-test"}, models[monitor.PricingGroup])
@@ -411,8 +413,8 @@ func TestUserMonitorTestModelsRespectAccessBeforeClaimingCooldown(t *testing.T) 
 func TestChannelMonitorCanProbeDisabledPricingGroup(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
 	channel := seedChannelMonitorCandidate(t)
-	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"monitor-pricing":false}`))
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":false}`))
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 
 	result, err := RunChannelMonitorCheck(context.Background(), monitor.Id, func(_ context.Context, selected *model.Channel, _ *model.ChannelMonitor) (int, int, error) {
@@ -425,7 +427,7 @@ func TestChannelMonitorCanProbeDisabledPricingGroup(t *testing.T) {
 
 func TestRunChannelMonitorCheckPersistsFailureWhenNoChannelIsAvailable(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 
 	probeCalled := false
@@ -453,9 +455,9 @@ func TestRunChannelMonitorCheckUsesPricingGroupRetryPolicyAcrossDifferentChannel
 	seedAdditionalChannelMonitorCandidate(t, 93002)
 	seedAdditionalChannelMonitorCandidate(t, 93003)
 	require.NoError(t, ratio_setting.UpdatePricingGroupRetryPolicyByJSONString(
-		`{"monitor-pricing":{"mode":"fixed","retry_times":1}}`,
+		`{"1":{"mode":"fixed","retry_times":1}}`,
 	))
-	monitor, err := CreateChannelMonitor(validChannelMonitorInput())
+	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
 
 	attempted := make(map[int]int)

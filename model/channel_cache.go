@@ -73,7 +73,7 @@ func InitChannelCache() {
 	}
 	enrichChannelRoutingMetrics(channels, time.Now())
 	var abilities []*Ability
-	if err := DB.Find(&abilities).Error; err != nil {
+	if err := DB.Where("pricing_group_id IN (?)", DB.Model(&PricingGroup{}).Select("id")).Find(&abilities).Error; err != nil {
 		common.SysLog("failed to load channel abilities while syncing cache: " + err.Error())
 	}
 	newGroup2model2channels := make(map[string]map[string][]int)
@@ -202,18 +202,15 @@ func GetEligibleChannels(group string, modelName string, requestPath string, exc
 
 func getEligibleChannelsFromDB(group string, modelName string, requestPath string, excluded map[int]struct{}) ([]*Channel, error) {
 	var abilities []Ability
-	groupColumn := commonGroupCol
-	if groupColumn == "" {
-		groupColumn = "`group`"
-	}
-	query := DB.Where(groupColumn+" = ? AND model = ? AND enabled = ?", group, modelName, true)
+	groupColumn := "pricing_group_id = (SELECT id FROM pricing_groups WHERE id = ? AND deleted_at IS NULL)"
+	query := DB.Where(groupColumn+" AND model = ? AND enabled = ?", group, modelName, true)
 	if err := query.Find(&abilities).Error; err != nil {
 		return nil, err
 	}
 	if len(abilities) == 0 {
 		normalizedModel := ratio_setting.FormatMatchingModelName(modelName)
 		if normalizedModel != modelName {
-			if err := DB.Where(groupColumn+" = ? AND model = ? AND enabled = ?", group, normalizedModel, true).Find(&abilities).Error; err != nil {
+			if err := DB.Where(groupColumn+" AND model = ? AND enabled = ?", group, normalizedModel, true).Find(&abilities).Error; err != nil {
 				return nil, err
 			}
 		}

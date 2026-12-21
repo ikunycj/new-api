@@ -51,10 +51,9 @@ func applyDefaultAPITokenGroups(token *model.Token, userGroup, value string) err
 		return nil
 	}
 	groups := []string{value}
-	// A configured literal group name may start with '[' in an older setting.
-	if strings.HasPrefix(strings.TrimSpace(value), "[") && !ratio_setting.ContainsGroupRatio(value) {
+	if strings.HasPrefix(strings.TrimSpace(value), "[") {
 		if err := common.UnmarshalJsonStr(value, &groups); err != nil {
-			return errors.New("默认 API 分组必须是分组名称或 JSON 字符串数组")
+			return errors.New("默认 API 分组必须是分组 ID 或 ID 字符串数组")
 		}
 	}
 	if slices.Contains(groups, setting.AllPricingGroups) {
@@ -82,7 +81,6 @@ func GetPricingGroups(c *gin.Context) {
 		"success":                true,
 		"message":                "",
 		"data":                   groups,
-		"group_ids":              ratio_setting.GetPricingGroupIDsCopy(),
 		"group_types":            ratio_setting.GetPricingGroupTypesCopy(),
 		"group_logo_types":       ratio_setting.GetPricingGroupLogoTypesCopy(),
 		"display_names":          displayNames,

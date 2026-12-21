@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 
@@ -134,6 +135,7 @@ type Log struct {
 	ChannelName         string `json:"channel_name" gorm:"->"`
 	TokenId             int    `json:"token_id" gorm:"default:0;index"`
 	Group               string `json:"group" gorm:"index"`
+	PricingGroupID      *int   `json:"pricing_group_id,omitempty"`
 	Ip                  string `json:"ip" gorm:"index;default:''"` // 请求来源 IP，用于审计和滥用检测
 	RequestId           string `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
 	UpstreamRequestId   string `json:"upstream_request_id,omitempty" gorm:"type:text;index:idx_logs_upstream_request_id;default:''"`
@@ -155,6 +157,11 @@ const (
 )
 
 func ensureLogRequestId(log *Log) {
+	if log != nil && log.PricingGroupID == nil {
+		if id := ratio_setting.PricingGroupID(log.Group); id > 0 {
+			log.PricingGroupID = &id
+		}
+	}
 	if log != nil && log.RequestId == "" {
 		log.RequestId = common.NewRequestId()
 	}

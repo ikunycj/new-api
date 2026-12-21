@@ -30,6 +30,13 @@ type taskUsageEvent struct {
 
 func (taskUsageEvent) TableName() string { return "usage_events" }
 
+type serviceGroupFixture struct {
+	ID        int
+	DeletedAt gorm.DeletedAt
+}
+
+func (serviceGroupFixture) TableName() string { return "pricing_groups" }
+
 func TestMain(m *testing.M) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -56,7 +63,7 @@ func TestMain(m *testing.M) {
 		&model.Log{},
 		&taskUsageEvent{},
 		&model.UsageIncident{},
-		&model.Channel{},
+		&model.Channel{}, &model.ChannelPricingGroup{}, &serviceGroupFixture{},
 		&model.TopUp{},
 		&model.UserSubscription{},
 		&model.SystemTask{},
@@ -65,6 +72,9 @@ func TestMain(m *testing.M) {
 		panic("failed to migrate: " + err.Error())
 	}
 
+	if err := db.Create(&[]serviceGroupFixture{{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}, {ID: 5}, {ID: 6}, {ID: 7}, {ID: 8}, {ID: 9041}}).Error; err != nil {
+		panic(err)
+	}
 	os.Exit(m.Run())
 }
 

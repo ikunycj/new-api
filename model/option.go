@@ -84,9 +84,9 @@ func IsPricingGroupOptionKey(key string) bool {
 
 func pricingGroupOptionValues(configuration *ratio_setting.PricingGroupConfiguration) (map[string]string, error) {
 	fields := map[string]any{
-		"PricingGroupType":               configuration.GroupTypes,
-		"PricingGroupLogoType":           configuration.GroupLogoTypes,
-		"PricingGroupID":                 configuration.GroupIDs,
+		"PricingGroupType":     configuration.GroupTypes,
+		"PricingGroupLogoType": configuration.GroupLogoTypes,
+
 		"GroupRatio":                     configuration.GroupRatios,
 		"PricingGroupEnabled":            configuration.GroupEnabled,
 		pricingGroupDisplayNameOptionKey: configuration.GroupDisplayNames,
@@ -407,45 +407,32 @@ func UpdateOption(key string, value string) error {
 	return applyOptionMap(key, value, prepared)
 }
 
-func UpdatePricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, groupOrderJSON, retryPolicyJSON, routingStrategyJSON string, optionalJSON ...string) error {
-	remarkJSON := ratio_setting.PricingGroupRemark2JSONString()
-	displayNameJSON := ratio_setting.PricingGroupDisplayName2JSONString()
-	if len(optionalJSON) > 0 {
-		remarkJSON = optionalJSON[0]
-	}
-	if len(optionalJSON) > 1 {
-		displayNameJSON = optionalJSON[1]
-	}
-	pricingGroupJSON := []string{remarkJSON, displayNameJSON}
-	if len(optionalJSON) > 2 {
-		pricingGroupJSON = append(pricingGroupJSON, optionalJSON[2:]...)
-	}
-	configuration, err := ratio_setting.ParsePricingGroupConfiguration(
-		groupRatioJSON,
-		groupEnabledJSON,
-		groupOrderJSON,
-		retryPolicyJSON,
-		routingStrategyJSON,
-		pricingGroupJSON...,
-	)
-	if err != nil {
-		return err
-	}
+func persistPricingGroups(write func(*gorm.DB) error) (*PricingGroupCatalog, error) {
+	var configuration *ratio_setting.PricingGroupConfiguration
 	pricingGroupConfigurationUpdateMutex.Lock()
 	defer pricingGroupConfigurationUpdateMutex.Unlock()
 
 	var values map[string]string
 	if err := DB.Transaction(func(tx *gorm.DB) error {
-		if err := savePricingGroupConfiguration(tx, configuration); err != nil {
+		// Serialize writes across gateways so order checks and strategy bindings see a consistent catalog.
+		if err := tx.Exec("LOCK TABLE pricing_groups IN SHARE ROW EXCLUSIVE MODE").Error; err != nil {
+			return err
+		}
+		if err := write(tx); err != nil {
+			return err
+		}
+		var err error
+		configuration, err = loadPricingGroupConfiguration(tx)
+		if err != nil {
 			return err
 		}
 		values, err = pricingGroupOptionValues(configuration)
 		return err
 	}); err != nil {
-		return err
+		return nil, err
 	}
 	publishPricingGroups(configuration, values)
-	return nil
+	return pricingGroupCatalog(configuration), nil
 }
 
 // UpdateOptionsBulk persists multiple key/value pairs in a single database

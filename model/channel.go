@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -42,7 +43,7 @@ type Channel struct {
 	Balance            float64 `json:"balance"` // in USD
 	BalanceUpdatedTime int64   `json:"balance_updated_time" gorm:"bigint"`
 	Models             string  `json:"models"`
-	Group              string  `json:"group" gorm:"type:varchar(64)"`
+	Group              string  `json:"group" gorm:"-"`
 	UsedQuota          int64   `json:"used_quota" gorm:"bigint;default:0"`
 	ModelMapping       *string `json:"model_mapping" gorm:"type:text"`
 	//MaxInputTokens     *int    `json:"max_input_tokens" gorm:"default:0"`
@@ -203,28 +204,18 @@ func NormalizeChannelGroupFilter(group string) string {
 	return group
 }
 
-func channelGroupFilterCondition() string {
-	if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
-		return `CONCAT(',', ` + commonGroupCol + `, ',') LIKE ? ESCAPE '!'`
-	}
-	return `(',' || ` + commonGroupCol + ` || ',') LIKE ? ESCAPE '!'`
-}
-
-func channelGroupFilterPattern(group string) string {
-	group = strings.NewReplacer(
-		"!", "!!",
-		"%", "!%",
-		"_", "!_",
-	).Replace(group)
-	return "%," + group + ",%"
-}
-
 func ApplyChannelGroupFilter(query *gorm.DB, group string) *gorm.DB {
 	group = NormalizeChannelGroupFilter(group)
 	if group == "" {
 		return query
 	}
-	return query.Where(channelGroupFilterCondition(), channelGroupFilterPattern(group))
+	id, err := strconv.Atoi(group)
+	if err != nil || id <= 0 || strconv.Itoa(id) != group {
+		return query.Where("FALSE")
+	}
+	return query.Where("channels.id IN (?)", DB.Table("channel_pricing_groups AS membership").
+		Select("membership.channel_id").Joins("JOIN pricing_groups pg ON pg.id = membership.pricing_group_id").
+		Where("pg.id = ? AND pg.deleted_at IS NULL", id))
 }
 
 // Value implements driver.Valuer interface
@@ -927,6 +918,11 @@ func (channel *Channel) Update(fields ...string) error {
 		if err := updateQuery.Updates(channel).Error; err != nil {
 			return err
 		}
+		if slices.Contains(fields, "group") || (len(fields) == 0 && channel.Group != "") {
+			if err := channel.saveGroupMemberships(tx); err != nil {
+				return err
+			}
+		}
 		if err := tx.Model(channel).First(channel, "id = ?", channel.Id).Error; err != nil {
 			return err
 		}
@@ -992,7 +988,7 @@ func ensureChannelsCanBeDeleted(db *gorm.DB, ids []int) error {
 // channels first so a saved billing-group route cannot be silently changed.
 func deleteChannelRecords(tx *gorm.DB, ids []int) error {
 	for _, chunk := range lo.Chunk(ids, 200) {
-		for _, owned := range []any{&ChannelCostEntry{}, &ChannelIQTestRun{}, &ChannelProbeHistory{}, &ChannelProbeState{}, &Ability{}} {
+		for _, owned := range []any{&ChannelCostEntry{}, &ChannelIQTestRun{}, &ChannelProbeHistory{}, &ChannelProbeState{}, &ChannelPricingGroup{}, &Ability{}} {
 			if err := tx.Where("channel_id IN ?", chunk).Delete(owned).Error; err != nil {
 				return err
 			}
@@ -1258,6 +1254,14 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 		}
 		if err := tx.Model(&Channel{}).Where("id IN ?", channelIds).Updates(updateData).Error; err != nil {
 			return err
+		}
+		if updateData.Group != "" {
+			for _, id := range channelIds {
+				member := Channel{Id: id, Group: updateData.Group}
+				if err := member.saveGroupMemberships(tx); err != nil {
+					return err
+				}
+			}
 		}
 		if shouldReCreateAbilities {
 			var channels []*Channel

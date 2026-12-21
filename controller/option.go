@@ -3,6 +3,7 @@ package controller
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -110,17 +111,22 @@ type OptionUpdateRequest struct {
 	Value any    `json:"value"`
 }
 
-type pricingGroupConfigurationUpdateRequest struct {
-	PricingGroupLogoType        *string `json:"pricing_group_logo_type"`
-	PricingGroupType            *string `json:"pricing_group_type"`
-	GroupRatio                  string  `json:"group_ratio"`
-	PricingGroupEnabled         string  `json:"pricing_group_enabled"`
-	PricingGroupDisplayName     *string `json:"pricing_group_display_name"`
-	PricingGroupOrder           string  `json:"pricing_group_order"`
-	PricingGroupRetryPolicy     string  `json:"pricing_group_retry_policy"`
-	PricingGroupRoutingStrategy string  `json:"pricing_group_routing_strategy"`
-	PricingGroupRemark          *string `json:"pricing_group_remark"`
-	PricingGroupModelAllowlist  *string `json:"pricing_group_model_allowlist"`
+func GetPricingGroupConfiguration(c *gin.Context) {
+	catalog, err := model.LoadPricingGroupCatalog()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, catalog)
+}
+
+func GetPricingGroupAvailableModels(c *gin.Context) {
+	models, err := model.GetPricingGroupModels(ratio_setting.GetPricingGroupOrder())
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, models)
 }
 
 func GetPricingGroupModelAllowlistCandidates(c *gin.Context) {
@@ -137,65 +143,74 @@ func GetPricingGroupModelAllowlistCandidates(c *gin.Context) {
 	common.ApiSuccess(c, models)
 }
 
-// PricingGroupRoutingStrategy CRUD is intentionally represented by the same
-// atomic pricing-group payload as enabled state, ratios, order and retry
-// policies. The controller accepts the catalog/binding JSON as one field so a
-// strategy edit and the corresponding group assignment cannot partially commit.
-
-func UpdatePricingGroupConfiguration(c *gin.Context) {
-	var request pricingGroupConfigurationUpdateRequest
-	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
-		common.ApiErrorMsg(c, "无效的参数")
-		return
-	}
-	var optionalJSON []string
-	if request.PricingGroupRemark != nil || request.PricingGroupDisplayName != nil || request.PricingGroupModelAllowlist != nil || request.PricingGroupType != nil || request.PricingGroupLogoType != nil {
-		remarkJSON := ratio_setting.PricingGroupRemark2JSONString()
-		if request.PricingGroupRemark != nil {
-			remarkJSON = *request.PricingGroupRemark
-		}
-		displayNameJSON := ratio_setting.PricingGroupDisplayName2JSONString()
-		if request.PricingGroupDisplayName != nil {
-			displayNameJSON = *request.PricingGroupDisplayName
-		}
-		optionalJSON = []string{remarkJSON, displayNameJSON}
-	}
-	if request.PricingGroupModelAllowlist != nil {
-		if *request.PricingGroupModelAllowlist == "" {
-			common.ApiErrorMsg(c, "定价分组模型白名单必须是 JSON 对象")
-			return
-		}
-		optionalJSON = append(optionalJSON, *request.PricingGroupModelAllowlist)
-	} else if request.PricingGroupType != nil || request.PricingGroupLogoType != nil {
-		optionalJSON = append(optionalJSON, "")
-	}
-	if request.PricingGroupType != nil {
-		if *request.PricingGroupType == "" {
-			common.ApiErrorMsg(c, "定价分组类型必须是 JSON 对象")
-			return
-		}
-		optionalJSON = append(optionalJSON, *request.PricingGroupType)
-	} else if request.PricingGroupLogoType != nil {
-		optionalJSON = append(optionalJSON, "")
-	}
-	if request.PricingGroupLogoType != nil {
-		optionalJSON = append(optionalJSON, *request.PricingGroupLogoType)
-	}
-	if err := model.UpdatePricingGroupConfiguration(
-		request.GroupRatio,
-		request.PricingGroupEnabled,
-		request.PricingGroupOrder,
-		request.PricingGroupRetryPolicy,
-		request.PricingGroupRoutingStrategy,
-		optionalJSON...,
-	); err != nil {
+func finishPricingGroupWrite(c *gin.Context, catalog *model.PricingGroupCatalog, err error) {
+	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	recordManageAudit(c, "option.update", map[string]interface{}{
-		"key": "pricing_groups",
-	})
-	common.ApiSuccess(c, nil)
+	recordManageAudit(c, "option.update", map[string]any{"key": "pricing_groups", "method": c.Request.Method, "path": c.Request.URL.Path})
+	common.ApiSuccess(c, catalog)
+}
+
+func SavePricingGroup(c *gin.Context) {
+	var entry model.PricingGroupEntry
+	if err := common.DecodeJson(c.Request.Body, &entry); err != nil {
+		common.ApiErrorMsg(c, "定价分组参数无效")
+		return
+	}
+	if c.Request.Method == http.MethodPut {
+		id, err := strconv.Atoi(c.Param("id"))
+		if err != nil || id <= 0 || (entry.ID != 0 && entry.ID != id) {
+			common.ApiErrorMsg(c, "定价分组 ID 无效")
+			return
+		}
+		entry.ID = id
+	} else if entry.ID != 0 {
+		common.ApiErrorMsg(c, "新建分组不能指定 ID")
+		return
+	}
+	if entry.Monitor != nil {
+		entry.Monitor.CreatedBy = c.GetInt("id")
+	}
+	catalog, err := model.SavePricingGroup(entry)
+	finishPricingGroupWrite(c, catalog, err)
+}
+
+func DeletePricingGroup(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorMsg(c, "定价分组 ID 无效")
+		return
+	}
+	catalog, err := model.DeletePricingGroup(id)
+	finishPricingGroupWrite(c, catalog, err)
+}
+
+func ReorderPricingGroups(c *gin.Context) {
+	var order struct {
+		IDs []int `json:"ids"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &order); err != nil {
+		common.ApiErrorMsg(c, "定价分组顺序无效")
+		return
+	}
+	catalog, err := model.ReorderPricingGroups(order.IDs)
+	finishPricingGroupWrite(c, catalog, err)
+}
+
+func SavePricingGroupStrategy(c *gin.Context) {
+	var strategy ratio_setting.PricingGroupRoutingStrategy
+	if err := common.DecodeJson(c.Request.Body, &strategy); err != nil {
+		common.ApiErrorMsg(c, "路由策略参数无效")
+		return
+	}
+	catalog, err := model.SavePricingGroupStrategy(c.Param("strategyId"), strategy)
+	finishPricingGroupWrite(c, catalog, err)
+}
+
+func DeletePricingGroupStrategy(c *gin.Context) {
+	catalog, err := model.DeletePricingGroupStrategy(c.Param("strategyId"))
+	finishPricingGroupWrite(c, catalog, err)
 }
 
 func UpdateOption(c *gin.Context) {

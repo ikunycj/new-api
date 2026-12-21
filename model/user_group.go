@@ -262,7 +262,7 @@ func normalizeUserGroupPricingSelection(groups []string) ([]string, error) {
 	for _, group := range groups {
 		group = strings.TrimSpace(group)
 		if group == "" {
-			return nil, errors.New("定价分组名称不能为空")
+			return nil, errors.New("定价分组 ID 不能为空")
 		}
 		if group == setting.AllPricingGroups {
 			if len(groups) != 1 {

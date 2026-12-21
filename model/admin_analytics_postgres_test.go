@@ -46,6 +46,15 @@ func setupPostgresAnalyticsTestDB(t *testing.T, tables ...any) {
 	DB, LOG_DB = tx, tx
 	common.SetDatabaseTypes(common.DatabaseTypePostgreSQL, common.DatabaseTypePostgreSQL)
 	require.NoError(t, tx.AutoMigrate(tables...))
+	for _, table := range tables {
+		if _, ok := table.(*Channel); ok {
+			require.NoError(t, tx.AutoMigrate(&PricingGroup{}, &ChannelPricingGroup{}))
+			for _, code := range []string{"default", "test", "pricing-a"} {
+				require.NoError(t, tx.Create(&PricingGroup{Name: code, GroupType: "normal", Enabled: true}).Error)
+			}
+			break
+		}
+	}
 }
 
 func TestGetAdminConsoleRealtimeStatsUsesSixtySecondWindow(t *testing.T) {

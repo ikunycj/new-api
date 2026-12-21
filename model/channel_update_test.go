@@ -14,7 +14,8 @@ func setupChannelUpdateTestDB(t *testing.T) {
 	t.Helper()
 	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, testDB.AutoMigrate(&Channel{}, &Ability{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
+	require.NoError(t, testDB.AutoMigrate(&groupReferenceFixture{}, &ChannelPricingGroup{}, &Channel{}, &Ability{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
+	require.NoError(t, testDB.Create(&groupReferenceFixture{ID: 3}).Error)
 
 	previousDB := DB
 	previousMainDatabaseType := common.MainDatabaseType()
@@ -35,7 +36,7 @@ func TestChannelUpdateSelectedFieldsPersistsExplicitZeroValues(t *testing.T) {
 		Name:                    "keep-this-name",
 		Key:                     "keep-this-key",
 		Models:                  "model-a",
-		Group:                   "pricing-a",
+		Group:                   "3",
 		Status:                  common.ChannelStatusEnabled,
 		ProbePeriodMinutes:      2,
 		ProbeRandomDelayEnabled: true,
@@ -84,7 +85,7 @@ func TestChannelUpdatePersistsRecalculatedMultiKeyInfo(t *testing.T) {
 		Id:     95002,
 		Key:    "key-1\nkey-2",
 		Models: "model-a",
-		Group:  "pricing-a",
+		Group:  "3",
 		Status: common.ChannelStatusEnabled,
 		ChannelInfo: ChannelInfo{
 			IsMultiKey:         true,
@@ -112,7 +113,7 @@ func TestChannelUpdateReconcilesMultiKeyAvailabilityWithAbilities(t *testing.T) 
 		Id:     95003,
 		Key:    "key-1\nkey-2",
 		Models: "model-a",
-		Group:  "pricing-a",
+		Group:  "3",
 		Status: common.ChannelStatusEnabled,
 		ChannelInfo: ChannelInfo{
 			IsMultiKey:         true,
@@ -139,7 +140,7 @@ func TestChannelUpdateReconcilesMultiKeyAvailabilityWithAbilities(t *testing.T) 
 	assert.True(t, ability.Enabled)
 
 	assert.True(t, UpdateChannelStatus(channel.Id, "", common.ChannelStatusAutoDisabled, "probe failed"))
-	eligible, err := GetEligibleChannels("pricing-a", "model-a", "", nil)
+	eligible, err := GetEligibleChannels("3", "model-a", "", nil)
 	require.NoError(t, err)
 	assert.Empty(t, eligible)
 	ability = Ability{}
@@ -173,7 +174,7 @@ func TestUpdateChannelStatusEnablesKeyWhileChannelIsAlreadyEnabled(t *testing.T)
 		Id:     95006,
 		Key:    "key-1\nkey-2",
 		Models: "model-a",
-		Group:  "pricing-a",
+		Group:  "3",
 		Status: common.ChannelStatusEnabled,
 		ChannelInfo: ChannelInfo{
 			IsMultiKey:         true,
@@ -200,7 +201,7 @@ func TestUpdateChannelStatusDoesNotEnableChannelWithoutUsableKey(t *testing.T) {
 		Id:     95007,
 		Key:    "key-1",
 		Models: "model-a",
-		Group:  "pricing-a",
+		Group:  "3",
 		Status: common.ChannelStatusAutoDisabled,
 		ChannelInfo: ChannelInfo{
 			IsMultiKey:         true,
@@ -229,7 +230,7 @@ func TestUpdateChannelStatusRestoresMemoryCacheMembership(t *testing.T) {
 		Id:     95008,
 		Key:    "key-1",
 		Models: "model-a",
-		Group:  "pricing-a",
+		Group:  "3",
 		Status: common.ChannelStatusAutoDisabled,
 	}
 	require.NoError(t, channel.Insert())
@@ -237,11 +238,11 @@ func TestUpdateChannelStatusRestoresMemoryCacheMembership(t *testing.T) {
 	channelsIDM[channel.Id].Last24hProbeSuccessRate = 42.5
 	channelsIDM[channel.Id].Last24hAverageTTFTMs = 123.4
 
-	eligible, err := GetEligibleChannels("pricing-a", "model-a", "", nil)
+	eligible, err := GetEligibleChannels("3", "model-a", "", nil)
 	require.NoError(t, err)
 	assert.Empty(t, eligible)
 	assert.True(t, UpdateChannelStatus(channel.Id, "", common.ChannelStatusEnabled, "manual operation"))
-	eligible, err = GetEligibleChannels("pricing-a", "model-a", "", nil)
+	eligible, err = GetEligibleChannels("3", "model-a", "", nil)
 	require.NoError(t, err)
 	require.Len(t, eligible, 1)
 	assert.Equal(t, channel.Id, eligible[0].Id)
@@ -258,12 +259,12 @@ func TestEditChannelByTagOnlyUpdatesOriginallyMatchedChannels(t *testing.T) {
 	oldTag := "old"
 	newTag := "new"
 	require.NoError(t, DB.Create(&[]Channel{
-		{Id: 95004, Tag: &oldTag, Models: "model-old", Group: "pricing-a", Status: common.ChannelStatusEnabled},
-		{Id: 95005, Tag: &newTag, Models: "model-existing", Group: "pricing-a", Status: common.ChannelStatusEnabled},
+		{Id: 95004, Tag: &oldTag, Models: "model-old", Group: "3", Status: common.ChannelStatusEnabled},
+		{Id: 95005, Tag: &newTag, Models: "model-existing", Group: "3", Status: common.ChannelStatusEnabled},
 	}).Error)
 	require.NoError(t, DB.Create(&[]Ability{
-		{Group: "pricing-a", Model: "model-old", ChannelId: 95004, Enabled: true, Tag: &oldTag},
-		{Group: "pricing-a", Model: "model-existing", ChannelId: 95005, Enabled: true, Tag: &newTag},
+		{Group: "3", Model: "model-old", ChannelId: 95004, Enabled: true, Tag: &oldTag},
+		{Group: "3", Model: "model-existing", ChannelId: 95005, Enabled: true, Tag: &newTag},
 	}).Error)
 
 	models := "model-updated"
@@ -289,7 +290,7 @@ func TestInheritedChannelNotesAndTagGroups(t *testing.T) {
 	const builtin = "https://api.openai.com"
 	const custom = "https://example.test/proxy"
 	channels := []Channel{
-		{Id: 1, Type: 1, Name: "test", Group: "default", Models: "m"},
+		{Id: 1, Type: 1, Name: "test", Group: "1", Models: "m"},
 		{Id: 2, Type: 1, Name: "test", Tag: common.GetPointer("\t"), BaseURL: common.GetPointer(custom)},
 		{Id: 3, Type: 8, Name: "test", Tag: common.GetPointer(custom), Remark: common.GetPointer("manual")},
 		{Id: 4, Type: 8, Name: "test"},

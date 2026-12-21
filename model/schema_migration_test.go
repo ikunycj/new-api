@@ -52,7 +52,7 @@ func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	assert.True(t, db.Migrator().HasIndex(&ChannelIQTestRun{}, "idx_group_iq_latest"))
 	groups, err := loadPricingGroupConfiguration(db)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]int{"default": 58, "vip": 58, "svip": 58}, groups.GroupLogoTypes)
+	assert.Equal(t, map[string]int{"1": 58, "2": 58, "3": 58}, groups.GroupLogoTypes)
 }
 
 func TestMigrateLogSchemaAddsProjectionTablesWithoutResettingProgress(t *testing.T) {
@@ -72,4 +72,23 @@ func TestMigrateLogSchemaAddsProjectionTablesWithoutResettingProgress(t *testing
 	var after usageProgress
 	require.NoError(t, LOG_DB.First(&after, before.ID).Error)
 	assert.Equal(t, before, after)
+}
+
+func TestRemoveChannelMonitorVisiblePostgres(t *testing.T) {
+	setupUsageDatabases(t, false)
+	require.NoError(t, CreateMainSchema(DB))
+	require.False(t, DB.Migrator().HasColumn(&ChannelMonitor{}, "visible"))
+	require.NoError(t, DB.Exec(`ALTER TABLE channel_monitors ADD COLUMN visible boolean NOT NULL;
+	INSERT INTO channel_monitors (pricing_group_id,test_model,interval_seconds,timeout_seconds,enabled,visible)
+	VALUES (1,'enabled',60,15,true,false),(2,'disabled',60,15,false,true)`).Error)
+	require.ErrorContains(t, MigrateMainSchema(DB), "remove-channel-monitor-visible.sql")
+	sql, err := os.ReadFile("../scripts/remove-channel-monitor-visible.sql")
+	require.NoError(t, err)
+	require.NoError(t, DB.Exec(string(sql)).Error)
+	require.NoError(t, MigrateMainSchema(DB))
+	assert.False(t, DB.Migrator().HasColumn(&ChannelMonitor{}, "visible"))
+	list, err := ListChannelMonitors(true)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, "enabled", list[0].TestModel)
 }

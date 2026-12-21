@@ -19,7 +19,7 @@ import (
 func setupConsoleSources(t *testing.T, split bool) {
 	t.Helper()
 	setupUsageDatabases(t, split)
-	require.NoError(t, DB.AutoMigrate(&Token{}, &Channel{}, &User{}, &TopUp{}, &UsageIncident{}, &ChannelCostEntry{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
+	require.NoError(t, DB.AutoMigrate(&Token{}, &ChannelPricingGroup{}, &PricingGroup{}, &Channel{}, &User{}, &TopUp{}, &UsageIncident{}, &ChannelCostEntry{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &BillingGroupRoute{}, &BillingGroupChannel{}))
 	require.NoError(t, CreateLogSchema(LOG_DB, time.Unix(usageTestDay(), 0)))
 }
 

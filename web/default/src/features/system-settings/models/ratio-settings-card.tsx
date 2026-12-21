@@ -18,7 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { isAxiosError } from 'axios'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -28,12 +27,10 @@ import * as z from 'zod'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-import { resetModelRatios, updatePricingGroupConfiguration } from '../api'
+import { resetModelRatios } from '../api'
 import { SettingsPageTitleStatusPortal } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
-import type { UpdateOptionResponse } from '../types'
-import { canonicalizeJson } from './global-settings-form'
 import { GroupRatioForm } from './group-ratio-form'
 import { ModelRatioForm } from './model-ratio-form'
 import { ToolPriceSettings } from './tool-price-settings'
@@ -121,75 +118,7 @@ const createModelSchema = (t: Translate) =>
     BillingExpr: createJsonStringField(t),
   })
 
-const createGroupSchema = (t: Translate) =>
-  z.object({
-    GroupRatio: createJsonStringField(t),
-    PricingGroupType: createJsonStringField(t),
-    PricingGroupLogoType: createJsonStringField(t, {
-      predicate: (value) =>
-        typeof value === 'object' &&
-        value !== null &&
-        !Array.isArray(value) &&
-        Object.values(value).every(
-          (logoType) =>
-            typeof logoType === 'number' &&
-            Number.isInteger(logoType) &&
-            logoType > 0
-        ),
-    }),
-    PricingGroupEnabled: createJsonStringField(t, {
-      predicate: (value) =>
-        typeof value === 'object' &&
-        value !== null &&
-        !Array.isArray(value) &&
-        Object.values(value).every((enabled) => typeof enabled === 'boolean'),
-    }),
-    PricingGroupDisplayName: createJsonStringField(t, {
-      predicate: (value) =>
-        typeof value === 'object' &&
-        value !== null &&
-        !Array.isArray(value) &&
-        Object.values(value).every(
-          (displayName) => typeof displayName === 'string'
-        ),
-    }),
-    PricingGroupRemark: createJsonStringField(t, {
-      predicate: (value) =>
-        typeof value === 'object' &&
-        value !== null &&
-        !Array.isArray(value) &&
-        Object.values(value).every((remark) => typeof remark === 'string'),
-    }),
-    PricingGroupModelAllowlist: createJsonStringField(t, {
-      predicate: (value) =>
-        typeof value === 'object' &&
-        value !== null &&
-        !Array.isArray(value) &&
-        Object.values(value).every(
-          (models) =>
-            Array.isArray(models) &&
-            models.length > 0 &&
-            models.every(
-              (model) => typeof model === 'string' && model.trim() !== ''
-            )
-        ),
-    }),
-    PricingGroupOrder: createJsonStringField(t, {
-      predicate: (value) =>
-        Array.isArray(value) && value.every((item) => typeof item === 'string'),
-    }),
-    PricingGroupRetryPolicy: createJsonStringField(t, {
-      predicate: (value) =>
-        typeof value === 'object' && value !== null && !Array.isArray(value),
-    }),
-    PricingGroupRoutingStrategy: createJsonStringField(t, {
-      predicate: (value) =>
-        typeof value === 'object' && value !== null && !Array.isArray(value),
-    }),
-  })
-
 type ModelFormValues = z.infer<ReturnType<typeof createModelSchema>>
-type GroupFormValues = z.infer<ReturnType<typeof createGroupSchema>>
 type RatioTabId =
   | 'models'
   | 'unset-models'
@@ -199,7 +128,6 @@ type RatioTabId =
 
 type RatioSettingsCardProps = {
   modelDefaults: ModelFormValues
-  groupDefaults: GroupFormValues
   toolPricesDefault: string
   titleKey?: string
   visibleTabs?: RatioTabId[]
@@ -207,7 +135,6 @@ type RatioSettingsCardProps = {
 
 export function RatioSettingsCard({
   modelDefaults,
-  groupDefaults,
   toolPricesDefault,
   titleKey = 'Pricing Ratios',
   visibleTabs = ['models', 'groups', 'tool-prices', 'upstream-sync'],
@@ -232,10 +159,6 @@ export function RatioSettingsCard({
       toast.error(error.message || t('Failed to reset model ratios'))
     },
   })
-  const { mutateAsync: savePricingGroupConfiguration } = useMutation({
-    mutationFn: updatePricingGroupConfiguration,
-  })
-
   const initialModelValues = {
     ModelPrice: normalizeJsonString(modelDefaults.ModelPrice),
     ModelRatio: normalizeJsonString(modelDefaults.ModelRatio),
@@ -254,32 +177,7 @@ export function RatioSettingsCard({
   const modelNormalizedDefaults = useRef(initialModelValues)
   const [savedModelValues, setSavedModelValues] = useState(initialModelValues)
 
-  const initialGroupValues = {
-    GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
-    PricingGroupType: normalizeJsonString(groupDefaults.PricingGroupType),
-    PricingGroupLogoType: normalizeJsonString(
-      groupDefaults.PricingGroupLogoType
-    ),
-    PricingGroupEnabled: normalizeJsonString(groupDefaults.PricingGroupEnabled),
-    PricingGroupDisplayName: normalizeJsonString(
-      groupDefaults.PricingGroupDisplayName
-    ),
-    PricingGroupRemark: normalizeJsonString(groupDefaults.PricingGroupRemark),
-    PricingGroupModelAllowlist: canonicalizeJson(
-      groupDefaults.PricingGroupModelAllowlist
-    ),
-    PricingGroupOrder: normalizeJsonString(groupDefaults.PricingGroupOrder),
-    PricingGroupRetryPolicy: normalizeJsonString(
-      groupDefaults.PricingGroupRetryPolicy
-    ),
-    PricingGroupRoutingStrategy: normalizeJsonString(
-      groupDefaults.PricingGroupRoutingStrategy
-    ),
-  }
-  const groupNormalizedDefaults = useRef(initialGroupValues)
-  const [savedGroupValues, setSavedGroupValues] = useState(initialGroupValues)
   const modelSchema = useMemo(() => createModelSchema(t), [t])
-  const groupSchema = useMemo(() => createGroupSchema(t), [t])
 
   const modelForm = useForm<ModelFormValues>({
     resolver: zodResolver(modelSchema),
@@ -298,37 +196,6 @@ export function RatioSettingsCard({
       ),
       BillingMode: formatJsonForTextarea(modelDefaults.BillingMode),
       BillingExpr: formatJsonForTextarea(modelDefaults.BillingExpr),
-    },
-  })
-
-  const groupForm = useForm<GroupFormValues>({
-    resolver: zodResolver(groupSchema),
-    mode: 'onChange',
-    defaultValues: {
-      GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
-      PricingGroupType: formatJsonForTextarea(groupDefaults.PricingGroupType),
-      PricingGroupLogoType: formatJsonForTextarea(
-        groupDefaults.PricingGroupLogoType
-      ),
-      PricingGroupEnabled: formatJsonForTextarea(
-        groupDefaults.PricingGroupEnabled
-      ),
-      PricingGroupDisplayName: formatJsonForTextarea(
-        groupDefaults.PricingGroupDisplayName
-      ),
-      PricingGroupRemark: formatJsonForTextarea(
-        groupDefaults.PricingGroupRemark
-      ),
-      PricingGroupModelAllowlist: formatJsonForTextarea(
-        groupDefaults.PricingGroupModelAllowlist
-      ),
-      PricingGroupOrder: formatJsonForTextarea(groupDefaults.PricingGroupOrder),
-      PricingGroupRetryPolicy: formatJsonForTextarea(
-        groupDefaults.PricingGroupRetryPolicy
-      ),
-      PricingGroupRoutingStrategy: formatJsonForTextarea(
-        groupDefaults.PricingGroupRoutingStrategy
-      ),
     },
   })
 
@@ -366,61 +233,6 @@ export function RatioSettingsCard({
       BillingExpr: formatJsonForTextarea(modelDefaults.BillingExpr),
     })
   }, [modelDefaults, modelForm])
-
-  useEffect(() => {
-    groupNormalizedDefaults.current = {
-      GroupRatio: normalizeJsonString(groupDefaults.GroupRatio),
-      PricingGroupType: normalizeJsonString(groupDefaults.PricingGroupType),
-      PricingGroupLogoType: normalizeJsonString(
-        groupDefaults.PricingGroupLogoType
-      ),
-      PricingGroupEnabled: normalizeJsonString(
-        groupDefaults.PricingGroupEnabled
-      ),
-      PricingGroupDisplayName: normalizeJsonString(
-        groupDefaults.PricingGroupDisplayName
-      ),
-      PricingGroupRemark: normalizeJsonString(groupDefaults.PricingGroupRemark),
-      PricingGroupModelAllowlist: canonicalizeJson(
-        groupDefaults.PricingGroupModelAllowlist
-      ),
-      PricingGroupOrder: normalizeJsonString(groupDefaults.PricingGroupOrder),
-      PricingGroupRetryPolicy: normalizeJsonString(
-        groupDefaults.PricingGroupRetryPolicy
-      ),
-      PricingGroupRoutingStrategy: normalizeJsonString(
-        groupDefaults.PricingGroupRoutingStrategy
-      ),
-    }
-    setSavedGroupValues(groupNormalizedDefaults.current)
-
-    groupForm.reset({
-      GroupRatio: formatJsonForTextarea(groupDefaults.GroupRatio),
-      PricingGroupType: formatJsonForTextarea(groupDefaults.PricingGroupType),
-      PricingGroupLogoType: formatJsonForTextarea(
-        groupDefaults.PricingGroupLogoType
-      ),
-      PricingGroupEnabled: formatJsonForTextarea(
-        groupDefaults.PricingGroupEnabled
-      ),
-      PricingGroupDisplayName: formatJsonForTextarea(
-        groupDefaults.PricingGroupDisplayName
-      ),
-      PricingGroupRemark: formatJsonForTextarea(
-        groupDefaults.PricingGroupRemark
-      ),
-      PricingGroupModelAllowlist: formatJsonForTextarea(
-        groupDefaults.PricingGroupModelAllowlist
-      ),
-      PricingGroupOrder: formatJsonForTextarea(groupDefaults.PricingGroupOrder),
-      PricingGroupRetryPolicy: formatJsonForTextarea(
-        groupDefaults.PricingGroupRetryPolicy
-      ),
-      PricingGroupRoutingStrategy: formatJsonForTextarea(
-        groupDefaults.PricingGroupRoutingStrategy
-      ),
-    })
-  }, [groupDefaults, groupForm])
 
   const saveModelRatios = useCallback(
     async (values: ModelFormValues) => {
@@ -465,86 +277,6 @@ export function RatioSettingsCard({
     [t, updateOption]
   )
 
-  const saveGroupRatios = useCallback(
-    async (values: GroupFormValues) => {
-      const normalized = {
-        GroupRatio: normalizeJsonString(values.GroupRatio),
-        PricingGroupType: normalizeJsonString(values.PricingGroupType),
-        PricingGroupLogoType: normalizeJsonString(values.PricingGroupLogoType),
-        PricingGroupEnabled: normalizeJsonString(values.PricingGroupEnabled),
-        PricingGroupDisplayName: normalizeJsonString(
-          values.PricingGroupDisplayName
-        ),
-        PricingGroupRemark: normalizeJsonString(values.PricingGroupRemark),
-        PricingGroupModelAllowlist: canonicalizeJson(
-          values.PricingGroupModelAllowlist
-        ),
-        PricingGroupOrder: normalizeJsonString(values.PricingGroupOrder),
-        PricingGroupRetryPolicy: normalizeJsonString(
-          values.PricingGroupRetryPolicy
-        ),
-        PricingGroupRoutingStrategy: normalizeJsonString(
-          values.PricingGroupRoutingStrategy
-        ),
-      }
-
-      const updates = (
-        Object.keys(normalized) as Array<keyof typeof normalized>
-      ).filter(
-        (key) => normalized[key] !== groupNormalizedDefaults.current[key]
-      )
-
-      if (updates.length === 0) return
-
-      try {
-        const result = await savePricingGroupConfiguration({
-          group_ratio: normalized.GroupRatio,
-          pricing_group_type: normalized.PricingGroupType,
-          pricing_group_logo_type: normalized.PricingGroupLogoType,
-          pricing_group_enabled: normalized.PricingGroupEnabled,
-          pricing_group_display_name: normalized.PricingGroupDisplayName,
-          pricing_group_remark: normalized.PricingGroupRemark,
-          pricing_group_model_allowlist: updates.includes(
-            'PricingGroupModelAllowlist'
-          )
-            ? normalized.PricingGroupModelAllowlist
-            : undefined,
-          pricing_group_order: normalized.PricingGroupOrder,
-          pricing_group_retry_policy: normalized.PricingGroupRetryPolicy,
-          pricing_group_routing_strategy:
-            normalized.PricingGroupRoutingStrategy,
-        })
-        if (!result.success) {
-          return result.message || '保存定价分组失败，请重试。'
-        }
-      } catch (error) {
-        return (
-          (isAxiosError<UpdateOptionResponse>(error) &&
-            error.response?.data?.message) ||
-          '保存定价分组失败，请重试。'
-        )
-      }
-
-      groupNormalizedDefaults.current = normalized
-      setSavedGroupValues(normalized)
-
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['system-options'] }),
-        queryClient.invalidateQueries({ queryKey: ['channel-monitors'] }),
-        queryClient.invalidateQueries({ queryKey: ['group-status'] }),
-        queryClient.invalidateQueries({ queryKey: ['pricing'] }),
-        queryClient.invalidateQueries({ queryKey: ['pricing-groups'] }),
-        queryClient.invalidateQueries({ queryKey: ['pricing-group-metrics'] }),
-        queryClient.invalidateQueries({ queryKey: ['user-groups'] }),
-        queryClient.invalidateQueries({ queryKey: ['user-models'] }),
-        queryClient.invalidateQueries({ queryKey: ['api-key-model-catalog'] }),
-      ])
-
-      toast.success('定价分组设置已保存')
-    },
-    [queryClient, savePricingGroupConfiguration]
-  )
-
   const handleResetRatios = useCallback(() => {
     setConfirmOpen(true)
   }, [])
@@ -586,13 +318,7 @@ export function RatioSettingsCard({
       )
     }
     if (tab === 'groups') {
-      return (
-        <GroupRatioForm
-          form={groupForm}
-          savedGroupRatio={savedGroupValues.GroupRatio}
-          onSave={saveGroupRatios}
-        />
-      )
+      return <GroupRatioForm />
     }
     if (tab === 'tool-prices') {
       return <ToolPriceSettings defaultValue={toolPricesDefault} />

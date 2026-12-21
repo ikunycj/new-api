@@ -72,7 +72,6 @@ const USER_GROUP_QUERY_KEY = ['admin', 'user-groups'] as const
 type UpdateUserGroupVariables = {
   group: UserGroupSummary
   request: UpdateUserGroupRequest
-  closeDialog: boolean
 }
 
 export function UserGroupManagementSection() {
@@ -91,7 +90,9 @@ export function UserGroupManagementSection() {
   const openEditDialog = (group: UserGroupSummary) => {
     const selectedGroups = group.pricing_groups ?? []
     const isAll =
-      group.pricing_groups_all === true || selectedGroups.includes('*')
+      group.pricing_groups_all === true ||
+      selectedGroups.includes('*') ||
+      selectedGroups.length === 0
     setEditName(group.name)
     setTopupRatio(String(group.topup_ratio ?? 1))
     setAllPricingGroups(isAll)
@@ -156,7 +157,7 @@ export function UserGroupManagementSection() {
   const updateMutation = useMutation({
     mutationFn: (variables: UpdateUserGroupVariables) =>
       updateUserGroup(variables.group.name, variables.request),
-    onSuccess: async (updatedGroup, variables) => {
+    onSuccess: async (updatedGroup) => {
       queryClient.setQueryData<UserGroupSummary[]>(
         USER_GROUP_QUERY_KEY,
         (groups) =>
@@ -170,7 +171,7 @@ export function UserGroupManagementSection() {
               : group
           )
       )
-      if (variables.closeDialog) setEditTarget(null)
+      setEditTarget(null)
       toast.success('用户分组已更新')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: USER_GROUP_QUERY_KEY }),
@@ -225,7 +226,6 @@ export function UserGroupManagementSection() {
         pricing_groups: allPricingGroups ? ['*'] : pricingGroups,
         pricing_groups_all: allPricingGroups,
       },
-      closeDialog: true,
     })
   }
 
@@ -260,36 +260,19 @@ export function UserGroupManagementSection() {
             <TableHead>普通定价分组</TableHead>
             <TableHead>创建时间</TableHead>
             <TableHead>修改时间</TableHead>
-            <TableHead className='text-right'>操作</TableHead>
+            <TableHead className='bg-card sticky right-0 z-10 w-32 text-right shadow-[-6px_0_10px_-8px_var(--foreground)]'>
+              操作
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {groupsQuery.data.map((group) => (
             <UserGroupTableRow
-              key={JSON.stringify([
-                group.id,
-                group.name,
-                group.topup_ratio,
-                group.pricing_groups_all === true,
-                group.pricing_groups ?? [],
-              ])}
+              key={group.id}
               group={group}
-              pricingGroupOptions={pricingGroupOptions}
-              pricingGroupsUnavailable={
-                pricingGroupsQuery.isLoading || pricingGroupsQuery.isError
-              }
+              pricingGroupLabels={pricingGroupsQuery.data?.displayNames ?? {}}
+              normalPricingGroups={pricingGroupOptions}
               disabled={updateMutation.isPending}
-              saving={
-                updateMutation.isPending &&
-                updateMutation.variables?.group.id === group.id
-              }
-              onUpdate={(request) =>
-                updateMutation.mutateAsync({
-                  group,
-                  request,
-                  closeDialog: false,
-                })
-              }
               onEdit={() => openEditDialog(group)}
               onDelete={() => setDeleteTarget(group)}
             />

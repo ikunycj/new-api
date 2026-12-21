@@ -41,17 +41,33 @@ export type UpdateOptionResponse = {
   message: string
 }
 
-export type PricingGroupConfigurationRequest = {
-  group_ratio: string
-  pricing_group_type: string
-  pricing_group_logo_type: string
-  pricing_group_enabled: string
-  pricing_group_display_name: string
-  pricing_group_order: string
-  pricing_group_retry_policy: string
-  pricing_group_routing_strategy: string
-  pricing_group_remark: string
-  pricing_group_model_allowlist?: string
+export type PricingGroupCatalog = {
+  groups: {
+    id: number
+    name: string
+    description: string
+    group_type: 'normal' | 'subscription'
+    logo_type: number
+    enabled: boolean
+    ratio: number
+    retry_mode: 'fixed' | 'follow_channels'
+    retry_times: number
+    strategy_id: string
+    model_allowlist: string[] | null
+  }[]
+  strategies: Record<string, PricingGroupRoutingStrategy>
+}
+
+export type PricingGroupRoutingStrategy = {
+  name: string
+  min_price_multiplier: number | null
+  max_price_multiplier: number | null
+  price_weight: number
+  availability_weight: number
+  load_weight: number
+  ttft_weight: number
+  recent_test_ttft_weight: number
+  iq_test_confidence_weight: number
 }
 
 export type ConfirmPaymentComplianceResponse = {
@@ -233,10 +249,6 @@ export type ModelSettings = {
   'billing_setting.billing_mode': string
   'billing_setting.billing_expr': string
   'tool_price_setting.prices': string
-  GroupRatio: string
-  PricingGroupOrder: string
-  PricingGroupRetryPolicy: string
-  PricingGroupRoutingStrategy: string
   ChannelDisableThreshold: string
   AutomaticDisableChannelEnabled: boolean
   AutomaticDisableKeywords: string
@@ -278,16 +290,6 @@ export type BillingSettings = {
   'billing_setting.billing_mode': string
   'billing_setting.billing_expr': string
   'tool_price_setting.prices': string
-  GroupRatio: string
-  PricingGroupType: string
-  PricingGroupLogoType: string
-  PricingGroupEnabled: string
-  PricingGroupDisplayName: string
-  PricingGroupRemark: string
-  PricingGroupModelAllowlist: string
-  PricingGroupOrder: string
-  PricingGroupRetryPolicy: string
-  PricingGroupRoutingStrategy: string
   PayAddress: string
   EpayId: string
   EpayKey: string

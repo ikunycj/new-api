@@ -24,7 +24,7 @@ func TestChannelStatusNotificationSettingPersists(t *testing.T) {
 		Name:   "notification-test",
 		Key:    "channel-key",
 		Models: "gpt-4o",
-		Group:  "default",
+		Group:  "1",
 		Status: common.ChannelStatusEnabled,
 	}
 	require.NoError(t, DB.Create(&channel).Error)
@@ -123,7 +123,7 @@ func TestChannelEditPreservesLatestIQProbeResult(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &Channel{}, &Ability{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &ChannelIQTestRun{})
 	testModel := "model-b"
 	channel := Channel{
-		Key: "test-key", Models: testModel, Group: "default", TestModel: &testModel,
+		Key: "test-key", Models: testModel, Group: "1", TestModel: &testModel,
 		IQProbeEnabled: true, IQAutoDisableDegraded: true, OtherInfo: `{"provider":{"id":9007199254740995}}`,
 	}
 	require.NoError(t, channel.Insert())
@@ -171,8 +171,8 @@ func TestSuccessfulManualIQTestRecoversDegradedChannel(t *testing.T) {
 	}
 	require.NoError(t, DB.Create(&channels).Error)
 	require.NoError(t, DB.Create(&[]Ability{
-		{ChannelId: 20, Group: "test", Model: testModel, Enabled: false},
-		{ChannelId: 21, Group: "test", Model: testModel, Enabled: false},
+		{ChannelId: 20, Group: "2", Model: testModel, Enabled: false},
+		{ChannelId: 21, Group: "2", Model: testModel, Enabled: false},
 	}).Error)
 
 	stored, changed, err := CompleteManualChannelIQTest(context.Background(), scoredTestRun(20, testModel), "", &ChannelIQProbeAnalysis{
@@ -226,7 +226,7 @@ func TestCompleteChannelIQProbeAutoDisablesDegradedUntilAHealthyIQProbe(t *testi
 		IQAutoDisableDegraded: true,
 	}
 	require.NoError(t, DB.Create(&channel).Error)
-	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: testModel, Enabled: true}).Error)
+	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: testModel, Enabled: true}).Error)
 	lease := common.GetTimestamp() + 300
 	require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, IQLeaseUntil: lease}).Error)
 
@@ -299,7 +299,7 @@ func TestFingerprintModelAliasesApplyToManualAndScheduledIQTests(t *testing.T) {
 		IQAutoDisableDegraded: true,
 	}
 	require.NoError(t, DB.Create(&channel).Error)
-	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: testModel, Enabled: true}).Error)
+	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: testModel, Enabled: true}).Error)
 	lease := common.GetTimestamp() + 300
 	require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, IQLeaseUntil: lease}).Error)
 	analysis := &ChannelIQProbeAnalysis{
@@ -362,9 +362,9 @@ func TestEligibleChannelsIncludeIQConfidenceForDynamicRouting(t *testing.T) {
 		Status:    common.ChannelStatusEnabled,
 	}
 	require.NoError(t, DB.Create(&channel).Error)
-	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: "shared-model", Enabled: true}).Error)
+	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: "shared-model", Enabled: true}).Error)
 
-	candidates, err := GetEligibleChannels("test", "shared-model", "", nil)
+	candidates, err := GetEligibleChannels("2", "shared-model", "", nil)
 	require.NoError(t, err)
 	require.Len(t, candidates, 1)
 	require.NotNil(t, candidates[0].IQTestConfidence)
@@ -399,7 +399,7 @@ func TestCompleteChannelProbeUsesCurrentStatusAndUnifiedPeriod(t *testing.T) {
 			t.Cleanup(func() { common.AutomaticDisableChannelEnabled = previousAutoDisable })
 			channel := Channel{Id: 11, Status: tc.status, AutoProbeEnabled: &tc.autoProbe, AutoBan: common.GetPointer(0), ProbePeriodMinutes: 2}
 			require.NoError(t, DB.Create(&channel).Error)
-			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: "gpt-4o", Enabled: tc.status == common.ChannelStatusEnabled}).Error)
+			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: "gpt-4o", Enabled: tc.status == common.ChannelStatusEnabled}).Error)
 			now := common.GetTimestamp()
 			require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, LeaseUntil: now + 300}).Error)
 			stored, changed, err := CompleteChannelProbe(context.Background(), channel.Id, ChannelProbeHistory{Success: tc.success, ErrorMessage: "probe failed", LatencyMs: 42}, now+300, "")
@@ -505,7 +505,7 @@ func TestChannelTestRecoveryUsesCurrentPolicyAndPreservesProbeState(t *testing.T
 			t.Cleanup(func() { common.MemoryCacheEnabled = previousCache })
 			channel := Channel{Id: 24, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
 			require.NoError(t, DB.Create(&channel).Error)
-			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: "gpt-4o"}).Error)
+			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: "gpt-4o"}).Error)
 			state := ChannelProbeState{ChannelID: channel.Id, LastProbeAt: 500, LeaseUntil: 800}
 			require.NoError(t, DB.Create(&state).Error)
 			// 请求开始后修改状态/策略，恢复必须以最新持久化值为准。
@@ -557,7 +557,7 @@ func TestChannelProbeAndManualRecoveryPreserveMultiKeyIsolation(t *testing.T) {
 					ChannelInfo: ChannelInfo{IsMultiKey: true, MultiKeySize: 2, MultiKeyStatusList: tc.statuses,
 						MultiKeyDisabledReason: map[int]string{1: "isolated"}, MultiKeyDisabledTime: map[int]int64{1: 123}}}
 				require.NoError(t, DB.Create(&channel).Error)
-				require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: "gpt-4o"}).Error)
+				require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: "gpt-4o"}).Error)
 				lease := common.GetTimestamp() + 300
 				require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, LeaseUntil: lease}).Error)
 				var changed bool
@@ -589,7 +589,7 @@ func TestChannelProbeFailureDisablesMultiKeyChannelWithoutChangingKeys(t *testin
 	channel := Channel{Id: 26, Key: "first\nsecond", Status: common.ChannelStatusEnabled, AutoProbeEnabled: common.GetPointer(true),
 		ChannelInfo: ChannelInfo{IsMultiKey: true, MultiKeySize: 2, MultiKeyStatusList: map[int]int{1: common.ChannelStatusManuallyDisabled}}}
 	require.NoError(t, DB.Create(&channel).Error)
-	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: "gpt-4o", Enabled: true}).Error)
+	require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: "gpt-4o", Enabled: true}).Error)
 	lease := common.GetTimestamp() + 300
 	require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, LeaseUntil: lease}).Error)
 	stored, changed, err := CompleteChannelProbe(context.Background(), channel.Id, ChannelProbeHistory{ErrorMessage: "final failure"}, lease, "first")
@@ -610,7 +610,7 @@ func TestChannelRecoveryRollsBackStatusWhenAbilityUpdateFails(t *testing.T) {
 			require.NoError(t, DB.Exec(`ALTER TABLE abilities ADD CONSTRAINT keep_disabled CHECK (NOT enabled)`).Error)
 			channel := Channel{Id: 27, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
 			require.NoError(t, DB.Create(&channel).Error)
-			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: "gpt-4o"}).Error)
+			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: "gpt-4o"}).Error)
 			state := ChannelProbeState{ChannelID: channel.Id, LeaseUntil: common.GetTimestamp() + 300}
 			require.NoError(t, DB.Create(&state).Error)
 			var changed bool
@@ -647,7 +647,7 @@ func TestChannelRecoveryRefreshesCachedRoutingStatus(t *testing.T) {
 				common.MemoryCacheEnabled = previousCache
 				channelsIDM, group2model2channels, channel2advancedCustomConfig = previousChannels, previousGroups, previousConfigs
 			})
-			channel := Channel{Id: 30, Key: "first", Group: "test", Models: "gpt-4o", Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
+			channel := Channel{Id: 30, Key: "first", Group: "2", Models: "gpt-4o", Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
 			require.NoError(t, channel.Insert())
 			SyncChannelCacheEntry(&channel)
 			var changed bool
@@ -664,7 +664,7 @@ func TestChannelRecoveryRefreshesCachedRoutingStatus(t *testing.T) {
 			cached, err := CacheGetChannel(channel.Id)
 			require.NoError(t, err)
 			assert.Equal(t, common.ChannelStatusEnabled, cached.Status)
-			eligible, err := GetEligibleChannels("test", "gpt-4o", "", nil)
+			eligible, err := GetEligibleChannels("2", "gpt-4o", "", nil)
 			require.NoError(t, err)
 			require.Len(t, eligible, 1)
 			assert.Equal(t, channel.Id, eligible[0].Id)
@@ -729,10 +729,11 @@ func TestChannelRecoveryHoldsRowLockUntilStatusAndAbilitiesCommit(t *testing.T) 
 			require.NoError(t, other.Exec(`SET search_path TO "`+schema+`"`).Error)
 			DB, common.MemoryCacheEnabled = db, false
 			common.SetMainDatabaseType(common.DatabaseTypePostgreSQL)
-			require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}, &ChannelProbeState{}, &ChannelProbeHistory{}))
+			require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}, &ChannelProbeState{}, &ChannelProbeHistory{}, &PricingGroup{}, &ChannelPricingGroup{}))
+			require.NoError(t, DB.Create(&PricingGroup{Id: 2, Name: "test", GroupType: "normal", Enabled: true}).Error)
 			channel := Channel{Id: 29, Status: common.ChannelStatusAutoDisabled, AutoProbeEnabled: common.GetPointer(true)}
 			require.NoError(t, DB.Create(&channel).Error)
-			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "test", Model: "gpt-4o"}).Error)
+			require.NoError(t, DB.Create(&Ability{ChannelId: channel.Id, Group: "2", Model: "gpt-4o"}).Error)
 			lease := common.GetTimestamp() + 300
 			require.NoError(t, DB.Create(&ChannelProbeState{ChannelID: channel.Id, LeaseUntil: lease}).Error)
 			readCurrent, release, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})

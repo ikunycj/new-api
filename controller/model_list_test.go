@@ -56,6 +56,10 @@ func setupModelListControllerTestDB(t *testing.T) *gorm.DB {
 	model.LOG_DB = db
 
 	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Channel{}, &model.Ability{}, &model.BillingGroupRoute{}, &model.BillingGroupChannel{}, &model.Model{}, &model.Vendor{}))
+	setupGroupReferences(t, db, "default", "vip", "first", "second", "foreign", "claude-low", "openai-low")
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios)) })
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1,"2":1,"3":1,"4":1,"5":1,"6":1,"7":1}`))
 
 	t.Cleanup(func() {
 		sqlDB, err := db.DB()
@@ -144,7 +148,7 @@ func TestListModelsReturnsEmptyAnthropicPage(t *testing.T) {
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroup, "1")
 
 	ListModels(ctx, constant.ChannelTypeAnthropic)
 
@@ -181,7 +185,7 @@ func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
 	t.Cleanup(func() {
 		require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
 	})
-	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"default":["zz-default-only-model"]}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"1":["zz-default-only-model"]}`))
 	require.NoError(t, db.Create(&model.User{
 		Id:       1002,
 		Username: "playground-model-user",
@@ -191,14 +195,14 @@ func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
 	}).Error)
 	require.NoError(t, db.Create(&model.Channel{Id: 1, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: "zz-default-only-model", ChannelId: 1, Enabled: true},
-		{Group: "default", Model: "zz-default-blocked-model", ChannelId: 1, Enabled: true},
-		{Group: "default", Model: "zz-disabled-model", ChannelId: 1, Enabled: false},
+		{Group: "1", Model: "zz-default-only-model", ChannelId: 1, Enabled: true},
+		{Group: "1", Model: "zz-default-blocked-model", ChannelId: 1, Enabled: true},
+		{Group: "1", Model: "zz-disabled-model", ChannelId: 1, Enabled: false},
 	}).Error)
 
 	defaultRecorder := httptest.NewRecorder()
 	defaultContext, _ := gin.CreateTestContext(defaultRecorder)
-	defaultContext.Request = httptest.NewRequest(http.MethodGet, "/api/user/models?group=default", nil)
+	defaultContext.Request = httptest.NewRequest(http.MethodGet, "/api/user/models?group=1", nil)
 	defaultContext.Set("id", 1002)
 
 	GetUserModels(defaultContext)
@@ -208,7 +212,7 @@ func TestGetUserModelsFiltersByRequestedGroup(t *testing.T) {
 
 	vipRecorder := httptest.NewRecorder()
 	vipContext, _ := gin.CreateTestContext(vipRecorder)
-	vipContext.Request = httptest.NewRequest(http.MethodGet, "/api/user/models?group=vip", nil)
+	vipContext.Request = httptest.NewRequest(http.MethodGet, "/api/user/models?group=2", nil)
 	vipContext.Set("id", 1002)
 
 	GetUserModels(vipContext)
@@ -237,10 +241,10 @@ func TestListModelsIncludesTieredBillingModel(t *testing.T) {
 	}).Error)
 	require.NoError(t, db.Create(&model.Channel{Id: 1, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: "zz-tiered-visible-model", ChannelId: 1, Enabled: true},
-		{Group: "default", Model: "zz-tiered-empty-expr-model", ChannelId: 1, Enabled: true},
-		{Group: "default", Model: "zz-tiered-missing-expr-model", ChannelId: 1, Enabled: true},
-		{Group: "default", Model: "zz-unpriced-model", ChannelId: 1, Enabled: true},
+		{Group: "1", Model: "zz-tiered-visible-model", ChannelId: 1, Enabled: true},
+		{Group: "1", Model: "zz-tiered-empty-expr-model", ChannelId: 1, Enabled: true},
+		{Group: "1", Model: "zz-tiered-missing-expr-model", ChannelId: 1, Enabled: true},
+		{Group: "1", Model: "zz-unpriced-model", ChannelId: 1, Enabled: true},
 	}).Error)
 
 	recorder := httptest.NewRecorder()
@@ -298,7 +302,7 @@ func TestListModelsUsesAdvancedCustomEndpointTypesFromPricingCache(t *testing.T)
 		Key:    "advanced-custom-key",
 		Status: common.ChannelStatusEnabled,
 		Name:   "advanced-custom-channel",
-		Group:  "default",
+		Group:  "1",
 		Models: "gemini-3.5-flash",
 	}
 	channel.SetOtherSettings(dto.ChannelOtherSettings{
@@ -319,7 +323,7 @@ func TestListModelsUsesAdvancedCustomEndpointTypesFromPricingCache(t *testing.T)
 	})
 	require.NoError(t, db.Create(channel).Error)
 	require.NoError(t, db.Create(&model.Ability{
-		Group:     "default",
+		Group:     "1",
 		Model:     "gemini-3.5-flash",
 		ChannelId: 701,
 		Enabled:   true,
@@ -364,8 +368,8 @@ func TestListModelsScopesEndpointTypesToOwnerGroups(t *testing.T) {
 		},
 	}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: modelName, ChannelId: 801, Enabled: true},
-		{Group: "vip", Model: modelName, ChannelId: 802, Enabled: true},
+		{Group: "1", Model: modelName, ChannelId: 801, Enabled: true},
+		{Group: "2", Model: modelName, ChannelId: 802, Enabled: true},
 	}).Error)
 
 	model.InvalidatePricingCache()
@@ -375,7 +379,7 @@ func TestListModelsScopesEndpointTypesToOwnerGroups(t *testing.T) {
 	defaultContext, _ := gin.CreateTestContext(defaultRecorder)
 	defaultContext.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	common.SetContextKey(defaultContext, constant.ContextKeyUserGroup, "default")
-	common.SetContextKey(defaultContext, constant.ContextKeyTokenGroup, "default")
+	common.SetContextKey(defaultContext, constant.ContextKeyTokenGroup, "1")
 
 	ListModels(defaultContext, constant.ChannelTypeOpenAI)
 
@@ -404,11 +408,11 @@ func TestListModelsUsesOrderedTokenCandidatesForUnionAndOwner(t *testing.T) {
 		{Id: 813, Type: constant.ChannelTypeOpenAI, Name: "second-openai", Status: common.ChannelStatusEnabled},
 	}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "claude-low", Model: sharedModel, ChannelId: 811, Enabled: true},
-		{Group: "claude-low", Model: sharedModel, ChannelId: 812, Enabled: true},
-		{Group: "claude-low", Model: firstOnlyModel, ChannelId: 812, Enabled: true},
-		{Group: "openai-low", Model: sharedModel, ChannelId: 813, Enabled: true},
-		{Group: "openai-low", Model: secondOnlyModel, ChannelId: 813, Enabled: true},
+		{Group: "6", Model: sharedModel, ChannelId: 811, Enabled: true},
+		{Group: "6", Model: sharedModel, ChannelId: 812, Enabled: true},
+		{Group: "6", Model: firstOnlyModel, ChannelId: 812, Enabled: true},
+		{Group: "7", Model: sharedModel, ChannelId: 813, Enabled: true},
+		{Group: "7", Model: secondOnlyModel, ChannelId: 813, Enabled: true},
 	}).Error)
 
 	model.InvalidatePricingCache()
@@ -418,7 +422,7 @@ func TestListModelsUsesOrderedTokenCandidatesForUnionAndOwner(t *testing.T) {
 	firstContext.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	common.SetContextKey(firstContext, constant.ContextKeyUserGroup, "default")
 	common.SetContextKey(firstContext, constant.ContextKeyTokenGroup, "auto")
-	common.SetContextKey(firstContext, constant.ContextKeyTokenGroupCandidates, []string{"claude-low", "openai-low"})
+	common.SetContextKey(firstContext, constant.ContextKeyTokenGroupCandidates, []string{"6", "7"})
 
 	ListModels(firstContext, constant.ChannelTypeOpenAI)
 
@@ -435,7 +439,7 @@ func TestListModelsUsesOrderedTokenCandidatesForUnionAndOwner(t *testing.T) {
 	secondContext.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	common.SetContextKey(secondContext, constant.ContextKeyUserGroup, "default")
 	common.SetContextKey(secondContext, constant.ContextKeyTokenGroup, "auto")
-	common.SetContextKey(secondContext, constant.ContextKeyTokenGroupCandidates, []string{"openai-low", "claude-low"})
+	common.SetContextKey(secondContext, constant.ContextKeyTokenGroupCandidates, []string{"7", "6"})
 
 	ListModels(secondContext, constant.ChannelTypeOpenAI)
 
@@ -454,16 +458,16 @@ func TestPricingGroupAllowlistFiltersTokenModelListAndDetail(t *testing.T) {
 		require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
 		model.InvalidatePricingCache()
 	})
-	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"default":["tier-a-model"],"vip":["tier-b-model"]}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(`{"1":["tier-a-model"],"2":["tier-b-model"]}`))
 	require.NoError(t, db.Create(&[]model.Channel{
 		{Id: 841, Type: constant.ChannelTypeJina, Name: "default-channel", Status: common.ChannelStatusEnabled},
 		{Id: 842, Type: constant.ChannelTypeOpenAI, Name: "vip-channel", Status: common.ChannelStatusEnabled},
 	}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: "tier-a-model", ChannelId: 841, Enabled: true},
-		{Group: "default", Model: "tier-b-model", ChannelId: 841, Enabled: true},
-		{Group: "vip", Model: "tier-b-model", ChannelId: 842, Enabled: true},
-		{Group: "vip", Model: "tier-c-model", ChannelId: 842, Enabled: true},
+		{Group: "1", Model: "tier-a-model", ChannelId: 841, Enabled: true},
+		{Group: "1", Model: "tier-b-model", ChannelId: 841, Enabled: true},
+		{Group: "2", Model: "tier-b-model", ChannelId: 842, Enabled: true},
+		{Group: "2", Model: "tier-c-model", ChannelId: 842, Enabled: true},
 	}).Error)
 	model.InvalidatePricingCache()
 
@@ -475,7 +479,7 @@ func TestPricingGroupAllowlistFiltersTokenModelListAndDetail(t *testing.T) {
 		common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, groups)
 		return recorder, ctx
 	}
-	listRecorder, listContext := newContext("/v1/models", "default", "vip")
+	listRecorder, listContext := newContext("/v1/models", "1", "2")
 	ListModels(listContext, constant.ChannelTypeOpenAI)
 	items := decodeListModelsPayload(t, listRecorder).Data
 	require.Len(t, items, 2)
@@ -483,14 +487,14 @@ func TestPricingGroupAllowlistFiltersTokenModelListAndDetail(t *testing.T) {
 	assert.Equal(t, "tier-b-model", items[1].Id)
 	assert.Equal(t, []constant.EndpointType{constant.EndpointTypeOpenAI}, items[1].SupportedEndpointTypes)
 
-	allowedRecorder, allowedContext := newContext("/v1/models/tier-b-model", "default", "vip")
+	allowedRecorder, allowedContext := newContext("/v1/models/tier-b-model", "1", "2")
 	allowedContext.Params = gin.Params{{Key: "model", Value: "tier-b-model"}}
 	RetrieveModel(allowedContext, constant.ChannelTypeOpenAI)
 	var details dto.OpenAIModels
 	require.NoError(t, common.Unmarshal(allowedRecorder.Body.Bytes(), &details))
 	assert.Equal(t, items[1], details)
 
-	blockedRecorder, blockedContext := newContext("/v1/models/tier-b-model", "default")
+	blockedRecorder, blockedContext := newContext("/v1/models/tier-b-model", "1")
 	blockedContext.Params = gin.Params{{Key: "model", Value: "tier-b-model"}}
 	RetrieveModel(blockedContext, constant.ChannelTypeOpenAI)
 	assert.Contains(t, blockedRecorder.Body.String(), `"code":"model_not_found"`)
@@ -505,12 +509,12 @@ func TestListModelsOrdersEnabledModelsForEveryGroupMode(t *testing.T) {
 		{Id: 822, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled},
 	}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: "zz-order-z-model", ChannelId: 821, Enabled: true},
-		{Group: "default", Model: "zz-order-a-model", ChannelId: 821, Enabled: true},
-		{Group: "default", Model: "zz-order-shared-model", ChannelId: 821, Enabled: true},
-		{Group: "vip", Model: "zz-order-y-model", ChannelId: 822, Enabled: true},
-		{Group: "vip", Model: "zz-order-b-model", ChannelId: 822, Enabled: true},
-		{Group: "vip", Model: "zz-order-shared-model", ChannelId: 822, Enabled: true},
+		{Group: "1", Model: "zz-order-z-model", ChannelId: 821, Enabled: true},
+		{Group: "1", Model: "zz-order-a-model", ChannelId: 821, Enabled: true},
+		{Group: "1", Model: "zz-order-shared-model", ChannelId: 821, Enabled: true},
+		{Group: "2", Model: "zz-order-y-model", ChannelId: 822, Enabled: true},
+		{Group: "2", Model: "zz-order-b-model", ChannelId: 822, Enabled: true},
+		{Group: "2", Model: "zz-order-shared-model", ChannelId: 822, Enabled: true},
 	}).Error)
 
 	tests := []struct {
@@ -521,7 +525,7 @@ func TestListModelsOrdersEnabledModelsForEveryGroupMode(t *testing.T) {
 	}{
 		{
 			name:       "fixed group",
-			tokenGroup: "default",
+			tokenGroup: "1",
 			expected: []string{
 				"zz-order-a-model",
 				"zz-order-shared-model",
@@ -531,7 +535,7 @@ func TestListModelsOrdersEnabledModelsForEveryGroupMode(t *testing.T) {
 		{
 			name:       "ordered candidates",
 			tokenGroup: "auto",
-			candidates: []string{"vip", "default"},
+			candidates: []string{"2", "1"},
 			expected: []string{
 				"zz-order-b-model",
 				"zz-order-shared-model",
@@ -571,13 +575,13 @@ func TestListModelsIntersectsTokenModelLimitsWithCandidateGroups(t *testing.T) {
 		{Id: 833, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled},
 	}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "first", Model: "zz-limit-a-shared-model", ChannelId: 831, Enabled: true},
-		{Group: "first", Model: "zz-limit-z-first-model", ChannelId: 831, Enabled: true},
-		{Group: "first", Model: "zz-limit-m-not-allowed-model", ChannelId: 831, Enabled: true},
-		{Group: "first", Model: "zz-limit-disabled-model", ChannelId: 831, Enabled: false},
-		{Group: "second", Model: "zz-limit-a-shared-model", ChannelId: 832, Enabled: true},
-		{Group: "second", Model: "zz-limit-b-second-model", ChannelId: 832, Enabled: true},
-		{Group: "foreign", Model: "zz-limit-foreign-model", ChannelId: 833, Enabled: true},
+		{Group: "3", Model: "zz-limit-a-shared-model", ChannelId: 831, Enabled: true},
+		{Group: "3", Model: "zz-limit-z-first-model", ChannelId: 831, Enabled: true},
+		{Group: "3", Model: "zz-limit-m-not-allowed-model", ChannelId: 831, Enabled: true},
+		{Group: "3", Model: "zz-limit-disabled-model", ChannelId: 831, Enabled: false},
+		{Group: "4", Model: "zz-limit-a-shared-model", ChannelId: 832, Enabled: true},
+		{Group: "4", Model: "zz-limit-b-second-model", ChannelId: 832, Enabled: true},
+		{Group: "5", Model: "zz-limit-foreign-model", ChannelId: 833, Enabled: true},
 	}).Error)
 
 	recorder := httptest.NewRecorder()
@@ -585,7 +589,7 @@ func TestListModelsIntersectsTokenModelLimitsWithCandidateGroups(t *testing.T) {
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
 	common.SetContextKey(ctx, constant.ContextKeyTokenGroup, "auto")
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"first", "second"})
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroupCandidates, []string{"3", "4"})
 	common.SetContextKey(ctx, constant.ContextKeyTokenModelLimitEnabled, true)
 	common.SetContextKey(ctx, constant.ContextKeyTokenModelLimit, map[string]bool{
 		"zz-limit-a-shared-model": true,
@@ -623,8 +627,8 @@ func TestListModelsAdvertisesCodexResponseEndpoints(t *testing.T) {
 		Status: common.ChannelStatusEnabled,
 	}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: responsesModel, ChannelId: 803, Enabled: true},
-		{Group: "default", Model: compactModel, ChannelId: 803, Enabled: true},
+		{Group: "1", Model: responsesModel, ChannelId: 803, Enabled: true},
+		{Group: "1", Model: compactModel, ChannelId: 803, Enabled: true},
 	}).Error)
 
 	model.InvalidatePricingCache()
@@ -633,7 +637,7 @@ func TestListModelsAdvertisesCodexResponseEndpoints(t *testing.T) {
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
 	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
-	common.SetContextKey(ctx, constant.ContextKeyTokenGroup, "default")
+	common.SetContextKey(ctx, constant.ContextKeyTokenGroup, "1")
 
 	ListModels(ctx, constant.ChannelTypeOpenAI)
 
@@ -672,10 +676,10 @@ func TestListModelsTokenLimitIncludesTieredBillingModel(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	require.NoError(t, db.Create(&model.Channel{Id: 841, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled}).Error)
 	require.NoError(t, db.Create(&[]model.Ability{
-		{Group: "default", Model: "zz-token-tiered-visible-model", ChannelId: 841, Enabled: true},
-		{Group: "default", Model: "zz-token-tiered-empty-expr-model", ChannelId: 841, Enabled: true},
-		{Group: "default", Model: "zz-token-tiered-missing-expr-model", ChannelId: 841, Enabled: true},
-		{Group: "default", Model: "zz-token-unpriced-model", ChannelId: 841, Enabled: true},
+		{Group: "1", Model: "zz-token-tiered-visible-model", ChannelId: 841, Enabled: true},
+		{Group: "1", Model: "zz-token-tiered-empty-expr-model", ChannelId: 841, Enabled: true},
+		{Group: "1", Model: "zz-token-tiered-missing-expr-model", ChannelId: 841, Enabled: true},
+		{Group: "1", Model: "zz-token-unpriced-model", ChannelId: 841, Enabled: true},
 	}).Error)
 
 	recorder := httptest.NewRecorder()

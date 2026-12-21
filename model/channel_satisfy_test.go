@@ -21,9 +21,11 @@ func TestEligibleChannelsLoadProbeRatesWithoutMemoryCache(t *testing.T) {
 		}
 	})
 
+	require.NoError(t, DB.Create(&PricingGroup{Id: 1, Name: "probe", GroupType: "normal", Enabled: true}).Error)
+
 	channels := []Channel{
-		{Id: 94001, Name: "probe-low", Key: "probe-low", Models: "shared-model", Group: "probe", Status: common.ChannelStatusEnabled},
-		{Id: 94002, Name: "probe-high", Key: "probe-high", Models: "shared-model", Group: "probe", Status: common.ChannelStatusEnabled},
+		{Id: 94001, Name: "probe-low", Key: "probe-low", Models: "shared-model", Group: "1", Status: common.ChannelStatusEnabled},
+		{Id: 94002, Name: "probe-high", Key: "probe-high", Models: "shared-model", Group: "1", Status: common.ChannelStatusEnabled},
 	}
 	require.NoError(t, DB.Create(&channels).Error)
 	for index := range channels {
@@ -41,7 +43,7 @@ func TestEligibleChannelsLoadProbeRatesWithoutMemoryCache(t *testing.T) {
 	common.MemoryCacheEnabled = false
 	t.Cleanup(func() { common.MemoryCacheEnabled = originalMemoryCacheEnabled })
 
-	eligible, err := GetEligibleChannels("probe", "shared-model", "", nil)
+	eligible, err := GetEligibleChannels("1", "shared-model", "", nil)
 	require.NoError(t, err)
 	require.Len(t, eligible, 2)
 	assert.Equal(t, 1, eligible[0].Last24hProbeSampleCount)
@@ -54,12 +56,14 @@ func TestEligibleChannelsLoadProbeRatesWithoutMemoryCache(t *testing.T) {
 func TestMemoryChannelCacheLoadsRollingHealthMetrics(t *testing.T) {
 	setupConsoleSources(t, false)
 	const channelID = 94005
-	group := "ttft-cache"
+	group := "2"
 	modelName := "ttft-model"
 	require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}, &Log{}))
 	_ = DB.Where("channel_id = ?", channelID).Delete(&Ability{}).Error
 	_ = DB.Where("channel_id = ?", channelID).Delete(&Log{}).Error
 	_ = DB.Where("id = ?", channelID).Delete(&Channel{}).Error
+
+	require.NoError(t, DB.Create(&PricingGroup{Id: 2, Name: "probe", GroupType: "normal", Enabled: true}).Error)
 
 	channel := &Channel{
 		Id:     channelID,
@@ -123,12 +127,12 @@ func TestMemoryChannelCacheHonorsDisabledAbilities(t *testing.T) {
 		Name:   "disabled-ability",
 		Key:    "disabled-ability-key",
 		Models: "shared-model",
-		Group:  "pricing",
+		Group:  "3",
 		Status: common.ChannelStatusEnabled,
 	}
 	require.NoError(t, DB.Create(channel).Error)
 	require.NoError(t, DB.Create(&Ability{
-		Group:     "pricing",
+		Group:     "3",
 		Model:     "shared-model",
 		ChannelId: channel.Id,
 		Enabled:   false,
@@ -139,8 +143,8 @@ func TestMemoryChannelCacheHonorsDisabledAbilities(t *testing.T) {
 	InitChannelCache()
 	t.Cleanup(func() { common.MemoryCacheEnabled = originalMemoryCacheEnabled })
 
-	assert.False(t, IsChannelEnabledForGroupModel("pricing", "shared-model", channel.Id))
-	channels, err := GetEligibleChannels("pricing", "shared-model", "", nil)
+	assert.False(t, IsChannelEnabledForGroupModel("3", "shared-model", channel.Id))
+	channels, err := GetEligibleChannels("3", "shared-model", "", nil)
 	require.NoError(t, err)
 	assert.Empty(t, channels)
 }

@@ -11,6 +11,7 @@ import (
 func mainSchemaModels() []any {
 	return []any{
 		&Channel{},
+		&ChannelPricingGroup{},
 		&Token{},
 		&UserGroup{},
 		&User{},
@@ -87,6 +88,15 @@ func MigrateMainSchema(db *gorm.DB) error {
 			!tx.Migrator().HasTable(&PricingGroupStrategy{}) ||
 			!tx.Migrator().HasColumn(&SubscriptionPlan{}, "pricing_group_id") {
 			return errors.New("启动自动迁移前需先完成定价分组数据切换")
+		}
+		if !tx.Migrator().HasColumn(&PricingGroup{}, "deleted_at") {
+			return errors.New("请先离线执行 scripts/migrate-pricing-group-identities.sql 完成分组 ID 迁移")
+		}
+		if tx.Migrator().HasColumn(&PricingGroup{}, "code") {
+			return errors.New("请先离线执行 scripts/migrate-pricing-group-selectors.sql 移除分组编码")
+		}
+		if tx.Migrator().HasColumn(&ChannelMonitor{}, "visible") {
+			return errors.New("请先离线执行 scripts/remove-channel-monitor-visible.sql 移除监控展示开关")
 		}
 		return tx.AutoMigrate(mainSchemaModels()...)
 	})

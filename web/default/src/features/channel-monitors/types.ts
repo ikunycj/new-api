@@ -37,7 +37,6 @@ export type ChannelMonitor = {
   interval_seconds: number
   timeout_seconds: number
   enabled: boolean
-  visible: boolean
   status: ChannelMonitorStatus
   latest_latency_ms: number | null
   latest_status_code: number | null
@@ -118,19 +117,6 @@ export type GroupIQTestResult = Pick<
 >
 
 export type GroupIQTestEngine = GroupIQTestResult['engine']
-
-export type ChannelMonitorSettingsPayload = {
-  test_model: string
-  interval_seconds: number
-  timeout_seconds: number
-  enabled: boolean
-  visible: boolean
-  availability_boost_percent: number
-}
-
-export type ChannelMonitorCreatePayload = ChannelMonitorSettingsPayload & {
-  pricing_group: string
-}
 
 export type ChannelMonitorRunResponse = {
   result: ChannelMonitorResult

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"github.com/QuantumNous/new-api/setting"
 	"net/http/httptest"
 	"testing"
 
@@ -57,7 +58,11 @@ func TestBuildOpenAIModelFallsBackToCustomForUnknownModels(t *testing.T) {
 	require.Equal(t, "custom", modelItem.OwnedBy)
 }
 
-func TestGetModelListGroupsUsesUserGroupWhenTokenGroupIsEmpty(t *testing.T) {
+func TestGetModelListGroupsUsesAuthorizedIDsWhenTokenGroupIsEmpty(t *testing.T) {
+	previous := setting.UserGroupPricingGroups2JSONString()
+	t.Cleanup(func() { require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(previous)) })
+	setupModelListControllerTestDB(t)
+	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"default":["2","1"]}`))
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
@@ -65,7 +70,7 @@ func TestGetModelListGroupsUsesUserGroupWhenTokenGroupIsEmpty(t *testing.T) {
 	groups, err := getModelListGroups(ctx)
 	require.NoError(t, err)
 
-	require.Equal(t, []string{"default"}, groups)
+	require.Equal(t, []string{"1", "2"}, groups)
 }
 
 func TestGetModelListGroupsUsesExplicitTokenGroup(t *testing.T) {

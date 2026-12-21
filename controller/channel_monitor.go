@@ -24,7 +24,6 @@ type channelMonitorCreateRequest struct {
 	IntervalSeconds          int      `json:"interval_seconds"`
 	TimeoutSeconds           int      `json:"timeout_seconds"`
 	Enabled                  *bool    `json:"enabled"`
-	Visible                  *bool    `json:"visible"`
 	AvailabilityBoostPercent *float64 `json:"availability_boost_percent"`
 }
 
@@ -33,7 +32,6 @@ type channelMonitorUpdateRequest struct {
 	IntervalSeconds          int      `json:"interval_seconds"`
 	TimeoutSeconds           int      `json:"timeout_seconds"`
 	Enabled                  *bool    `json:"enabled"`
-	Visible                  *bool    `json:"visible"`
 	AvailabilityBoostPercent *float64 `json:"availability_boost_percent"`
 }
 
@@ -53,7 +51,6 @@ type channelMonitorResponse struct {
 	IntervalSeconds          int                            `json:"interval_seconds"`
 	TimeoutSeconds           int                            `json:"timeout_seconds"`
 	Enabled                  bool                           `json:"enabled"`
-	Visible                  bool                           `json:"visible"`
 	Status                   string                         `json:"status"`
 	LatestLatencyMs          *int                           `json:"latest_latency_ms"`
 	LatestStatusCode         *int                           `json:"latest_status_code"`
@@ -121,7 +118,6 @@ func channelMonitorViewToResponse(view *service.ChannelMonitorView) channelMonit
 		IntervalSeconds:          monitor.IntervalSeconds,
 		TimeoutSeconds:           monitor.TimeoutSeconds,
 		Enabled:                  monitor.Enabled,
-		Visible:                  monitor.Visible,
 		Status:                   view.Status,
 		LastCheckedAt:            monitor.LastCheckedAt,
 		NextCheckAt:              monitor.NextCheckAt,
@@ -236,21 +232,15 @@ func CreateChannelMonitor(c *gin.Context) {
 	if request.Enabled != nil {
 		enabled = *request.Enabled
 	}
-	visible := true
-	if request.Visible != nil {
-		visible = *request.Visible
-	}
 	availabilityBoostPercent := 0.0
 	if request.AvailabilityBoostPercent != nil {
 		availabilityBoostPercent = *request.AvailabilityBoostPercent
 	}
-	monitor, err := service.CreateChannelMonitor(service.ChannelMonitorInput{
-		PricingGroup:             request.PricingGroup,
+	monitor, err := service.CreateChannelMonitor(request.PricingGroup, model.ChannelMonitorSettings{
 		TestModel:                request.TestModel,
 		IntervalSeconds:          request.IntervalSeconds,
 		TimeoutSeconds:           request.TimeoutSeconds,
 		Enabled:                  enabled,
-		Visible:                  visible,
 		AvailabilityBoostPercent: availabilityBoostPercent,
 		CreatedBy:                c.GetInt("id"),
 	})
@@ -285,21 +275,15 @@ func UpdateChannelMonitor(c *gin.Context) {
 	if request.Enabled != nil {
 		enabled = *request.Enabled
 	}
-	visible := current.Monitor.Visible
-	if request.Visible != nil {
-		visible = *request.Visible
-	}
 	availabilityBoostPercent := current.Monitor.AvailabilityBoostPercent
 	if request.AvailabilityBoostPercent != nil {
 		availabilityBoostPercent = *request.AvailabilityBoostPercent
 	}
-	_, err = service.UpdateChannelMonitor(id, service.ChannelMonitorInput{
-		PricingGroup:             current.Monitor.PricingGroup,
+	_, err = service.UpdateChannelMonitor(id, model.ChannelMonitorSettings{
 		TestModel:                request.TestModel,
 		IntervalSeconds:          request.IntervalSeconds,
 		TimeoutSeconds:           request.TimeoutSeconds,
 		Enabled:                  enabled,
-		Visible:                  visible,
 		AvailabilityBoostPercent: availabilityBoostPercent,
 	})
 	if err != nil {
@@ -366,7 +350,7 @@ func GetGroupStatus(c *gin.Context) {
 	}
 	groups := make([]string, 0, len(views))
 	for _, view := range views {
-		if view.Monitor.Enabled && access.Allows(view.Monitor.PricingGroup) {
+		if access.Allows(view.Monitor.PricingGroup) {
 			groups = append(groups, view.Monitor.PricingGroup)
 		}
 	}
@@ -572,7 +556,7 @@ func GetLatestGroupStatusIQTest(c *gin.Context) {
 		respondChannelMonitorError(c, err)
 		return
 	}
-	if !monitor.Visible || !access.Allows(monitor.PricingGroup) {
+	if !monitor.Enabled || !access.Allows(monitor.PricingGroup) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "monitor not found"})
 		return
 	}

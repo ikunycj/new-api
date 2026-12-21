@@ -19,15 +19,18 @@ import (
 
 func TestGroupStatusCustomModelPostgres(t *testing.T) {
 	channel, userID, transport, _ := setupFingerprintTest(t, http.StatusOK)
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios)) })
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1}`))
 	db := model.DB
 	require.NoError(t, db.AutoMigrate(&model.ChannelMonitor{}, &model.ChannelMonitorHistory{}))
 	channel.Status = common.ChannelStatusEnabled
 	channel.Models = "gpt-4o,gpt-default"
 	require.NoError(t, db.Save(channel).Error)
 	require.NoError(t, db.Model(&model.Ability{}).Where("channel_id = ?", channel.Id).Update("enabled", true).Error)
-	require.NoError(t, db.Create(&model.Ability{Group: "default", Model: "gpt-default", ChannelId: channel.Id, Enabled: true}).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: channel.Group, Model: "gpt-default", ChannelId: channel.Id, Enabled: true}).Error)
 	monitor := &model.ChannelMonitor{
-		PricingGroup: "default", TestModel: "gpt-default", Visible: true, Enabled: true,
+		PricingGroup: channel.Group, TestModel: "gpt-default", Enabled: true,
 		TimeoutSeconds: 15, IntervalSeconds: 60, NextCheckAt: common.GetPointer(common.GetTimestamp() + 60),
 	}
 	require.NoError(t, model.CreateChannelMonitor(monitor))
@@ -142,6 +145,22 @@ func TestGroupStatusCustomModelPostgres(t *testing.T) {
 	history, err := model.ListChannelMonitorHistory(monitor.Id, 10)
 	require.NoError(t, err)
 	require.Len(t, history, 1)
+
+	require.NoError(t, db.Model(monitor).Update("enabled", false).Error)
+	status = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(status)
+	c.Set("id", viewer.Id)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/group-status/", nil)
+	GetGroupStatus(c)
+	require.NoError(t, common.Unmarshal(status.Body.Bytes(), &catalog))
+	assert.Empty(t, catalog.Data.Items)
+	detail = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(detail)
+	c.Set("id", viewer.Id)
+	c.Params = gin.Params{{Key: "id", Value: id}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/group-status/"+id+"/iq-test/latest", nil)
+	GetLatestGroupStatusIQTest(c)
+	assert.Equal(t, http.StatusNotFound, detail.Code)
 }
 
 func TestGroupStatusUsesConfiguredPricingGroupLogo(t *testing.T) {

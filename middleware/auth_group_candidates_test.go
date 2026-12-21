@@ -13,6 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUnassignedTokenCannotInheritNumericAccountGroup(t *testing.T) {
+	require.ErrorContains(t, validateTokenGroupAccess("1", &model.Token{}), "未配置定价分组")
+}
+
 func TestValidateTokenGroupAccessUsesConcreteCandidates(t *testing.T) {
 	token := &model.Token{Group: "auto"}
 	require.NoError(t, token.SetGroupCandidates([]string{"default", "vip"}))

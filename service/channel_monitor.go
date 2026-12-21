@@ -25,10 +25,6 @@ const (
 	channelMonitorClaimLimit              = 16
 	channelMonitorMaxConcurrency          = 8
 	channelMonitorMaxErrorLength          = 500
-	channelMonitorMinInterval             = 1
-	channelMonitorMaxInterval             = 86400
-	channelMonitorMinTimeout              = 1
-	channelMonitorMaxTimeout              = 120
 	ChannelMonitorUserTestCooldownSeconds = int64(10)
 	channelMonitorIQTestTimeoutSeconds    = int64(90)
 )
@@ -67,17 +63,6 @@ func (err *ChannelMonitorUserTestCooldownError) Error() string {
 	return "channel monitor user test is cooling down"
 }
 
-type ChannelMonitorInput struct {
-	PricingGroup             string
-	TestModel                string
-	IntervalSeconds          int
-	TimeoutSeconds           int
-	Enabled                  bool
-	Visible                  bool
-	AvailabilityBoostPercent float64
-	CreatedBy                int
-}
-
 type ChannelMonitorProbe func(context.Context, *model.Channel, *model.ChannelMonitor) (statusCode int, latencyMs int, err error)
 
 type ChannelMonitorView struct {
@@ -107,13 +92,6 @@ type ChannelMonitorUserIQTestResult struct {
 	NextTestAt int64
 }
 
-func validateChannelMonitorAvailabilityBoost(value float64) error {
-	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 100 {
-		return errors.New("availability boost must be between 0 and 100")
-	}
-	return nil
-}
-
 func applyChannelMonitorAvailabilityBoost(raw *float64, boost float64) *float64 {
 	if raw == nil {
 		return nil
@@ -124,52 +102,14 @@ func applyChannelMonitorAvailabilityBoost(raw *float64, boost float64) *float64 
 	return &value
 }
 
-func normalizeChannelMonitorInput(input ChannelMonitorInput) (ChannelMonitorInput, error) {
-	input.PricingGroup = strings.TrimSpace(input.PricingGroup)
-	input.TestModel = strings.TrimSpace(input.TestModel)
-
-	if input.PricingGroup == "" || len(input.PricingGroup) > 100 {
-		return input, errors.New("pricing group must contain 1 to 100 characters")
+func CreateChannelMonitor(group string, settings model.ChannelMonitorSettings) (*model.ChannelMonitor, error) {
+	group = strings.TrimSpace(group)
+	if !ratio_setting.ContainsGroupRatio(group) {
+		return nil, errors.New("pricing group does not exist")
 	}
-	if !ratio_setting.ContainsGroupRatio(input.PricingGroup) {
-		return input, errors.New("pricing group does not exist")
-	}
-	if input.TestModel == "" || len(input.TestModel) > 200 {
-		return input, errors.New("test model must contain 1 to 200 characters")
-	}
-	if input.IntervalSeconds < channelMonitorMinInterval || input.IntervalSeconds > channelMonitorMaxInterval {
-		return input, fmt.Errorf("test interval must be between %d and %d seconds", channelMonitorMinInterval, channelMonitorMaxInterval)
-	}
-	if input.TimeoutSeconds == 0 {
-		input.TimeoutSeconds = 15
-	}
-	if input.TimeoutSeconds < channelMonitorMinTimeout || input.TimeoutSeconds > channelMonitorMaxTimeout {
-		return input, fmt.Errorf("request timeout must be between %d and %d seconds", channelMonitorMinTimeout, channelMonitorMaxTimeout)
-	}
-	if err := validateChannelMonitorAvailabilityBoost(input.AvailabilityBoostPercent); err != nil {
-		return input, err
-	}
-	return input, nil
-}
-
-func CreateChannelMonitor(input ChannelMonitorInput) (*model.ChannelMonitor, error) {
-	normalized, err := normalizeChannelMonitorInput(input)
+	monitor, err := settings.NewMonitor(group)
 	if err != nil {
 		return nil, err
-	}
-	now := common.GetTimestamp()
-	monitor := &model.ChannelMonitor{
-		PricingGroup:             normalized.PricingGroup,
-		TestModel:                normalized.TestModel,
-		IntervalSeconds:          normalized.IntervalSeconds,
-		TimeoutSeconds:           normalized.TimeoutSeconds,
-		Enabled:                  normalized.Enabled,
-		Visible:                  normalized.Visible,
-		AvailabilityBoostPercent: normalized.AvailabilityBoostPercent,
-		CreatedBy:                normalized.CreatedBy,
-	}
-	if monitor.Enabled {
-		monitor.NextCheckAt = &now
 	}
 	if err := model.CreateChannelMonitor(monitor); err != nil {
 		return nil, err
@@ -177,38 +117,27 @@ func CreateChannelMonitor(input ChannelMonitorInput) (*model.ChannelMonitor, err
 	return monitor, nil
 }
 
-func UpdateChannelMonitor(id int, input ChannelMonitorInput) (*model.ChannelMonitor, error) {
-	monitor, err := model.GetChannelMonitorByID(id)
+func UpdateChannelMonitor(id int, settings model.ChannelMonitorSettings) (*model.ChannelMonitor, error) {
+	current, err := model.GetChannelMonitorByID(id)
 	if err != nil {
 		return nil, err
 	}
-	normalized, err := normalizeChannelMonitorInput(input)
+	if !ratio_setting.ContainsGroupRatio(current.PricingGroup) {
+		return nil, errors.New("pricing group does not exist")
+	}
+	monitor, err := settings.NewMonitor(current.PricingGroup)
 	if err != nil {
 		return nil, err
 	}
-	if normalized.PricingGroup != monitor.PricingGroup {
-		return nil, errors.New("pricing group cannot be changed on a monitor")
-	}
-	monitor.TestModel = normalized.TestModel
-	monitor.IntervalSeconds = normalized.IntervalSeconds
-	monitor.TimeoutSeconds = normalized.TimeoutSeconds
-	monitor.Enabled = normalized.Enabled
-	monitor.Visible = normalized.Visible
-	monitor.AvailabilityBoostPercent = normalized.AvailabilityBoostPercent
-	now := common.GetTimestamp()
-	if monitor.Enabled {
-		monitor.NextCheckAt = &now
-	} else {
-		monitor.NextCheckAt = nil
-	}
+	monitor.Id = id
 	if err := model.UpdateChannelMonitor(monitor); err != nil {
 		return nil, err
 	}
 	return model.GetChannelMonitorByID(id)
 }
 
-func ListChannelMonitorViews(visibleOnly bool) ([]*ChannelMonitorView, error) {
-	monitors, err := model.ListChannelMonitors(visibleOnly)
+func ListChannelMonitorViews(enabledOnly bool) ([]*ChannelMonitorView, error) {
+	monitors, err := model.ListChannelMonitors(enabledOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +361,7 @@ func loadUserChannelMonitor(ctx context.Context, userID, id int, testModel *stri
 	if err != nil {
 		return nil, nil, err
 	}
-	if !monitor.Enabled || !monitor.Visible || !access.Allows(monitor.PricingGroup) {
+	if !monitor.Enabled || !access.Allows(monitor.PricingGroup) {
 		return nil, nil, ErrChannelMonitorUserTestUnavailable
 	}
 	if ctx == nil {

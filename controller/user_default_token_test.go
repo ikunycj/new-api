@@ -38,6 +38,7 @@ func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
 	require.NoError(t, tx.Exec(`CREATE SCHEMA "`+schema+`"`).Error)
 	require.NoError(t, tx.Exec(`SET LOCAL search_path TO "`+schema+`"`).Error)
 	require.NoError(t, tx.AutoMigrate(&model.User{}, &model.Token{}, &model.Option{}, &model.Log{}, &model.AffiliateQuotaAccount{}))
+	setupGroupReferences(t, tx, "default", "starter", "[starter]", "restricted", "disabled")
 
 	previousDB, previousLogDB, previousRedis := model.DB, model.LOG_DB, common.RedisEnabled
 	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
@@ -74,10 +75,10 @@ func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
 	constant.GenerateDefaultToken = true
 	common.RegisterEnabled, common.PasswordRegisterEnabled = true, true
 	common.EmailVerificationEnabled, common.QuotaForNewUser = false, 0
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"starter":0.5,"disabled":1,"restricted":2,"[starter]":1}`))
-	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"default":true,"starter":true,"disabled":false,"restricted":true,"[starter]":true}`))
-	require.NoError(t, ratio_setting.UpdatePricingGroupOrderByJSONString(`["starter","restricted","disabled","default","[starter]"]`))
-	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"default":["default","starter","disabled","[starter]"]}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1,"2":0.5,"5":1,"4":2,"3":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":true,"2":true,"5":false,"4":true,"3":true}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupOrderByJSONString(`["2","4","5","1","3"]`))
+	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"default":["1","2","5","3"]}`))
 
 	router := gin.New()
 	router.GET("/api/group/pricing-groups", GetPricingGroups)
@@ -93,7 +94,7 @@ func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
 	}
 	require.NoError(t, common.Unmarshal(catalogResponse.Body.Bytes(), &catalog))
 	require.True(t, catalog.Success)
-	assert.Equal(t, []string{"starter", "default", "[starter]"}, catalog.AvailableToNewUsers)
+	assert.Equal(t, []string{"2", "1", "3"}, catalog.AvailableToNewUsers)
 
 	setDefaultGroup := func(value any, wantSuccess bool) {
 		t.Helper()
@@ -134,37 +135,37 @@ func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
 		return token
 	}
 
-	setDefaultGroup("starter", true)
-	setDefaultGroup("restricted", false)
-	setDefaultGroup("disabled", false)
+	setDefaultGroup("2", true)
+	setDefaultGroup("4", false)
+	setDefaultGroup("5", false)
 	setDefaultGroup(123, false)
-	setDefaultGroup(`["default","restricted"]`, false)
-	setDefaultGroup(`["default","starter","starter"]`, false)
-	setDefaultGroup(`["default","disabled"]`, false)
-	setDefaultGroup(`["default","auto"]`, false)
-	setDefaultGroup(`["default","*"]`, false)
-	setDefaultGroup(`["default",7]`, false)
-	setDefaultGroup(`["default"`, false)
+	setDefaultGroup(`["1","4"]`, false)
+	setDefaultGroup(`["1","2","2"]`, false)
+	setDefaultGroup(`["1","5"]`, false)
+	setDefaultGroup(`["1","auto"]`, false)
+	setDefaultGroup(`["1","*"]`, false)
+	setDefaultGroup(`["1",7]`, false)
+	setDefaultGroup(`["1"`, false)
 	var option model.Option
 	require.NoError(t, tx.First(&option, &model.Option{Key: common.DefaultAPITokenGroupOptionKey}).Error)
-	assert.Equal(t, "starter", option.Value)
-	configuredToken := registerUser("starter-user", "starter")
+	assert.Equal(t, "2", option.Value)
+	configuredToken := registerUser("starter-user", "2")
 	assert.Empty(t, configuredToken.GroupCandidates)
 	assert.False(t, configuredToken.CrossGroupRetry)
-	setDefaultGroup("[starter]", true)
-	registerUser("literal-group-user", "[starter]")
-	setDefaultGroup(`["starter"]`, true)
-	singleToken := registerUser("single-group-user", "starter")
+	setDefaultGroup("3", true)
+	registerUser("literal-group-user", "3")
+	setDefaultGroup(`["2"]`, true)
+	singleToken := registerUser("single-group-user", "2")
 	assert.Empty(t, singleToken.GroupCandidates)
 	assert.False(t, singleToken.CrossGroupRetry)
-	setDefaultGroup(`["default","starter"]`, true)
+	setDefaultGroup(`["1","2"]`, true)
 	multipleToken := registerUser("multiple-groups-user", "auto")
 	groups, err := multipleToken.GetGroupCandidates()
 	require.NoError(t, err)
-	assert.Equal(t, []string{"default", "starter"}, groups)
+	assert.Equal(t, []string{"1", "2"}, groups)
 	assert.True(t, multipleToken.CrossGroupRetry)
 
-	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"default":true,"starter":false,"disabled":false,"restricted":true,"[starter]":true}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":true,"2":false,"5":false,"4":true,"3":true}`))
 	registerUser("fallback-user", "")
 	setDefaultGroup("", true)
 	registerUser("inherited-user", "")
@@ -172,12 +173,12 @@ func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
 	registerUser("empty-array-user", "")
 
 	require.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(`{"default":["*"]}`))
-	setDefaultGroup(`["restricted","default"]`, true)
+	setDefaultGroup(`["4","1"]`, true)
 	wildcardToken := registerUser("wildcard-group-user", "auto")
 	groups, err = wildcardToken.GetGroupCandidates()
 	require.NoError(t, err)
-	assert.Equal(t, []string{"restricted", "default"}, groups)
+	assert.Equal(t, []string{"4", "1"}, groups)
 
 	require.NoError(t, tx.First(&configuredToken, configuredToken.Id).Error)
-	assert.Equal(t, "starter", configuredToken.Group)
+	assert.Equal(t, "2", configuredToken.Group)
 }

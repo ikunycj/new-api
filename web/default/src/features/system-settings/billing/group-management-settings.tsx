@@ -26,11 +26,7 @@ import { SettingsPageFrame } from '../components/settings-page'
 import { useSystemOptions, getOptionValue } from '../hooks/use-system-options'
 import { RatioSettingsCard } from '../models/ratio-settings-card'
 import type { BillingSettings } from '../types'
-import {
-  defaultBillingSettings,
-  getGroupDefaults,
-  getModelDefaults,
-} from './settings-defaults'
+import { defaultBillingSettings, getModelDefaults } from './settings-defaults'
 import { UserGroupManagementSection } from './user-group-management-section'
 
 export type GroupManagementTab = 'user-groups' | 'pricing-groups'
@@ -98,7 +94,6 @@ export function GroupManagementSettings({
           <RatioSettingsCard
             titleKey='定价分组'
             modelDefaults={getModelDefaults(settings)}
-            groupDefaults={getGroupDefaults(settings)}
             toolPricesDefault={settings['tool_price_setting.prices']}
             visibleTabs={['groups']}
           />
