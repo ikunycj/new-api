@@ -58,7 +58,6 @@ export function ApiKeysDialogs() {
         apiKey={currentRow}
         apiBaseUrl={apiBaseUrl}
         serverAddress={normalizedServerAddress}
-        tokenKey={resolvedKey}
       />
       <ApiKeyAvailabilityDialog
         open={open === 'api-test'}

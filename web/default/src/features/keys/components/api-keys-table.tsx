@@ -229,9 +229,9 @@ function ApiKeysTour({ table }: { table: TanstackTable<ApiKey> }) {
         step={7}
         target={`[data-tour="import-key-${key.original.id}"]`}
         busy={tour.busy}
-        title={t('One-click import')}
+        title={t('Quick connect')}
         description={t(
-          'Select One-click import next to a key to preview the CC Switch settings.'
+          'Choose Quick connect next to a key to set up your client.'
         )}
         previous={() => advance({ keys: 'create' })}
         onSkip={tour.finish}

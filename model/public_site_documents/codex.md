@@ -146,7 +146,7 @@ CC Switch 发布页安装包列表
 
 #### 1.2 创建密钥 {#create-api-key}
 
-打开模型服务商/中转站的API key页面，创建密钥，并一键导入。（大部分中转站可以一键导入，少部分需要手动把密钥的base url 和 key自己放入cc switch的配置，手动导入参考[cc switch官方快速上手文档](https://ccswitch.io/zh/docs?section=getting-started&item=quickstart)）
+在 [API Key 页面](/keys) 点击密钥旁的「快速接入」，选择 Codex 和默认模型，再点击「使用 CC Switch 一键导入」。也可以直接[手动配置 Codex](#manual-config)。
 
 注意
 

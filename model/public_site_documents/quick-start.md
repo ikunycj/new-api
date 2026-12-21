@@ -14,9 +14,11 @@
 如果你使用 Claude Code、Codex 或 Gemini CLI，推荐先使用 CC Switch 导入配置，避免手动编辑多个配置文件。
 
 1. 安装并打开 CC Switch。
-2. 在 API Key 页面找到要使用的密钥，打开操作菜单并选择 CC Switch 导入。
-3. 选择目标客户端和模型，检查服务地址与模型 ID。
+2. 在 API Key 页面点击密钥旁的「快速接入」。
+3. 选择目标客户端和默认模型，点击「使用 CC Switch 一键导入」。
 4. 确认导入并在 CC Switch 中启用配置，然后重启客户端。
+
+也可以在「其他接入方式」中点击「查看教程」手动配置，或点击「复制指令」交给 Agent 配置。指令中不含密钥，请在本地输入 API Key。
 
 [查看完整配置步骤](/docs/tools/cc-switch) [打开 API Key 页面](/keys)
 

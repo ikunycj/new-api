@@ -250,9 +250,7 @@ export function TourComplete({
               {t('Tour complete')}
             </Dialog.Title>
             <Dialog.Description className='text-muted-foreground mt-1 text-sm leading-relaxed'>
-              {t(
-                'Click anywhere to dismiss this message and continue setting up CC Switch.'
-              )}
+              {t('Click anywhere to continue setting up your client.')}
             </Dialog.Description>
           </div>
           <Dialog.Close

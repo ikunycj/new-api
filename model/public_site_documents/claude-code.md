@@ -23,12 +23,12 @@ claude update
    [![CC Switch 发布页安装包列表](./images/cc-switch/step-01-1520.f704c73a6eb1.webp)](./images/cc-switch/step-01-1520.f704c73a6eb1.webp)
 
    在发布页选择适合自己设备的安装包。
-2. 在 [API Key 页面](/keys) 打开密钥的操作菜单，选择 CC Switch 导入。
+2. 在 [API Key 页面](/keys) 点击密钥旁的「快速接入」。
 
    [![打开 CC Switch 导入入口](./images/cc-switch/step-04-1520.03c352daa9ff.webp)](./images/cc-switch/step-04-1520.03c352daa9ff.webp)
 
    创建密钥后打开 CC Switch 导入入口。
-3. 客户端选择 Claude，模型选择刚才确认的 Claude 模型。
+3. 选择 Claude Code 和刚才确认的模型，点击「使用 CC Switch 一键导入」。
 
    [![打开 CC Switch 导入对话框](./images/cc-switch/step-05-1520.0d6281dc4d60.webp)](./images/cc-switch/step-05-1520.0d6281dc4d60.webp)
 

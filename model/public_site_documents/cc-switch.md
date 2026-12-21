@@ -27,12 +27,12 @@ cc switch是一款主流AI客户端的配置管理软件，帮助您一键配置
    [![填写 API Key 名称和分组](./images/cc-switch/step-03-1520.5e3bd8e9b8b5.webp)](./images/cc-switch/step-03-1520.5e3bd8e9b8b5.webp)
 
    填写密钥名称并选择分组。
-3. 点击密钥行的「一键导入」，选择要配置的客户端。
+3. 点击密钥行的「快速接入」，选择客户端和默认模型。若列表中没有目标客户端，点击「更多」。
 
    [![打开 CC Switch 导入入口](./images/cc-switch/step-04-1520.03c352daa9ff.webp)](./images/cc-switch/step-04-1520.03c352daa9ff.webp)
 
    创建密钥后打开 CC Switch 导入入口。
-4. 确认配置后，点击弹窗中的「一键导入」，并允许浏览器唤起应用。若应用未打开，可 [前往 CC Switch 官网下载](https://ccswitch.io) 并安装，完成后回到导入弹窗重试。
+4. 确认配置后，点击「使用 CC Switch 一键导入」，并允许浏览器唤起应用。若应用未打开，可 [前往 CC Switch 官网下载](https://ccswitch.io) 并安装，完成后回到弹窗重试。
 
    [![打开 CC Switch 导入对话框](./images/cc-switch/step-05-1520.0d6281dc4d60.webp)](./images/cc-switch/step-05-1520.0d6281dc4d60.webp)
 
