@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMemo } from 'react'
+import { ArrowRight } from 'lucide-react'
+import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   CartesianGrid,
@@ -34,6 +35,7 @@ import { cn } from '@/lib/utils'
 
 import { DEFAULT_TOKEN_UNIT } from '../constants'
 import {
+  FRONTIER_DOT_SIZE,
   frontierPriceAxis,
   layoutFrontierLabels,
   layoutFrontierMarkers,
@@ -49,6 +51,27 @@ type PlotProps = {
   formatPrice: (price: number) => string
   onHover: (point?: FrontierPoint) => void
   onSelect: (points: FrontierPoint[]) => void
+}
+
+export function FrontierDot(props: {
+  cx: number
+  cy: number
+  official: boolean
+  radius?: number
+}) {
+  return (
+    <circle
+      cx={props.cx}
+      cy={props.cy}
+      r={props.radius ?? FRONTIER_DOT_SIZE / 2 - 1}
+      fill='var(--background)'
+      stroke='currentColor'
+      strokeWidth={2}
+      pathLength={24}
+      strokeDasharray={props.official ? '2.5 1.5' : undefined}
+      strokeDashoffset={props.official ? 1.25 : undefined}
+    />
+  )
 }
 
 function FrontierLogo({ point, size }: { point: FrontierPoint; size: number }) {
@@ -77,10 +100,11 @@ function FrontierLayer({
   onSelect,
 }: PlotProps) {
   const { t } = useTranslation()
+  const arrowId = useId()
   const area = usePlotArea()
   const xScale = useXAxisScale()
   const yScale = useYAxisScale()
-  const diameter = compact ? 26 : 32
+  const diameter = compact ? 20 : 22
   const positions = useMemo(() => {
     if (!area || !xScale || !yScale) return []
     const anchors = points.flatMap((point) => {
@@ -101,30 +125,40 @@ function FrontierLayer({
       target.point.onFrontier ||
       (event.type === 'click' && event.detail === 0)
     ) {
-      return [target.point]
+      return target.paired ? [target.point, target.paired] : [target.point]
     }
     const bounds = event.currentTarget.getBoundingClientRect()
-    const px = target.x + event.clientX - bounds.left - bounds.width / 2
-    const py = target.y + event.clientY - bounds.top - bounds.height / 2
-    const distance = (p: typeof target) => Math.hypot(p.x - px, p.y - py)
-    return positions
+    const px = target.cx + event.clientX - bounds.left - bounds.width / 2
+    const py = target.cy + event.clientY - bounds.top - bounds.height / 2
+    const distance = (p: typeof target) => Math.hypot(p.cx - px, p.cy - py)
+    const nearby = positions
       .filter((p) => p === target || (!p.point.onFrontier && distance(p) <= 14))
       .sort((a, b) => distance(a) - distance(b))
-      .map((p) => p.point)
+    const closest = nearby[0]
+    if (closest.paired) {
+      return closest.point.official === px >= closest.cx
+        ? [closest.point, closest.paired]
+        : [closest.paired, closest.point]
+    }
+    return nearby.map((p) => p.point)
   }
   const bottom = area.y + area.height
   const steps = positions.filter(({ point }) => point.onFrontier)
   const active = positions.find(({ point }) => point === selected)
-  // Equal prices can land on the same pixel, with different preceding steps.
+  // A split ring can represent two slightly different prices or scores.
   const tooltipPoints =
     !compact && selected
-      ? points.filter(
-          (p) => p.price === selected.price && p.score === selected.score
-        )
+      ? points.filter((p) => {
+          if (active?.paired) return p === selected || p === active.paired
+          return p.price === selected.price && p.score === selected.score
+        })
       : []
-  const labels = focused
-    ? layoutFrontierLabels(steps, area, diameter, formatPrice)
-    : []
+  const labels = layoutFrontierLabels(
+    positions,
+    area,
+    diameter,
+    focused ? formatPrice : undefined
+  )
   return (
     <>
       {[false, true].map((official) => {
@@ -148,6 +182,21 @@ function FrontierLayer({
           />
         )
       })}
+      {active && (
+        <line
+          x1={active.x}
+          x2={active.x}
+          y1={active.y}
+          y2={bottom}
+          className={
+            active.point.official
+              ? 'stroke-blue-600 dark:stroke-blue-400'
+              : 'stroke-primary'
+          }
+          strokeDasharray='3 4'
+          opacity={0.55}
+        />
+      )}
       {steps.map(({ x, y, cx, cy, point }) =>
         x === cx && y === cy ? null : (
           <g
@@ -167,29 +216,40 @@ function FrontierLayer({
               strokeWidth={1.5}
               strokeDasharray='2 2'
             />
-            <circle cx={x} cy={y} r={2.5} fill='currentColor' />
+            <FrontierDot cx={x} cy={y} radius={3} official={point.official} />
           </g>
         )
       )}
-      {active && (
-        <line
-          x1={active.x}
-          x2={active.x}
-          y1={active.y}
-          y2={bottom}
-          className={
-            active.point.official
-              ? 'stroke-blue-600 dark:stroke-blue-400'
-              : 'stroke-primary'
-          }
-          strokeDasharray='3 4'
-          opacity={0.55}
-        />
-      )}
+      <defs>
+        <marker
+          id={arrowId}
+          markerWidth={7}
+          markerHeight={8}
+          refX={6}
+          refY={4}
+          orient='auto'
+        >
+          <path
+            d='M1 1L6 4L1 7'
+            fill='none'
+            stroke='currentColor'
+            className='text-neutral-400'
+          />
+        </marker>
+      </defs>
+      <g aria-hidden className='pointer-events-none stroke-neutral-400'>
+        {labels.map(({ point, arrow }) => (
+          <line
+            key={String(point.official) + point.models[0].model_name}
+            {...arrow}
+            markerEnd={`url(#${arrowId})`}
+          />
+        ))}
+      </g>
       <foreignObject width='100%' height='100%' overflow='visible'>
         <div className='relative size-full'>
           {positions.map((position) => {
-            const { point, cx, cy } = position
+            const { point, cx, cy, paired } = position
             const isActive = point === selected
             const names = point.models.map((m) => m.model_name).join(', ')
             return (
@@ -209,11 +269,15 @@ function FrontierLayer({
                 className={cn(
                   'focus-visible:ring-ring absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:z-20 focus-visible:ring-2 focus-visible:outline-none',
                   point.onFrontier &&
-                    'bg-background ring-background z-10 border-2 ring-2',
+                    'bg-background ring-background z-10 border-[1.5px] ring-1 after:absolute after:size-[26px] after:rounded-full lg:after:size-8',
                   point.onFrontier &&
                     (point.official
                       ? 'border-dashed border-blue-600 dark:border-blue-400'
                       : 'border-primary'),
+                  paired &&
+                    (point.official
+                      ? '[clip-path:inset(-4px_-4px_-4px_50%)]'
+                      : '[clip-path:inset(-4px_50%_-4px_-4px)]'),
                   isActive && 'z-20 ring-4',
                   isActive &&
                     (point.official ? 'ring-blue-500/25' : 'ring-primary/25')
@@ -233,43 +297,63 @@ function FrontierLayer({
                 }}
               >
                 {point.onFrontier ? (
-                  <FrontierLogo point={point} size={compact ? 16 : 20} />
+                  <FrontierLogo point={point} size={compact ? 12 : 13} />
                 ) : (
-                  <span
+                  <svg
                     aria-hidden
-                    className={cn(
-                      'size-2 rounded-full',
+                    width={FRONTIER_DOT_SIZE}
+                    height={FRONTIER_DOT_SIZE}
+                    className={
                       point.official
-                        ? 'bg-background border-muted-foreground size-2.5 border-[1.5px]'
-                        : 'bg-muted-foreground',
-                      isActive && 'bg-foreground'
-                    )}
-                  />
+                        ? 'text-blue-600 dark:text-blue-400'
+                        : 'text-primary'
+                    }
+                  >
+                    <FrontierDot
+                      cx={FRONTIER_DOT_SIZE / 2}
+                      cy={FRONTIER_DOT_SIZE / 2}
+                      official={point.official}
+                    />
+                  </svg>
                 )}
               </button>
             )
           })}
           {labels.map(
-            ({ point, price, title, left, top, width, alignRight }) => (
+            ({
+              point,
+              price,
+              title,
+              left,
+              top,
+              width,
+              above,
+              side,
+              alignRight,
+            }) => (
               <span
                 key={String(point.official) + point.models[0].model_name}
                 style={{ left, top, width }}
                 className={cn(
-                  'bg-background/95 pointer-events-none absolute rounded px-0.5 text-center text-xs leading-4 font-medium tabular-nums',
+                  'bg-background/95 pointer-events-none absolute flex flex-col rounded px-0.5 text-center text-[11px] leading-4 font-medium tabular-nums lg:text-xs lg:leading-4',
+                  above && 'flex-col-reverse',
+                  side && 'text-left',
                   alignRight && 'text-right'
                 )}
               >
-                {title && <span className='block truncate'>{title}</span>}
-                <span
-                  className={cn(
-                    'font-semibold',
-                    point.official
-                      ? 'text-blue-700 dark:text-blue-300'
-                      : 'text-primary'
-                  )}
-                >
-                  {price}
-                </span>
+                <span className='truncate'>{title}</span>
+                {price && (
+                  <span
+                    className={cn(
+                      'font-semibold',
+                      point.official
+                        ? 'text-blue-700 dark:text-blue-300'
+                        : 'text-primary'
+                    )}
+                  >
+                    {price}
+                  </span>
+                )}
               </span>
             )
           )}
@@ -321,7 +405,7 @@ function FrontierLayer({
   )
 }
 
-export function FrontierPlot(props: PlotProps) {
+export function FrontierPlot(props: PlotProps & { currency: string }) {
   const { t } = useTranslation()
   const { compact, points, priceFactor } = props
   const tick = { fill: 'var(--muted-foreground)', fontSize: compact ? 10 : 12 }
@@ -341,11 +425,16 @@ export function FrontierPlot(props: PlotProps) {
   )
   return (
     <>
-      <div className='h-[clamp(18rem,39dvh,23rem)] w-full min-w-0 lg:h-72 lg:grow'>
+      <div className='h-[clamp(21rem,45dvh,26rem)] w-full min-w-0 lg:h-80 lg:grow'>
         <ResponsiveContainer width='100%' height='100%'>
           <ComposedChart
             data={points}
-            margin={{ left: 0, right: 16, top: 32, bottom: 0 }}
+            margin={{
+              left: 0,
+              right: 16,
+              top: props.focused ? 44 : 88,
+              bottom: 0,
+            }}
             accessibilityLayer={false}
           >
             <CartesianGrid
@@ -380,9 +469,15 @@ export function FrontierPlot(props: PlotProps) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <div className='text-muted-foreground py-1 text-center text-xs'>
-        {t('Weighted price')}/{DEFAULT_TOKEN_UNIT} {t('tokens')}
-        {priceAxis.scale === 'log' && <> · {t('Log scale')}</>}
+      <div className='flex flex-wrap items-center justify-center gap-x-2 py-1 text-xs'>
+        <span className='text-foreground inline-flex items-center gap-0.5 text-sm font-semibold'>
+          {t('Price')}
+          <ArrowRight aria-hidden className='size-4' />
+        </span>
+        <span className='text-muted-foreground'>
+          {props.currency} / 1{DEFAULT_TOKEN_UNIT} {t('tokens')}
+          {priceAxis.scale === 'log' && <> · {t('Log scale')}</>}
+        </span>
       </div>
     </>
   )

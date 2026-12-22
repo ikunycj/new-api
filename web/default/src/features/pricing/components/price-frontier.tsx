@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronRight, Focus, Info } from 'lucide-react'
+import { ArrowUp, ChevronRight, Focus, Info } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -40,7 +40,7 @@ import {
 } from '../lib/price-frontier'
 import type { PricingDisplayModel } from '../types'
 import { BasePrice } from './base-price'
-import { FrontierPlot } from './frontier-plot'
+import { FrontierDot, FrontierPlot } from './frontier-plot'
 import { SegmentedControl } from './pricing-toolbar'
 
 type PriceFrontierProps = {
@@ -112,12 +112,14 @@ export default function PriceFrontier({
   const selected =
     (hovered && visiblePoints.includes(hovered) ? hovered : selection[0]) ??
     (compact ? visiblePoints[0] : undefined)
-  const summaries =
-    selected && (compact || selected.models.length > 1)
-      ? [selected, ...selection.filter((p) => p !== selected)].flatMap(
-          (point) => point.models.map((model) => ({ point, model }))
-        )
-      : []
+  // A hover tooltip must not resize the plot or move the labels under the pointer.
+  const summaryPoints =
+    compact && selected
+      ? [selected, ...selection.filter((p) => p !== selected)]
+      : selection
+  const summaries = summaryPoints.flatMap((point) =>
+    point.models.map((model) => ({ point, model }))
+  )
   const board = {
     overall: t('Overall ranking'),
     coding: t('Coding ranking'),
@@ -134,6 +136,7 @@ export default function PriceFrontier({
   const priceFactor = convertUSDForDisplay(1, showInCny, usdExchangeRate)
   const formatPrice = (value: number) =>
     formatPricingCurrency(value * priceFactor, showInCny)
+  const chartTitle = t('Performance vs. price line chart')
   const boardCount = `${board} · ${t('{{count}} models', { count: included })}`
   const omitted = excluded > 0 && (
     <p
@@ -161,18 +164,16 @@ export default function PriceFrontier({
     'col-span-full grid grid-cols-subgrid items-center gap-y-1 px-1.5 text-left text-xs'
   return (
     <section
-      aria-label={t('Price-performance frontier')}
+      aria-label={chartTitle}
       className='grid min-w-0 grid-cols-1 border-t lg:min-h-80 lg:grow lg:grid-cols-[minmax(0,1fr)_minmax(26rem,42%)]'
     >
       <div className='min-w-0 py-3 lg:flex lg:flex-col lg:pt-5 lg:pr-7 lg:pb-0'>
         <div className='flex flex-wrap items-center justify-between gap-2'>
           <div className='flex flex-wrap items-center gap-1.5'>
-            <h2 className='text-base font-semibold lg:text-lg'>
-              {t('Price-performance frontier')}
-            </h2>
+            <h2 className='text-base font-semibold lg:text-lg'>{chartTitle}</h2>
             <Tooltip>
               <TooltipTrigger
-                aria-label={t('Price-performance frontier')}
+                aria-label={chartTitle}
                 className='text-muted-foreground hover:text-foreground inline-flex size-5 items-center justify-center'
               >
                 <Info className='size-3.5' />
@@ -182,7 +183,7 @@ export default function PriceFrontier({
                   'The line shows the highest score available at each budget within your filters.'
                 )}
                 <span className='mt-1 block'>
-                  {board} · {formula}
+                  {board} · {t('Weighted price')} = {formula}
                 </span>
               </TooltipContent>
             </Tooltip>
@@ -191,7 +192,7 @@ export default function PriceFrontier({
             </span>
           </div>
           <SegmentedControl
-            ariaLabel={`${t('Price-performance frontier')} · ${t('View mode')}`}
+            ariaLabel={`${chartTitle} · ${t('View mode')}`}
             value={focused ? 'frontier' : 'full'}
             options={[
               { value: 'frontier', icon: Focus, label: t('Focus on frontier') },
@@ -201,9 +202,14 @@ export default function PriceFrontier({
           />
         </div>
         <div className='mt-2 flex flex-wrap items-center justify-between gap-2 text-xs lg:mt-3'>
-          <span className='text-muted-foreground'>
-            <span className='sm:hidden'>{boardCount} · </span>
-            {t('Score')} ↑
+          <span className='inline-flex items-center gap-2'>
+            <span className='text-foreground inline-flex items-center gap-0.5 text-sm font-semibold'>
+              {t('Score')}
+              <ArrowUp aria-hidden className='size-4' />
+            </span>
+            <span className='text-muted-foreground sm:hidden'>
+              {boardCount}
+            </span>
           </span>
           <div
             role='group'
@@ -252,29 +258,12 @@ export default function PriceFrontier({
                       strokeWidth='1.75'
                       strokeDasharray={official ? '4 2' : undefined}
                     />
-                    <circle
-                      cx='11'
-                      cy='7'
-                      r='4'
-                      stroke='currentColor'
-                      strokeWidth='1.5'
-                      strokeDasharray={official ? '3 2' : undefined}
-                      fill='var(--background)'
-                    />
+                    <FrontierDot cx={11} cy={7} official={official} />
                   </svg>
                   {official ? t('Official list price') : t('Our price')}
                 </label>
               )
             })}
-            {!focused && points.length > frontier.length && (
-              <span className='text-muted-foreground inline-flex items-center gap-1.5'>
-                <span
-                  aria-hidden
-                  className='bg-muted-foreground size-2 rounded-full'
-                />
-                {t('Other models')}
-              </span>
-            )}
           </div>
         </div>
         {visiblePoints.length > 0 && (
@@ -283,6 +272,7 @@ export default function PriceFrontier({
               points={visiblePoints}
               focused={focused}
               priceFactor={priceFactor}
+              currency={showInCny ? '¥' : '$'}
               selected={selected}
               compact={compact}
               formatPrice={formatPrice}

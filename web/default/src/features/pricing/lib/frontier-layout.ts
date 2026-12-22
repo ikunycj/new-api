@@ -50,15 +50,18 @@ export function frontierPriceAxis(prices: number[], compact: boolean) {
 
 type Position = { x: number; y: number; point: FrontierPoint }
 type Bounds = { x: number; y: number; width: number; height: number }
+type Marker = Position & { cx: number; cy: number; paired?: FrontierPoint }
 
-// Only move the badges. The line and the end of each leader stay at the quote.
+export const FRONTIER_DOT_SIZE = 10
+
+// Keep quote coordinates intact even when the visual markers move.
 export function layoutFrontierMarkers(
   positions: Position[],
   area: Bounds,
   diameter: number
 ) {
   const radius = diameter / 2
-  const markers = positions.map((p) => ({ ...p, cx: p.x, cy: p.y }))
+  const markers: Marker[] = positions.map((p) => ({ ...p, cx: p.x, cy: p.y }))
   const placed: typeof markers = []
   const right = area.x + area.width
   const bottom = area.y + area.height
@@ -97,59 +100,105 @@ export function layoutFrontierMarkers(
     }
     placed.push(marker)
   }
+  // Pair the closest overlapping dots first so an exact match wins in a cluster.
+  const officialDots = markers.filter(
+    ({ point }) => !point.onFrontier && point.official
+  )
+  const overlaps = []
+  for (const site of markers) {
+    if (site.point.onFrontier || site.point.official) continue
+    for (const official of officialDots) {
+      const distance = Math.hypot(site.x - official.x, site.y - official.y)
+      if (distance < FRONTIER_DOT_SIZE) {
+        overlaps.push({ site, official, distance })
+      }
+    }
+  }
+  overlaps.sort((a, b) => a.distance - b.distance)
+  for (const { site, official } of overlaps) {
+    if (site.paired || official.paired) continue
+    site.paired = official.point
+    official.paired = site.point
+    site.cx = official.cx = (site.x + official.x) / 2
+    site.cy = official.cy = (site.y + official.y) / 2
+  }
+
   return markers
 }
 
-type Marker = Position & { cx: number; cy: number }
+function intersects(a: Bounds, b: Bounds) {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  )
+}
 
 export function layoutFrontierLabels(
-  steps: Marker[],
+  markers: Marker[],
   area: Bounds,
   diameter: number,
-  formatPrice: (price: number) => string
+  formatPrice?: (price: number) => string
 ) {
-  const gap = diameter / 2 + 5
   const right = area.x + area.width
   const bottom = area.y + area.height
-  const occupied = steps.map(({ cx, cy }) => ({
-    x: cx - gap,
-    y: cy - gap,
-    width: 2 * gap,
-    height: 2 * gap,
-  }))
-  // Reserve both parts of each step, including where the two series cross.
+  const steps = markers.filter(({ point }) => point.onFrontier)
+  const occupied: (Bounds & { point?: FrontierPoint })[] = markers.map(
+    ({ cx, cy, point }) => {
+      const gap = (point.onFrontier ? diameter : FRONTIER_DOT_SIZE) / 2 + 3
+      return {
+        x: cx - gap,
+        y: cy - gap,
+        width: gap * 2,
+        height: gap * 2,
+        point,
+      }
+    }
+  )
+  // Keep text away from both segments of a step, but allow an arrow to cross it.
+  const lines: Bounds[] = []
   for (const [i, step] of steps.entries()) {
     const prior = steps[i - 1]
     if (!prior || prior.point.official !== step.point.official) continue
-    occupied.push(
+    lines.push(
       { x: prior.x, y: prior.y - 2, width: step.x - prior.x, height: 4 },
       { x: step.x - 2, y: step.y, width: 4, height: prior.y - step.y }
     )
   }
-  const labeled = new Set<string>()
-  return steps.flatMap(({ cx, cy, point }) => {
+  function placeLabel({ cx, cy, point }: Marker) {
     const name = point.models[0].model_name
-    const price = formatPrice(point.price)
-    const text =
+    const price = formatPrice?.(point.price)
+    const title =
       point.models.length === 1 ? name : `${name} +${point.models.length - 1}`
-    // Repeated models only need their second price. Prefer a price alone in tight spaces.
-    for (const withName of labeled.has(name) ? [false] : [true, false]) {
-      const width = Math.min(
-        withName ? text.length * 7.3 + 10 : price.length * 7.5 + 6,
-        166,
-        area.width
-      )
-      const height = withName ? 34 : 18
-      const center = Math.max(area.x, Math.min(cx - width / 2, right - width))
-      const above = [center, cy - gap - height]
-      const below = [center, cy + gap]
-      const before = [cx - gap - width, cy - height / 2 - 4]
-      const upperLeft = [cx - gap - width, cy - height - 6]
-      const after = [cx + gap, cy - height / 2 + 6]
-      const lowerRight = [cx + 5, cy + gap]
+    const width = Math.min(
+      Math.max(
+        title.length * (area.width < 420 ? 5.4 : 6),
+        (price?.length ?? 0) * 7.5
+      ) + 6,
+      166,
+      area.width
+    )
+    const height = price ? 32 : 16
+    const center = Math.max(area.x, Math.min(cx - width / 2, right - width))
+    const columns = [center]
+    for (let shift = 12; shift <= 72; shift += 12) {
+      columns.push(center - shift, center + shift)
+    }
+    // Start close to the logo, then try successive rows in crowded areas.
+    for (let gap = diameter / 2 + 12; gap <= 120; gap += 8) {
+      const before = cx - gap - width
+      const after = cx + gap
+      const above = cy - gap - height
+      const below = cy + gap
+      const upper = columns.map((left) => [left, above])
+      const lower = columns.map((left) => [left, below])
       const choices = point.official
-        ? [lowerRight, below, after, above, before]
-        : [before, upperLeft, above, below, after]
+        ? [[after, cy - 8], ...lower, ...upper, [before, cy - 8]]
+        : [[before, cy - 8], ...upper, ...lower, [after, cy - 8]]
+      for (const x of [before, after]) {
+        choices.push([x, cy - 8 - gap], [x, cy - 8 + gap])
+      }
       for (const [left, top] of choices) {
         if (
           left < area.x ||
@@ -159,32 +208,80 @@ export function layoutFrontierLabels(
         ) {
           continue
         }
+        const box = { x: left, y: top, width, height }
+        const overlaps = (b: Bounds) => intersects(b, box)
+        if (occupied.some(overlaps) || lines.some(overlaps)) continue
+
+        // Aim at the name's nearest edge, with the price on the far side.
+        const side = left === before || left === after
+        const alignRight = side && left < cx
+        let x2 = Math.max(left + 16, Math.min(cx, left + width - 16))
+        let y2 = top === above ? top + height + 1 : top - 1
+        if (side) {
+          x2 = alignRight ? left + width : left
+          y2 = top + 8
+        }
+        const dx = x2 - cx
+        const dy = y2 - cy
+        const length = Math.hypot(dx, dy)
+        const offset = (diameter / 2 + 2) / length
+        const arrow = { x1: cx + dx * offset, y1: cy + dy * offset, x2, y2 }
+        // Keep the arrow clear of dots, names and earlier arrows.
+        const shaft: Bounds[] = []
+        for (let d = diameter / 2 + 5; d < length; d += 4) {
+          shaft.push({
+            x: cx + (dx * d) / length - 2,
+            y: cy + (dy * d) / length - 2,
+            width: 4,
+            height: 4,
+          })
+        }
         if (
-          occupied.some(
-            (b) =>
-              b.x < left + width &&
-              b.x + b.width > left &&
-              b.y < top + height &&
-              b.y + b.height > top
+          shaft.some((part) =>
+            occupied.some((b) => b.point !== point && intersects(b, part))
           )
         ) {
           continue
         }
-        occupied.push({ x: left, y: top, width, height })
-        if (withName) labeled.add(name)
+        occupied.push(
+          { x: left, y: top - 1, width, height: height + 2 },
+          ...shaft
+        )
         return [
           {
             point,
             price,
-            title: withName ? text : undefined,
+            title,
             left,
             top,
             width,
-            alignRight: left === before[0],
+            above: top === above,
+            side,
+            alignRight,
+            arrow,
           },
         ]
       }
     }
     return []
-  })
+  }
+
+  // On narrow plots, place the central names before the outer labels can crowd them out.
+  const middle = (area.x + right) / 2
+  steps.sort((a, b) =>
+    area.width < 420
+      ? Math.abs(a.cx - middle) - Math.abs(b.cx - middle)
+      : a.cy - b.cy
+  )
+  const labels = steps.flatMap(placeLabel)
+  if (labels.length === steps.length) return labels
+
+  // A nearby name can occupy the only free spot for a more crowded logo.
+  const placed = new Set(labels.map(({ point }) => point))
+  steps.sort(
+    (a, b) => Number(placed.has(a.point)) - Number(placed.has(b.point))
+  )
+  occupied.length = markers.length
+  const alternative = steps.flatMap(placeLabel)
+  return alternative.length > labels.length ? alternative : labels
 }

@@ -20,7 +20,11 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import type { PricingDisplayModel } from '../types'
-import { frontierPriceAxis, layoutFrontierMarkers } from './frontier-layout'
+import {
+  frontierPriceAxis,
+  layoutFrontierLabels,
+  layoutFrontierMarkers,
+} from './frontier-layout'
 import { expandModelsByGroup } from './model-helpers'
 import { buildPriceFrontier, getFrontierIcon } from './price-frontier'
 
@@ -87,6 +91,89 @@ describe('Model price frontier', () => {
     assert.deepEqual([dot.cx, dot.cy], [123, 85])
     for (const badge of [a, b]) {
       assert.ok(Math.hypot(badge.cx - dot.cx, badge.cy - dot.cy) > 21)
+    }
+  })
+  test('labels only line logos and points from each displayed logo to its own name', () => {
+    const site = buildPriceFrontier([sample], 'overall', ['regular'], false)
+      .frontier[0]
+    const official = { ...site, official: true }
+    const area = { x: 28, y: 32, width: 314, height: 260 }
+    const markers = layoutFrontierMarkers(
+      [
+        { x: 152, y: 120, point: site },
+        { x: 152, y: 120, point: official },
+        { x: 90, y: 120, point: { ...site, onFrontier: false } },
+      ],
+      area,
+      22
+    )
+    const labels = layoutFrontierLabels(markers, area, 22)
+    assert.equal(labels.length, 2)
+    for (const marker of markers.slice(0, 2)) {
+      const label = labels.find((item) => item.point === marker.point)
+      assert.ok(label)
+      assert.equal(label.title, sample.model_name)
+      const { x1, y1, x2, y2 } = label.arrow
+      const start = Math.hypot(x1 - marker.cx, y1 - marker.cy)
+      assert.ok(start >= 11 && start <= 15)
+      assert.ok(x2 >= label.left && x2 <= label.left + label.width)
+      assert.ok(y2 >= label.top - 1 && y2 <= label.top + 17)
+      assert.ok(
+        label.left > 95 ||
+          label.left + label.width < 85 ||
+          label.top > 125 ||
+          label.top + 16 < 115
+      )
+    }
+  })
+  test('shares a ring for overlapping site and official dots without changing either quote position', () => {
+    const site = {
+      models: [sample],
+      price: 10.045,
+      score: 71.4,
+      official: false,
+      onFrontier: false,
+    }
+    const official = { ...site, price: 10.29, score: 71.2, official: true }
+    const [left, right] = layoutFrontierMarkers(
+      [
+        { x: 120, y: 80, point: site },
+        { x: 122, y: 81, point: official },
+      ],
+      { x: 28, y: 32, width: 260, height: 200 },
+      24
+    )
+    assert.deepEqual([left.x, left.y, right.x, right.y], [120, 80, 122, 81])
+    assert.deepEqual([left.cx, left.cy], [121, 80.5])
+    assert.deepEqual([right.cx, right.cy], [left.cx, left.cy])
+    assert.equal(left.paired, official)
+    assert.equal(right.paired, site)
+  })
+  test('prioritizes exact overlaps and leaves same-series and distant dots separate', () => {
+    const site = {
+      models: [sample],
+      price: 10,
+      score: 70,
+      official: false,
+      onFrontier: false,
+    }
+    const official = { ...site, official: true }
+    const [near, exact, match, far, neighbor] = layoutFrontierMarkers(
+      [
+        { x: 118, y: 80, point: { ...site, price: 9.8 } },
+        { x: 120, y: 80, point: site },
+        { x: 120, y: 80, point: official },
+        { x: 150, y: 80, point: { ...official, price: 13 } },
+        { x: 152, y: 80, point: { ...official, price: 13.2 } },
+      ],
+      { x: 28, y: 32, width: 260, height: 200 },
+      24
+    )
+    assert.equal(exact.paired, official)
+    assert.equal(match.paired, site)
+    for (const dot of [near, far, neighbor]) {
+      assert.equal(dot.paired, undefined)
+      assert.deepEqual([dot.cx, dot.cy], [dot.x, dot.y])
     }
   })
   test('weights base input, output and cache quotes by benchmark use case', () => {
