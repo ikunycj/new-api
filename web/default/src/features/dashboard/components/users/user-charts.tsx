@@ -123,7 +123,11 @@ export function UserCharts(props: UserChartsProps) {
     queryKey: ['dashboard', 'user-quota', timeRange],
     queryFn: async ({ client }) => {
       const response = await getUserQuotaDataByUsers(timeRange)
-      return usageChartData(client, response, '用户统计加载失败')
+      return usageChartData(
+        client,
+        response,
+        t('Failed to load user statistics')
+      )
     },
     retry: false,
     staleTime: Infinity,
@@ -150,7 +154,7 @@ export function UserCharts(props: UserChartsProps) {
   if (isError) {
     return (
       <p role='alert' className='text-destructive col-span-full text-sm'>
-        用户统计加载失败
+        {t('Failed to load user statistics')}
       </p>
     )
   }

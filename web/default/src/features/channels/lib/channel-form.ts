@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18next from 'i18next'
 import { z } from 'zod'
 
 import {
@@ -233,7 +234,7 @@ export const channelFormSchema = z
       addRequiredIssue(
         ctx,
         'price_per_request_cny',
-        '请填写大于 0 的单次扣费金额'
+        i18next.t('Enter a cost per request greater than 0')
       )
     }
     if ([3, 8, 36, 45].includes(data.type) && !data.base_url?.trim()) {

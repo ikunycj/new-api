@@ -48,6 +48,7 @@ import {
   MODELS_DEV_PRESET_ID,
   OFFICIAL_CHANNEL_ID,
 } from './constants'
+import { getUpstreamDisplayName } from './upstream-ratio-sync-helpers'
 
 type ChannelSelectorDialogProps = {
   open: boolean
@@ -128,14 +129,14 @@ export function ChannelSelectorDialog({
             onCheckedChange={(value) =>
               table.toggleAllPageRowsSelected(!!value)
             }
-            aria-label='Select all'
+            aria-label={t('Select all')}
           />
         ),
         cell: ({ row }) => (
           <Checkbox
             checked={row.getIsSelected()}
             onCheckedChange={(value) => row.toggleSelected(!!value)}
-            aria-label='Select row'
+            aria-label={t('Select row')}
           />
         ),
         enableSorting: false,
@@ -147,8 +148,8 @@ export function ChannelSelectorDialog({
         size: 300,
         minSize: 220,
         cell: ({ row }) => {
-          const name = row.getValue('name') as string
           const channel = row.original
+          const name = getUpstreamDisplayName(channel, t)
           const isOfficial = isOfficialChannel(channel)
 
           return (
@@ -278,10 +279,10 @@ export function ChannelSelectorDialog({
     const searchLower = search.toLowerCase()
     return channels.filter(
       (ch) =>
-        ch.name.toLowerCase().includes(searchLower) ||
+        getUpstreamDisplayName(ch, t).toLowerCase().includes(searchLower) ||
         ch.base_url.toLowerCase().includes(searchLower)
     )
-  }, [channels, search])
+  }, [channels, search, t])
 
   const sortedChannels = useMemo(() => {
     return [...filteredChannels].sort((a, b) => {

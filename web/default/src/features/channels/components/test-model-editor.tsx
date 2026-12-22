@@ -130,18 +130,23 @@ export function TestModelEditor({
         <span
           id={`${listId}-confidence`}
           className='shrink-0 text-xs tabular-nums'
-          title='当前测试模型的置信度'
+          title={t('Confidence for the current test model')}
         >
-          <span className='sr-only'>当前测试模型的置信度：</span>
+          <span className='sr-only'>{t('Current test model confidence')}</span>
           {confidence}
         </span>
       </div>
       {hasProbe && prediction && (
         <div
           className='text-muted-foreground flex min-w-0 items-baseline gap-1 text-[11px]/4! *:text-[11px]/4!'
-          title={`最近一次指纹测试最高置信度模型：${prediction}`}
+          title={t(
+            'Most likely model in the last fingerprint test is {{model}}',
+            { model: prediction }
+          )}
         >
-          <span className='sr-only'>最近一次指纹测试最高置信度模型：</span>
+          <span className='sr-only'>
+            {t('Most likely model in the last fingerprint test')}
+          </span>
           <span className='truncate font-mono'>{prediction}</span>
           <span className='shrink-0 tabular-nums'>
             {formatPercent(topConfidence == null ? null : topConfidence * 100)}

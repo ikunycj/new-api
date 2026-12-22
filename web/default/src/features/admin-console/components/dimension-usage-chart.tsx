@@ -328,8 +328,8 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
       return `${formatNumber(usage.cacheRead)} Token (${rate.toFixed(2)}%)`
     }
     const usageTooltipContent = [
-      { key: 'Token 用量', value: formatUsageTokens, hasShape: false },
-      { key: '消耗', value: formatUsageQuota, hasShape: false },
+      { key: t('Token usage'), value: formatUsageTokens, hasShape: false },
+      { key: t('Cost'), value: formatUsageQuota, hasShape: false },
     ]
     const markTitle = {
       value: (datum: Record<string, unknown>) =>
@@ -342,7 +342,7 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
         title: markTitle,
         content: [
           ...usageTooltipContent,
-          { key: '缓存命中', value: formatCacheHit, hasShape: false },
+          { key: t('Cache hits'), value: formatCacheHit, hasShape: false },
         ],
       },
       dimension: {
@@ -356,7 +356,10 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
               const quota = formatUsageQuota(item.datum)
               return {
                 ...item,
-                value: `${tokens} Token · 消耗 ${quota} · 缓存命中 ${formatCacheHit(item.datum)}`,
+                value: t(
+                  '{{tokens}} tokens · Cost {{cost}} · Cache hits {{hits}}',
+                  { tokens, cost: quota, hits: formatCacheHit(item.datum) }
+                ),
               }
             }),
       },
@@ -419,7 +422,7 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
               content: [
                 ...usageTooltipContent,
                 {
-                  key: 'Token 命中率',
+                  key: t('Token hit rate'),
                   value: (datum: Record<string, unknown>) => {
                     const inputTokens = Number(datum?.CacheInputTokens)
                     const rate = Number(datum?.CacheRate)
@@ -429,17 +432,17 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
                   },
                 },
                 {
-                  key: '缓存命中 Token',
+                  key: t('Cached input tokens'),
                   value: (datum: Record<string, unknown>) =>
                     formatNumber(Number(datum?.CacheReadTokens) || 0),
                 },
                 {
-                  key: '缓存写入 Token',
+                  key: t('Cache write tokens'),
                   value: (datum: Record<string, unknown>) =>
                     formatNumber(Number(datum?.CacheWriteTokens) || 0),
                 },
                 {
-                  key: '命中请求',
+                  key: t('Requests with cache hits'),
                   value: (datum: Record<string, unknown>) => {
                     const hitRequests = Number(datum?.CacheHitRequests) || 0
                     const eligibleRequests =
@@ -504,11 +507,13 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
 
   if (dimensionData.length === 0) {
     const emptyTitle =
-      props.dimension === 'group' ? '暂无可归属的定价分组用量' : '暂无渠道用量'
+      props.dimension === 'group'
+        ? t('No usage attributed to pricing groups')
+        : t('No channel usage')
     const emptyDescription =
       props.dimension === 'group'
-        ? '仅统计定价分组管理中当前存在的分组'
-        : '所选时间范围内没有渠道调用记录'
+        ? t('Only existing pricing groups are included.')
+        : t('No channel requests during the selected period.')
     chartContent = (
       <Empty className='h-full border-0 py-8'>
         <EmptyHeader>
@@ -528,9 +533,11 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
           <EmptyMedia variant='icon'>
             <Layers3 />
           </EmptyMedia>
-          <EmptyTitle>定价分组目录加载失败</EmptyTitle>
+          <EmptyTitle>
+            {t('Failed to load the pricing group catalog')}
+          </EmptyTitle>
           <EmptyDescription>
-            无法读取定价分组管理中的分组，请稍后重试
+            {t('Could not retrieve pricing groups. Please try again later.')}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -552,25 +559,25 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
           </IconBadge>
           <div className='text-sm font-semibold'>{props.title}</div>
           <span className='text-muted-foreground text-xs'>
-            合计 {chartData.totalCountDisplay}
+            {t('Total')} {chartData.totalCountDisplay}
           </span>
         </div>
         {cacheTrendQuery.isError && (
           <p role='alert' className='text-destructive pl-8 text-xs'>
-            缓存趋势加载失败
+            {t('Failed to load cache trends')}
           </p>
         )}
         {cacheTrendHasSeries && (
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 pl-8 text-xs tabular-nums'>
             <span>
-              缓存命中{' '}
+              {t('Cache hits')}{' '}
               <strong className='text-foreground/85 font-medium'>
                 {formatCompactNumber(cacheTrendSummary.cacheReadTokens)}
               </strong>{' '}
               Token
             </span>
             <span>
-              Token 命中率{' '}
+              {t('Token hit rate')}{' '}
               <strong className='text-foreground/85 font-medium'>
                 {cacheTrendSummary.cacheInputTokens > 0
                   ? `${cacheTrendSummary.tokenHitRate.toFixed(1)}%`
@@ -578,7 +585,7 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
               </strong>
             </span>
             <span>
-              请求命中{' '}
+              {t('Request hits')}{' '}
               <strong className='text-foreground/85 font-medium'>
                 {formatCompactNumber(cacheTrendSummary.cacheHitRequests)} /{' '}
                 {formatCompactNumber(cacheTrendSummary.cacheEligibleRequests)}
@@ -589,7 +596,7 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
             </span>
             {cacheTrendSummary.cacheWriteTokens > 0 && (
               <span>
-                缓存写入{' '}
+                {t('Cache Write')}{' '}
                 <strong className='text-foreground/85 font-medium'>
                   {formatCompactNumber(cacheTrendSummary.cacheWriteTokens)}
                 </strong>{' '}

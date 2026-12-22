@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18next from 'i18next'
+
 import { api } from '@/lib/api'
 
 export type LogoImage = {
@@ -35,7 +37,7 @@ export async function getLogoImages(): Promise<LogoImage[]> {
     { skipBusinessError: true, skipErrorHandler: true }
   )
   if (!response.data.success) {
-    throw new Error(response.data.message || '加载图片失败')
+    throw new Error(response.data.message || i18next.t('Failed to load images'))
   }
   return response.data.data
 }
@@ -49,7 +51,9 @@ export async function uploadLogoImage(file: File): Promise<LogoImage> {
     { skipBusinessError: true }
   )
   if (!response.data.success) {
-    throw new Error(response.data.message || '上传图片失败')
+    throw new Error(
+      response.data.message || i18next.t('Failed to upload image')
+    )
   }
   return response.data.data
 }
@@ -60,6 +64,8 @@ export async function deleteLogoImage(name: string): Promise<void> {
     { skipBusinessError: true }
   )
   if (!response.data.success) {
-    throw new Error(response.data.message || '删除图片失败')
+    throw new Error(
+      response.data.message || i18next.t('Failed to delete image')
+    )
   }
 }

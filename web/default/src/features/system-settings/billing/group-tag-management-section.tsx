@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnFiltersState } from '@tanstack/react-table'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import {
@@ -37,13 +38,17 @@ import { GroupTagForm } from './group-tag-form'
 import { GroupTagTable } from './group-tag-table'
 
 export function GroupTagManagementSection() {
+  const { t } = useTranslation()
+
   const catalog = usePricingGroupCatalog()
-  if (catalog.isPending) return <p>正在加载分组标签…</p>
+  if (catalog.isPending) return <p>{t('Loading group tags…')}</p>
   if (catalog.isError) return <p role='alert'>{catalog.error.message}</p>
   return <GroupTagLibrary catalog={catalog.data} />
 }
 
 function GroupTagLibrary({ catalog }: { catalog: PricingGroupCatalog }) {
+  const { t } = useTranslation()
+
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [selected, setSelected] = useState<PricingGroupTag>()
   const [dialog, setDialog] = useState<'form' | 'delete' | null>(null)
@@ -101,7 +106,7 @@ function GroupTagLibrary({ catalog }: { catalog: PricingGroupCatalog }) {
         >
           <DialogHeader className='border-b px-4 py-4 sm:px-5'>
             <DialogTitle className='leading-snug font-semibold'>
-              {selected ? '编辑标签' : '新建标签'}
+              {selected ? t('Edit Tag') : t('New tag')}
             </DialogTitle>
           </DialogHeader>
           <GroupTagForm
@@ -120,18 +125,19 @@ function GroupTagLibrary({ catalog }: { catalog: PricingGroupCatalog }) {
             <ConfirmDialog
               open={dialog === 'delete'}
               onOpenChange={toggleDelete}
-              title='删除分组标签'
+              title={t('Delete group tag')}
               desc={
                 <>
-                  确定删除「{selected.name}」吗？
-                  {linked.length > 0 ? (
-                    <>这会从 {linked.length} 个关联分组中同时移除该标签。</>
-                  ) : (
-                    '该标签目前未关联任何分组。'
-                  )}
+                  {t('Delete “{{name}}”?', { name: selected.name })}{' '}
+                  {linked.length > 0
+                    ? t(
+                        'This also removes the tag from {{amount}} linked groups.',
+                        { amount: linked.length }
+                      )
+                    : t('This tag has no linked groups.')}
                 </>
               }
-              confirmText='删除标签'
+              confirmText={t('Delete tag')}
               destructive
               isLoading={save.isPending}
               handleConfirm={() =>

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { isAxiosError } from 'axios'
+import i18next from 'i18next'
 
 import { api } from '@/lib/api'
 
@@ -64,14 +65,17 @@ export function publicSiteFileHref(path: string): string {
 
 const unwrap = <T>(response: PublicSiteFilesResponse<T>): T => {
   if (!response.success) {
-    throw new Error(response.message || '操作失败')
+    throw new Error(response.message || i18next.t('Operation failed'))
   }
   return response.data
 }
 
 export function publicSiteFileErrorMessage(error: Error): string {
   if (isAxiosError<PublicSiteFilesResponse>(error)) {
-    return error.response?.data?.message || '请求失败，请重试。'
+    return (
+      error.response?.data?.message ||
+      i18next.t('Request failed. Please try again.')
+    )
   }
   return error.message
 }

@@ -12,7 +12,14 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	ConsoleProfitGap     = "采集异常，无法估算完整利润"
+	ConsoleProfitPricing = "渠道成本或计价信息不完整"
+	ConsoleProfitRate    = "计价汇率或成本不可用"
+)
+
 type AdminConsoleCoverage struct {
+	CollectionStart    int64      `json:"-"`
 	Revision           int64      `json:"revision"`
 	Incidents          []UsageGap `json:"incidents,omitempty"`
 	Status             string     `json:"status"`
@@ -50,6 +57,7 @@ func readConsoleCoverage(tx *gorm.DB, start, end, bucket int64) (AdminConsoleCov
 	c := AdminConsoleCoverage{Status: "pending", Revision: state.Revision, LogsCompleteBefore: state.UntilAt, PublishedAt: state.PublishedAt}
 	if end <= state.FromAt {
 		c.Status = "missing"
+		c.CollectionStart = state.FromAt
 		c.Reason = "统计起点为 " + time.Unix(state.FromAt, 0).In(time.Local).Format("2006-01-02 15:04 MST")
 		return c, nil
 	}
@@ -186,7 +194,7 @@ func readPublishedOverview(tx *gorm.DB, start, end int64, pricing map[int]*Chann
 	if len(c.Incidents) > 0 {
 		c.Status = "partial"
 		c.Reason = "采集异常，展示已记录的小计，负载分位数排除受影响的刻钟"
-		stats.ProfitUnavailableReason = "采集异常，无法估算完整利润"
+		stats.ProfitUnavailableReason = ConsoleProfitGap
 	}
 	if err := readConsoleUsage(tx, pricing, c, stats); err != nil {
 		return err
@@ -239,7 +247,7 @@ func readConsoleUsage(tx *gorm.DB, pricing map[int]*Channel, coverage AdminConso
 		}
 		estimate := pricing[row.ChannelID].EstimateCostCNY(row.BaseUSD.InexactFloat64(), row.BaseCNY.InexactFloat64(), row.Success)
 		if (row.Unpriced > 0 && pricing[row.ChannelID].GetPriceMultiplierMode() != ChannelPriceMultiplierModeCount) || estimate == nil {
-			stats.ProfitUnavailableReason = "渠道成本或计价信息不完整"
+			stats.ProfitUnavailableReason = ConsoleProfitPricing
 			continue
 		}
 		cost += *estimate
@@ -250,7 +258,7 @@ func readConsoleUsage(tx *gorm.DB, pricing map[int]*Channel, coverage AdminConso
 	}
 	profit := float64(stats.NetQuota)/common.QuotaPerUnit*rate - cost
 	if math.IsNaN(profit) || math.IsInf(profit, 0) || rate <= 0 {
-		stats.ProfitUnavailableReason = "计价汇率或成本不可用"
+		stats.ProfitUnavailableReason = ConsoleProfitRate
 	}
 	if stats.ProfitUnavailableReason == "" {
 		stats.EstimatedNetProfitCNY = &profit

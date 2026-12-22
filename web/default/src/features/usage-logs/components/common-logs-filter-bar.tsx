@@ -243,17 +243,17 @@ export function CommonLogsFilterBar<TData>(
     logTypeItems.find((type) => type.value === logType)?.label ?? t('All Types')
   const groupItems = useMemo(
     () => [
-      { value: ALL_GROUPS_VALUE, label: '全部定价分组' },
+      { value: ALL_GROUPS_VALUE, label: t('All pricing groups') },
       ...(filterOptions?.data?.groups ?? []).map((group) => ({
         value: group,
         label: groupLabels[group] || group,
       })),
     ],
-    [filterOptions?.data?.groups, groupLabels]
+    [filterOptions?.data?.groups, groupLabels, t]
   )
   const channelItems = useMemo(
     () => [
-      { value: ALL_CHANNELS_VALUE, label: '全部渠道' },
+      { value: ALL_CHANNELS_VALUE, label: t('All channels') },
       ...(filterOptions?.data?.channels ?? []).map((channel) => ({
         value: String(channel.id),
         label: channel.name
@@ -261,7 +261,7 @@ export function CommonLogsFilterBar<TData>(
           : `#${channel.id}`,
       })),
     ],
-    [filterOptions?.data?.channels]
+    [filterOptions?.data?.channels, t]
   )
 
   const statsBar = (
@@ -314,7 +314,7 @@ export function CommonLogsFilterBar<TData>(
           )
         }
       >
-        <SelectTrigger aria-label='定价分组'>
+        <SelectTrigger aria-label={t('Pricing groups')}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>
@@ -341,7 +341,7 @@ export function CommonLogsFilterBar<TData>(
           )
         }
       >
-        <SelectTrigger aria-label='渠道'>
+        <SelectTrigger aria-label={t('Channels')}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>

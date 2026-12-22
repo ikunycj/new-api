@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
+import i18next from 'i18next'
+
+import zh from '@/i18n/locales/zh.json'
+
 import { formatChannelDisplayName } from './channel-display'
+
+await i18next.init({ lng: 'zh', resources: { zh } })
 
 describe('admin console channel display names', () => {
   test('adds the channel ID to named channels', () => {

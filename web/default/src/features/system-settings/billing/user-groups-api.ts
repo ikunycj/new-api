@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18next from 'i18next'
+
 import { api } from '@/lib/api'
 
 export type UserGroupSummary = {
@@ -71,7 +73,7 @@ function normalizeUserGroupSummary(
 
 function requireData<T>(response: ApiResponse<T>): T {
   if (!response.success || response.data === undefined) {
-    throw new Error(response.message || '请求失败')
+    throw new Error(response.message || i18next.t('Request failed'))
   }
   return response.data
 }
@@ -99,7 +101,7 @@ export async function deleteUserGroup(name: string): Promise<void> {
     `/api/group/${encodeURIComponent(name)}`
   )
   if (!response.data.success) {
-    throw new Error(response.data.message || '请求失败')
+    throw new Error(response.data.message || i18next.t('Request failed'))
   }
 }
 

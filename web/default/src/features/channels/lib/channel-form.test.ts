@@ -19,6 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
+import i18next from 'i18next'
+
+import zh from '@/i18n/locales/zh.json'
+
 import { channelSchema, type Channel } from '../types'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
@@ -44,6 +48,8 @@ function channel(overrides: Partial<Channel> = {}): Channel {
     ...overrides,
   })
 }
+
+await i18next.init({ lng: 'zh', resources: { zh } })
 
 describe('channel form API mapping', () => {
   test('saves inherited notes as empty while preserving an explicit URL', () => {

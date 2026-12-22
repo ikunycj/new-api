@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import i18next from 'i18next'
 import { useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
@@ -77,7 +78,7 @@ const themeSchema = z.object({
 const logoUrlSchema = z
   .union(
     [z.string().url(), z.string().regex(/^\/logo\/[^/?#]+$/), z.literal('')],
-    { error: '请输入完整的图片 URL 或 /logo/图片名' }
+    { error: () => i18next.t('Enter an absolute image URL or /logo/filename') }
   )
   .optional()
 
@@ -362,7 +363,8 @@ export function SystemInfoSection({
                         <FormControl>
                           <Textarea
                             placeholder={t('Welcome to {{systemName}}...', {
-                              systemName: defaultValues.SystemName || DEFAULT_SYSTEM_NAME,
+                              systemName:
+                                defaultValues.SystemName || DEFAULT_SYSTEM_NAME,
                             })}
                             rows={6}
                             {...field}

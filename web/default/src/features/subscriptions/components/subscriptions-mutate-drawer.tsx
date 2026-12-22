@@ -186,7 +186,7 @@ export function SubscriptionsMutateDrawer({
 
   const onSubmit = async (values: PlanFormValues) => {
     if (values.quota_limits.length && !choices) {
-      toast.error('请等待限额选项加载完成后再保存。')
+      toast.error(t('Wait for the limit options to load before saving.'))
       return
     }
     if (
@@ -196,7 +196,11 @@ export function SubscriptionsMutateDrawer({
           !choices[rule.scope].some((item) => item.value === rule.target)
       )
     ) {
-      toast.error('所选分组不支持部分限额，请删除标记的限额或重新选择分组。')
+      toast.error(
+        t(
+          'This group does not support some limits. Remove the marked limits or select another group.'
+        )
+      )
       return
     }
     setIsSubmitting(true)
@@ -355,7 +359,7 @@ export function SubscriptionsMutateDrawer({
                 name='pricing_group_id'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>订阅专属分组</FormLabel>
+                    <FormLabel>{t('Subscription group')}</FormLabel>
                     <Select
                       items={groupItems}
                       value={field.value || null}
@@ -364,7 +368,9 @@ export function SubscriptionsMutateDrawer({
                     >
                       <FormControl>
                         <SelectTrigger className='w-full'>
-                          <SelectValue placeholder='请选择订阅专属分组' />
+                          <SelectValue
+                            placeholder={t('Select a subscription group')}
+                          />
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent alignItemWithTrigger={false}>
@@ -377,8 +383,12 @@ export function SubscriptionsMutateDrawer({
                     </Select>
                     <FormDescription>
                       {groupItems.length
-                        ? '一个套餐只能绑定一个订阅专属分组，已被其他套餐占用的分组不可选。'
-                        : '暂无可绑定的分组。请先在定价分组中创建订阅专属分组。'}
+                        ? t(
+                            'A plan can use one subscription group. Groups assigned to other plans are unavailable.'
+                          )
+                        : t(
+                            'No groups available. Create a subscription group in Pricing groups first.'
+                          )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -407,7 +417,7 @@ export function SubscriptionsMutateDrawer({
                   name='price_quota'
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>套餐价格（Quota）</FormLabel>
+                      <FormLabel>{t('Plan price (Quota)')}</FormLabel>
                       <FormControl>
                         <Input
                           {...field}
@@ -466,7 +476,7 @@ export function SubscriptionsMutateDrawer({
                 name='sort_order'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>展示顺序</FormLabel>
+                    <FormLabel>{t('Display order')}</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
@@ -479,8 +489,9 @@ export function SubscriptionsMutateDrawer({
                       />
                     </FormControl>
                     <FormDescription>
-                      钱包和后台的套餐列表中，数值越大越靠前。数值相同时，ID
-                      越大越靠前。
+                      {t(
+                        'Higher values appear first in the wallet and admin lists. Ties are sorted by descending ID.'
+                      )}
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -565,7 +576,7 @@ export function SubscriptionsMutateDrawer({
                   name='duration_unit'
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>单位</FormLabel>
+                      <FormLabel>{t('Unit')}</FormLabel>
                       <Select
                         items={durationUnitOpts}
                         onValueChange={field.onChange}
@@ -598,7 +609,7 @@ export function SubscriptionsMutateDrawer({
                 <IconBadge tone='success' size='xs'>
                   <RefreshCw />
                 </IconBadge>
-                订阅限额
+                {t('Subscription limits')}
               </h3>
               <SubscriptionLimitEditor
                 group={
@@ -617,7 +628,7 @@ export function SubscriptionsMutateDrawer({
                 <IconBadge tone='success' size='xs'>
                   <RefreshCw />
                 </IconBadge>
-                套餐总额度重置
+                {t('Reset total plan quota')}
               </h3>
 
               <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>

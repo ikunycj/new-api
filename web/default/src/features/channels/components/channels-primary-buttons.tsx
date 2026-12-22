@@ -307,7 +307,9 @@ export function ChannelsPrimaryButtons() {
         open={showConsistencyDialog}
         onOpenChange={setShowConsistencyDialog}
         title={t('Repair channel consistency?')}
-        desc='将根据渠道的模型和分组重建路由索引。重建期间部分路由可能暂时不可用，确定继续？'
+        desc={t(
+          'Rebuild the routing index from channel models and groups? Some routes may be temporarily unavailable.'
+        )}
         confirmText={t('Repair')}
         isLoading={isRepairingConsistency}
         handleConfirm={async () => {

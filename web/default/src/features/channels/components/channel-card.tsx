@@ -87,17 +87,17 @@ function ChannelCardComponent({
   }
 
   const fieldLabels: Record<string, string> = {
-    daily_cost_cny: '日成本（¥）',
+    daily_cost_cny: t('Daily cost (¥)'),
     daily_tokens: t('Daily Usage'),
-    daily_cache_hit_rate: '日缓存命中',
+    daily_cache_hit_rate: t('Daily cache hits'),
     response_time: t('Response'),
-    test_time: '上次测试时间',
+    test_time: t('Last tested'),
     price_multiplier: t('Channel price multiplier'),
-    priority_score: '优先级得分',
+    priority_score: t('Priority score'),
     test_model: t('Test Model'),
     upstream_max_retries: t('Retry Times'),
-    max_concurrency: '并发',
-    last_24h_probe_success_rate: '24小时成功率',
+    max_concurrency: t('Concurrency'),
+    last_24h_probe_success_rate: t('24h success rate'),
     last_test_ttft_ms: t('TTFT'),
   }
 

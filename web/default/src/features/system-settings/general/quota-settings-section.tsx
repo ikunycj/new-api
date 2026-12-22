@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useMemo, type ChangeEvent } from 'react'
 import type { Resolver } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -54,15 +55,18 @@ import { useSettingsForm } from '../hooks/use-settings-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 
 const maxIPWindowMinutes = 2_147_483_647
-const invalidIPWindowMessage = `请输入 0 到 ${maxIPWindowMinutes} 之间的整数分钟数`
+const invalidIPWindowMessage = () =>
+  i18next.t('Enter a whole number of minutes between 0 and {{max}}', {
+    max: maxIPWindowMinutes,
+  })
 
 const quotaSchema = z.object({
   QuotaForNewUser: z.coerce.number().min(0),
   NewUserQuotaIPWindowMinutes: z
     .number({ error: invalidIPWindowMessage })
-    .int(invalidIPWindowMessage)
-    .min(0, invalidIPWindowMessage)
-    .max(maxIPWindowMinutes, invalidIPWindowMessage),
+    .int({ error: invalidIPWindowMessage })
+    .min(0, { error: invalidIPWindowMessage })
+    .max(maxIPWindowMinutes, { error: invalidIPWindowMessage }),
   DefaultAPITokenGroup: z.string(),
   PreConsumedQuota: z.coerce.number().min(0),
   quota_setting: z.object({
@@ -188,7 +192,9 @@ export function QuotaSettingsSection({
               name='NewUserQuotaIPWindowMinutes'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>同 IP 赠送配额时间（分钟）</FormLabel>
+                  <FormLabel>
+                    {t('Same-IP signup bonus window (minutes)')}
+                  </FormLabel>
                   <FormControl>
                     <Input
                       {...field}
@@ -200,8 +206,9 @@ export function QuotaSettingsSection({
                     />
                   </FormControl>
                   <FormDescription>
-                    同一 IP 在指定时间内已有账号注册时，本次注册的赠送配额为
-                    0。填 0 关闭限制。
+                    {t(
+                      'If another account registered from the same IP within this period, the new account receives no signup bonus. Set to 0 to disable this limit.'
+                    )}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

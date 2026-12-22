@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import {
   InputGroup,
@@ -37,6 +38,8 @@ type PublicSiteFilePriorityInputProps = {
 export function PublicSiteFilePriorityInput(
   props: PublicSiteFilePriorityInputProps
 ) {
+  const { t } = useTranslation()
+
   const saved = String(props.priority)
   const [draft, setDraft] = useState(saved)
 
@@ -54,7 +57,7 @@ export function PublicSiteFilePriorityInput(
     <form className='w-36' onSubmit={submit}>
       <InputGroup>
         <InputGroupInput
-          aria-label={`${props.name} 的优先级`}
+          aria-label={t('Priority for {{name}}', { name: props.name })}
           className='tabular-nums'
           type='number'
           min={0}
@@ -72,10 +75,10 @@ export function PublicSiteFilePriorityInput(
           <InputGroupAddon align='inline-end'>
             <InputGroupButton
               type='submit'
-              aria-label={`保存 ${props.name} 的优先级`}
+              aria-label={t('Save priority for {{name}}', { name: props.name })}
               disabled={props.disabled}
             >
-              保存
+              {t('Save')}
             </InputGroupButton>
           </InputGroupAddon>
         )}

@@ -64,7 +64,9 @@ export function SiteThemeCustomizationSection({
         {t('Theme Settings')}
       </h3>
       {domain === undefined && (
-        <p className='text-muted-foreground text-sm'>保存后对所有用户生效。</p>
+        <p className='text-muted-foreground text-sm'>
+          {t('Applies to all users once saved.')}
+        </p>
       )}
       <fieldset className='flex min-w-0 flex-col gap-6' disabled={disabled}>
         <PresetConfig

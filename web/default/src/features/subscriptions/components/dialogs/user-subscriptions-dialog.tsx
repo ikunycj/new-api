@@ -235,7 +235,7 @@ export function UserSubscriptionsDialog(props: Props) {
     setResetting(true)
     try {
       await resetSubscriptionWeek(weekResetId)
-      toast.success('周限额窗口已重置')
+      toast.success(t('Weekly quota window reset'))
       await loadData()
       props.onSuccess?.()
     } catch (error) {
@@ -374,7 +374,7 @@ export function UserSubscriptionsDialog(props: Props) {
                 },
                 {
                   id: 'quota',
-                  header: '额度使用情况',
+                  header: t('Quota usage'),
                   cell: (record) => {
                     const sub = record.subscription
                     const total = Number(sub.amount_total || 0)
@@ -382,27 +382,29 @@ export function UserSubscriptionsDialog(props: Props) {
                     return (
                       <div className='space-y-1 text-xs tabular-nums'>
                         <div>
-                          总额度{' '}
+                          {t('Total Quota')}{' '}
                           {total > 0
                             ? `${formatQuota(used)}/${formatQuota(total)}`
                             : t('Unlimited')}
                         </div>
                         {sub.quota_5h > 0 && (
                           <div>
-                            5 小时 {formatQuota(sub.used_5h)}/
+                            {t('5 hours')} {formatQuota(sub.used_5h)}/
                             {formatQuota(sub.quota_5h)}
                           </div>
                         )}
                         {sub.quota_7d > 0 && (
                           <div>
-                            7 天 {formatQuota(sub.used_7d)}/
+                            {t('7 Days')} {formatQuota(sub.used_7d)}/
                             {formatQuota(sub.quota_7d)}
                           </div>
                         )}
                         {!!sub.quota_limits?.length && (
                           <details>
                             <summary className='text-muted-foreground cursor-pointer'>
-                              独立限额（{sub.quota_limits.length}）
+                              {t('Individual limits ({{amount}})', {
+                                amount: sub.quota_limits.length,
+                              })}
                             </summary>
                             {sub.quota_limits.map((limit) => (
                               <div
@@ -414,13 +416,13 @@ export function UserSubscriptionsDialog(props: Props) {
                                 </div>
                                 {limit.quota_5h > 0 && (
                                   <div>
-                                    5 小时 {formatQuota(limit.used_5h)}/
+                                    {t('5 hours')} {formatQuota(limit.used_5h)}/
                                     {formatQuota(limit.quota_5h)}
                                   </div>
                                 )}
                                 {limit.quota_7d > 0 && (
                                   <div>
-                                    7 天 {formatQuota(limit.used_7d)}/
+                                    {t('7 Days')} {formatQuota(limit.used_7d)}/
                                     {formatQuota(limit.quota_7d)}
                                   </div>
                                 )}
@@ -458,7 +460,7 @@ export function UserSubscriptionsDialog(props: Props) {
                             })
                           }}
                         >
-                          重置全部额度
+                          {t('Reset all usage')}
                           <DropdownMenuShortcut>
                             <RotateCcw size={16} />
                           </DropdownMenuShortcut>
@@ -471,7 +473,7 @@ export function UserSubscriptionsDialog(props: Props) {
                             disabled={!isActive}
                             onClick={() => setWeekResetId(sub.id)}
                           >
-                            重置周限额窗口
+                            {t('Reset weekly usage')}
                             <DropdownMenuShortcut>
                               <RotateCcw size={16} />
                             </DropdownMenuShortcut>
@@ -543,9 +545,12 @@ export function UserSubscriptionsDialog(props: Props) {
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && setWeekResetId(null)}
-          title='重置周限额窗口'
-          desc={`将订阅 #${weekResetId} 的 7 天用量及各项独立周用量清零，下一次使用时重新计时。5 小时用量和总额度保持不变。`}
-          confirmText='确认重置'
+          title={t('Reset weekly usage')}
+          desc={t(
+            'Reset 7-day usage and all individual weekly limits for subscription #{{id}}? The window restarts on next use. The 5-hour usage and total quota stay unchanged.',
+            { id: weekResetId }
+          )}
+          confirmText={t('Confirm reset')}
           handleConfirm={handleWeeklyReset}
           isLoading={resetting}
         />
@@ -555,18 +560,23 @@ export function UserSubscriptionsDialog(props: Props) {
         <ConfirmDialog
           open
           onOpenChange={(v) => !v && setResetAction(null)}
-          title='重置全部额度'
-          desc={`将该用户所有有效的「${resetAction.planTitle}」订阅的总用量、5 小时和 7 天用量清零？`}
-          confirmText='重置全部额度'
+          title={t('Reset all usage')}
+          desc={t(
+            "Reset total, 5-hour and 7-day usage for all of this user's active subscriptions to “{{plan}}”?",
+            { plan: resetAction.planTitle }
+          )}
+          confirmText={t('Reset all usage')}
           handleConfirm={handleResetConfirm}
           isLoading={resetting}
         >
           <label className='flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm'>
-            <span>重新计算下次重置时间，两个窗口从下次使用开始计时</span>
+            <span>
+              {t('Recalculate reset times and start both windows on next use')}
+            </span>
             <Switch
               checked={advanceResetTime}
               onCheckedChange={(checked) => setAdvanceResetTime(!!checked)}
-              aria-label='重新计算下次重置时间'
+              aria-label={t('Recalculate the next reset time')}
             />
           </label>
         </ConfirmDialog>

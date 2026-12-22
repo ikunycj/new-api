@@ -16,7 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { RatioType } from '../types'
+import type { TFunction } from 'i18next'
+
+import type { RatioType, UpstreamChannel } from '../types'
 import {
   MODELS_DEV_PRESET_ID,
   MODELS_DEV_PRESET_NAME,
@@ -164,19 +166,22 @@ export function isSelectableUpstreamValue(
   return value !== null && value !== undefined && value !== 'same'
 }
 
-export function getUpstreamDisplayName(sourceName: string): string {
-  const synthesizedPresets = [
-    { name: OFFICIAL_CHANNEL_NAME, id: OFFICIAL_CHANNEL_ID },
-    { name: MODELS_DEV_PRESET_NAME, id: MODELS_DEV_PRESET_ID },
-  ]
-
-  for (const preset of synthesizedPresets) {
-    if (sourceName === `${preset.name}(${preset.id})`) {
-      return preset.name
+export function getUpstreamDisplayName(
+  source: string | UpstreamChannel,
+  t: TFunction
+): string {
+  if (typeof source === 'string') {
+    if (source === `${OFFICIAL_CHANNEL_NAME}(${OFFICIAL_CHANNEL_ID})`) {
+      return t('Official multiplier preset')
     }
+    if (source === `${MODELS_DEV_PRESET_NAME}(${MODELS_DEV_PRESET_ID})`) {
+      return t('models.dev pricing preset')
+    }
+    return source
   }
-
-  return sourceName
+  if (source.id === OFFICIAL_CHANNEL_ID) return t('Official multiplier preset')
+  if (source.id === MODELS_DEV_PRESET_ID) return t('models.dev pricing preset')
+  return source.name
 }
 
 export function isSelectedResolutionValue(

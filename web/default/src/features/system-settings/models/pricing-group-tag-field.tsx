@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Plus, Search } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { GroupTags } from '@/components/group-tags'
 import { Button } from '@/components/ui/button'
@@ -41,6 +42,8 @@ type PricingGroupTagFieldProps = {
 }
 
 export function PricingGroupTagField(props: PricingGroupTagFieldProps) {
+  const { t } = useTranslation()
+
   const anchor = useComboboxAnchor()
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
@@ -51,16 +54,16 @@ export function PricingGroupTagField(props: PricingGroupTagFieldProps) {
   const selected = props.tags.filter((tag) => selectedIds.has(tag.id))
 
   return (
-    <div role='group' aria-label='分组标签' className='space-y-2'>
+    <div role='group' aria-label={t('Group tags')} className='space-y-2'>
       <div className='flex h-6 items-center gap-2 whitespace-nowrap'>
-        <span className='text-sm font-medium'>分组标签</span>
-        <span className='text-muted-foreground text-xs'>选填</span>
+        <span className='text-sm font-medium'>{t('Group tags')}</span>
+        <span className='text-muted-foreground text-xs'>{t('Optional')}</span>
         <GroupTags tags={selected} className='min-w-0 flex-1' />
         <span
           aria-live='polite'
           className='text-muted-foreground ml-auto text-xs'
         >
-          已选 {selected.length} 个
+          {t('{{amount}} selected', { amount: selected.length })}
         </span>
         {selected.length > 0 && (
           <Button
@@ -70,7 +73,7 @@ export function PricingGroupTagField(props: PricingGroupTagFieldProps) {
             className='h-4 rounded-none border-l pr-0 pl-2'
             onClick={() => props.onChange([])}
           >
-            清空
+            {t('Clear')}
           </Button>
         )}
       </div>
@@ -98,8 +101,8 @@ export function PricingGroupTagField(props: PricingGroupTagFieldProps) {
           <div ref={anchor}>
             <ComboboxInput
               type='search'
-              aria-label='搜索已有标签'
-              placeholder='搜索已有标签'
+              aria-label={t('Search existing tags')}
+              placeholder={t('Search existing tags')}
               showTrigger={false}
               className='h-9 [&>input]:pl-9'
             >
@@ -136,14 +139,18 @@ export function PricingGroupTagField(props: PricingGroupTagFieldProps) {
                 }}
               </ComboboxCollection>
             </ComboboxList>
-            <ComboboxEmpty className='py-5'>没有匹配的标签</ComboboxEmpty>
+            <ComboboxEmpty className='py-5'>
+              {t('No matching tags')}
+            </ComboboxEmpty>
           </ComboboxContent>
         </Combobox>
       )}
       <p className='text-muted-foreground text-xs leading-5'>
         {props.tags.length
-          ? '可多选，数量不限。名称和颜色由「分组标签」统一管理。'
-          : '请先在「分组管理」的「分组标签」中创建标签。'}
+          ? t(
+              'Select as many tags as needed. Manage names and colors under Group tags.'
+            )
+          : t('Create tags under Group management → Group tags first.')}
       </p>
     </div>
   )

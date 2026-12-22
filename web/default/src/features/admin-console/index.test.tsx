@@ -6,15 +6,21 @@ import { createInstance } from 'i18next'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { I18nextProvider } from 'react-i18next'
 
+import en from '@/i18n/locales/en.json'
+import zh from '@/i18n/locales/zh.json'
+
 import { AdminConsole } from './index'
 import type { AdminConsoleCoverage } from './types'
 
 const walletStart = 1797091200
 const walletEnd = walletStart + 3600
 
-async function renderOverview(coverage: Partial<AdminConsoleCoverage>) {
+async function renderOverview(
+  coverage: Partial<AdminConsoleCoverage>,
+  lng = 'zh'
+) {
   const i18n = createInstance()
-  await i18n.init({ lng: 'zh', resources: { zh: { translation: {} } } })
+  await i18n.init({ lng, resources: { en, zh } })
   const client = new QueryClient()
   client.setQueryDefaults(['admin-console-stats'], {
     initialData: {
@@ -45,6 +51,14 @@ async function renderOverview(coverage: Partial<AdminConsoleCoverage>) {
   )
   return html.replaceAll(/<[^>]*>/g, '')
 }
+
+test('renders the English admin overview with translated metrics and coverage', async () => {
+  const text = await renderOverview({ status: 'pending' }, 'en')
+  assert.match(text, /Admin console/)
+  assert.match(text, /Usage update pending/)
+  assert.match(text, /Orders 13/)
+  assert.doesNotMatch(text, /\p{Script=Han}/u)
+})
 
 test('shows independently sampled wallet and account metrics while usage is pending', async () => {
   const text = await renderOverview({ status: 'pending' })

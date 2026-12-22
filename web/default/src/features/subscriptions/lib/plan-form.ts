@@ -31,11 +31,13 @@ import {
 export const MAX_PRICE_QUOTA = 9999 * DEFAULT_CURRENCY_CONFIG.quotaPerUnit
 
 export function getPlanFormSchema(t: TFunction) {
-  const quota = z.int('请输入有效的整数 Quota').min(0, '额度不能小于 0')
+  const quota = z
+    .int(t('Enter a whole number of quota units'))
+    .min(0, t('Quota cannot be negative'))
   return z.object({
     title: z.string().min(1, t('Please enter plan title')),
     subtitle: z.string().optional(),
-    price_quota: quota.max(MAX_PRICE_QUOTA, '套餐价格超过上限'),
+    price_quota: quota.max(MAX_PRICE_QUOTA, t('Plan price exceeds the limit')),
     duration_unit: z.enum(['year', 'month', 'day', 'hour', 'custom']),
     duration_value: z.coerce.number().min(1),
     custom_seconds: z.coerce.number().min(0).optional(),
@@ -50,7 +52,7 @@ export function getPlanFormSchema(t: TFunction) {
     enabled: z.boolean(),
     sort_order: z.coerce.number(),
     allow_balance_pay: z.boolean(),
-    pricing_group_id: z.int().positive('请选择订阅专属分组'),
+    pricing_group_id: z.int().positive(t('Select a subscription group')),
     quota_limits: z.array(
       quotaLimitSchema
         .extend({
@@ -58,7 +60,7 @@ export function getPlanFormSchema(t: TFunction) {
           quota_7d: quota,
         })
         .refine((row) => row.quota_5h > 0 || row.quota_7d > 0, {
-          message: '请至少设置一个窗口的上限，或删除该项。',
+          message: t('Set a limit for at least one window or remove the item.'),
           path: ['quota_5h'],
         })
     ),

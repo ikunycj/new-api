@@ -26,6 +26,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import type { ColumnDef } from '@tanstack/react-table'
+import i18next from 'i18next'
 import { GripVertical } from 'lucide-react'
 import { useState, useRef, useMemo, memo } from 'react'
 import { useForm } from 'react-hook-form'
@@ -131,11 +132,6 @@ type GroupPricingRow = {
 
 type PricingGroupType = 'normal' | 'subscription'
 
-const GROUP_TYPE_ITEMS = [
-  { value: 'normal', label: '普通' },
-  { value: 'subscription', label: '订阅专属' },
-] as const
-
 type PricingGroupRetryMode = 'fixed' | 'follow_channels'
 
 type GroupPricingEditorState = {
@@ -147,10 +143,6 @@ const EMPTY_CHANNEL_MONITORS: ChannelMonitor[] = []
 const EMPTY_PRICING_GROUP_METRICS: PricingGroupMetrics[] = []
 const DEFAULT_GROUP_RETRY_TIMES = 3
 const MAX_GROUP_RETRY_TIMES = 100
-const RETRY_MODE_ITEMS = [
-  { value: 'fixed', label: '固定次数' },
-  { value: 'follow_channels', label: '跟随渠道' },
-] as const
 function normalizeRetryTimes(value: string): number {
   if (value.trim() === '') return DEFAULT_GROUP_RETRY_TIMES
   const parsed = Number(value)
@@ -178,16 +170,18 @@ function groupValidationError(
   row: GroupPricingRow,
   strategies: StrategyDraft[]
 ) {
-  if (!row.name.trim()) return '请输入分组名称'
-  if (!isValidGroupRatio(row.ratio)) return '倍率必须是大于等于 0 的数值'
+  if (!row.name.trim()) return i18next.t('Enter a group name')
+  if (!isValidGroupRatio(row.ratio)) {
+    return i18next.t('Enter a nonnegative multiplier')
+  }
   if (!strategies.some((strategy) => strategy.id === row.strategyId)) {
-    return '请选择有效的路由策略'
+    return i18next.t('Select a valid routing strategy')
   }
   if (row.modelAllowlist?.length === 0) {
-    return '开启模型白名单后必须至少选择一个模型'
+    return i18next.t('Select at least one model when the allowlist is enabled')
   }
   if (row.retryMode === 'fixed' && !isValidFixedRetryTimes(row.retryTimes)) {
-    return '固定重试次数必须是 0 到 100 之间的整数'
+    return i18next.t('Fixed retries must be a whole number between 0 and 100')
   }
 }
 
@@ -285,7 +279,7 @@ export function GroupRatioVisualEditor({
       (row) => row.id !== detailRow.id && row.name === detailRow.name.trim()
     )
   const groupError = duplicateName
-    ? '分组名称重复'
+    ? t('Duplicate group name')
     : detailRow && groupValidationError(detailRow, currentStrategies)
   const saveError = save.error?.message
   const monitorsQuery = useQuery({
@@ -324,20 +318,21 @@ export function GroupRatioVisualEditor({
         queryClient.invalidateQueries({ queryKey: ['channel-monitors'] }),
         queryClient.invalidateQueries({ queryKey: ['group-status'] }),
       ])
-      if (result.result.success) toast.success('可用性测试成功')
-      else toast.error('可用性测试失败')
+      if (result.result.success) toast.success(t('Availability test succeeded'))
+      else toast.error(t('Availability test failed'))
     },
-    onError: (error) => toast.error(error.message || '可用性测试失败'),
+    onError: (error) =>
+      toast.error(error.message || t('Availability test failed')),
   })
 
   function addRow() {
     save.reset()
     const existingNames = new Set(currentRows.map((row) => row.name.trim()))
     let index = 1
-    let name = `分组 ${index}`
+    let name = t('Group {{name}}', { name: index })
     while (existingNames.has(name)) {
       index += 1
-      name = `分组 ${index}`
+      name = t('Group {{name}}', { name: index })
     }
     setDetailRow({
       id: 0,
@@ -374,14 +369,18 @@ export function GroupRatioVisualEditor({
 
   const columns: ColumnDef<GroupPricingRow>[] = [
     { id: 'id', header: 'ID', size: compact ? 64 : 88 },
-    { id: 'name', header: compact ? '分组 / 标签' : '分组名称', size: 160 },
-    ...(compact ? [] : [{ id: 'tags', header: '标签', size: 192 }]),
-    { id: 'groupType', header: '分组类型', size: 88 },
-    { id: 'description', header: '分组描述', size: 196 },
-    { id: 'models', header: '模型', size: 176 },
+    {
+      id: 'name',
+      header: compact ? t('Groups / tags') : t('Group Name'),
+      size: 160,
+    },
+    ...(compact ? [] : [{ id: 'tags', header: t('Tags'), size: 192 }]),
+    { id: 'groupType', header: t('Group type'), size: 88 },
+    { id: 'description', header: t('Group description'), size: 196 },
+    { id: 'models', header: t('Model'), size: 176 },
     { id: 'ratio', header: t('Ratio'), size: 64 },
-    { id: 'usage', header: '用量', size: 160 },
-    { id: 'channels', header: '渠道数', size: 104 },
+    { id: 'usage', header: t('Usage'), size: 160 },
+    { id: 'channels', header: t('Channel count'), size: 104 },
     {
       id: 'activity',
       size: 88,
@@ -393,7 +392,7 @@ export function GroupRatioVisualEditor({
                 <span className='inline-flex cursor-default items-center gap-1' />
               }
             >
-              活跃
+              {t('Active users')}
               <HugeiconsIcon
                 icon={InformationCircleIcon}
                 aria-hidden='true'
@@ -401,13 +400,15 @@ export function GroupRatioVisualEditor({
               />
             </TooltipTrigger>
             <TooltipContent className='max-w-xs whitespace-normal data-open:duration-100'>
-              活跃用户：当前正在处理请求的去重用户数；活跃连接：当前正在处理的请求数。请求完成或超时后会移除。
+              {t(
+                'Active users counts distinct users with ongoing requests. Active connections counts those requests. Both exclude completed or timed-out requests.'
+              )}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
       ),
     },
-    { id: 'monitor', header: '分组监控', size: 176 },
+    { id: 'monitor', header: t('Group monitoring'), size: 176 },
     { id: 'actions', header: t('Actions'), meta: { pinned: 'right' } },
   ]
   // Drag targets and keyboard moves use positions in the full saved group order.
@@ -436,7 +437,7 @@ export function GroupRatioVisualEditor({
             aria-busy={isSaving}
           >
             <span className='text-muted-foreground text-sm'>
-              共 {currentRows.length} 个分组
+              {t('Groups ({{amount}})', { amount: currentRows.length })}
             </span>
             <Button disabled={isSaving} onClick={addRow}>
               <HugeiconsIcon icon={Add01Icon} data-icon='inline-start' />
@@ -452,20 +453,21 @@ export function GroupRatioVisualEditor({
           <>
             {monitorsQuery.isError && (
               <p className='text-destructive text-sm'>
-                分组监控加载失败：{monitorsQuery.error.message}
+                {t('Failed to load group monitoring')}{' '}
+                {monitorsQuery.error.message}
                 <Button
                   variant='ghost'
                   size='sm'
                   onClick={() => void monitorsQuery.refetch()}
                 >
-                  重试
+                  {t('Retry')}
                 </Button>
               </p>
             )}
 
             {metricsQuery.isError && (
               <p className='text-destructive text-sm'>
-                分组指标加载失败：{metricsQuery.error.message}
+                {t('Failed to load group metrics')} {metricsQuery.error.message}
               </p>
             )}
           </>
@@ -514,9 +516,9 @@ export function GroupRatioVisualEditor({
                     disabled={currentRows.length < 2}
                     aria-disabled={isSaving || currentRows.length < 2}
                     className='hover:bg-muted hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md select-none focus-visible:ring-2 active:cursor-grabbing disabled:cursor-default disabled:opacity-40'
-                    aria-label={`调整 ${row.name} 的顺序`}
+                    aria-label={t('Reorder {{name}}', { name: row.name })}
                     aria-keyshortcuts='ArrowUp ArrowDown'
-                    title='拖拽排序'
+                    title={t('Drag to reorder')}
                     onPointerDown={(event) => {
                       if (
                         isSaving ||
@@ -658,11 +660,11 @@ export function GroupRatioVisualEditor({
                     )}
                   </span>
                   <span className='truncate font-medium' title={row.name}>
-                    {row.name || '未命名分组'}
+                    {row.name || t('Unnamed group')}
                   </span>
                   {!row.enabled && (
                     <span className='text-muted-foreground shrink-0 text-xs'>
-                      已停用
+                      {t('Disabled')}
                     </span>
                   )}
                 </div>
@@ -674,7 +676,9 @@ export function GroupRatioVisualEditor({
                 </TableCell>
               )}
               <TableCell>
-                {row.groupType === 'subscription' ? '订阅专属' : '普通'}
+                {row.groupType === 'subscription'
+                  ? t('Subscription only')
+                  : t('Regular')}
               </TableCell>
               <TableCell className='text-muted-foreground max-w-56'>
                 {row.description ? (
@@ -710,7 +714,7 @@ export function GroupRatioVisualEditor({
                     search={{ group: [String(row.id)] }}
                     className='text-muted-foreground hover:text-foreground block w-fit text-xs! leading-5 underline-offset-2 hover:underline'
                   >
-                    查看渠道
+                    {t('View channels')}
                   </Link>
                 )}
               </TableCell>
@@ -737,10 +741,10 @@ export function GroupRatioVisualEditor({
                     onClick={() => {
                       if (monitor) runMonitorMutation.mutate(monitor.id)
                     }}
-                    aria-label='测试'
+                    aria-label={t('Test')}
                   >
                     {isRunning && <Spinner data-icon='inline-start' />}
-                    测试
+                    {t('Test')}
                   </Button>
                   <Button
                     type='button'
@@ -751,9 +755,9 @@ export function GroupRatioVisualEditor({
                       setDetailRow({ ...row })
                     }}
                     disabled={isSaving}
-                    aria-label='编辑'
+                    aria-label={t('Edit')}
                   >
-                    编辑
+                    {t('Edit')}
                   </Button>
                   <Button
                     type='button'
@@ -823,11 +827,13 @@ export function GroupRatioVisualEditor({
         onOpenChange={(open) => {
           if (!open && !isSaving) setDeletion(null)
         }}
-        title='确认删除分组？'
-        desc='确认后立即删除该分组，同时移除该分组的监控配置和历史记录。'
+        title={t('Delete group?')}
+        desc={t(
+          'This will immediately delete the group, its monitoring settings and its monitoring history.'
+        )}
         destructive
         isLoading={isSaving}
-        confirmText='删除'
+        confirmText={t('Delete')}
         handleConfirm={() => {
           if (deletion) save.mutate({ kind: 'deleteGroup', id: deletion.id })
         }}
@@ -873,8 +879,12 @@ type GroupMetricCellProps = {
 }
 
 function GroupUsageCell(props: GroupMetricCellProps) {
+  const { t } = useTranslation()
+
   if (props.isLoading) {
-    return <span className='text-muted-foreground text-xs'>加载中...</span>
+    return (
+      <span className='text-muted-foreground text-xs'>{t('Loading...')}</span>
+    )
   }
   if (!props.metrics) {
     return <span className='text-muted-foreground text-xs'>-</span>
@@ -882,21 +892,21 @@ function GroupUsageCell(props: GroupMetricCellProps) {
   return (
     <div className='space-y-0.5 text-xs leading-5'>
       <div>
-        <span className='text-muted-foreground'>今日：</span>
+        <span className='text-muted-foreground'>{t('Today:')}</span>
         <span className='font-medium'>
           {formatMetricTokens(props.metrics.usage.today.tokens)}/
           {formatQuota(props.metrics.usage.today.quota)}
         </span>
       </div>
       <div>
-        <span className='text-muted-foreground'>昨日：</span>
+        <span className='text-muted-foreground'>{t('Yesterday:')}</span>
         <span className='font-medium'>
           {formatMetricTokens(props.metrics.usage.yesterday.tokens)}/
           {formatQuota(props.metrics.usage.yesterday.quota)}
         </span>
       </div>
       <div>
-        <span className='text-muted-foreground'>累计：</span>
+        <span className='text-muted-foreground'>{t('Cumulative:')}</span>
         <span className='font-medium'>
           {formatMetricTokens(props.metrics.usage.total.tokens)}/
           {formatQuota(props.metrics.usage.total.quota)}
@@ -915,8 +925,12 @@ function GroupModelsCell({
   isLoading: boolean
   hasError: boolean
 }) {
+  const { t } = useTranslation()
+
   if (isLoading) return <Spinner className='size-4' />
-  if (hasError) return <span className='text-destructive'>加载失败</span>
+  if (hasError) {
+    return <span className='text-destructive'>{t('Loading failed')}</span>
+  }
   if (!models?.length) return <span className='text-muted-foreground'>—</span>
 
   return (
@@ -941,8 +955,12 @@ function GroupModelsCell({
 }
 
 function GroupChannelCountCell(props: GroupMetricCellProps) {
+  const { t } = useTranslation()
+
   if (props.isLoading) {
-    return <span className='text-muted-foreground text-xs'>加载中...</span>
+    return (
+      <span className='text-muted-foreground text-xs'>{t('Loading...')}</span>
+    )
   }
   if (!props.metrics) {
     return <span className='text-muted-foreground text-xs'>-</span>
@@ -950,15 +968,17 @@ function GroupChannelCountCell(props: GroupMetricCellProps) {
   return (
     <div className='space-y-0.5 text-xs leading-5'>
       <div>
-        <span className='text-muted-foreground'>可用：</span>
+        <span className='text-muted-foreground'>{t('Available:')}</span>
         <span className='font-semibold'>
-          {props.metrics.channels.available}个渠道
+          {t('Channels ({{amount}})', {
+            amount: props.metrics.channels.available,
+          })}
         </span>
       </div>
       <div>
-        <span className='text-muted-foreground'>总量：</span>
+        <span className='text-muted-foreground'>{t('Total:')}</span>
         <span className='font-medium'>
-          {props.metrics.channels.total}个渠道
+          {t('Channels ({{amount}})', { amount: props.metrics.channels.total })}
         </span>
       </div>
     </div>
@@ -966,8 +986,12 @@ function GroupChannelCountCell(props: GroupMetricCellProps) {
 }
 
 function GroupActivityCell(props: GroupMetricCellProps) {
+  const { t } = useTranslation()
+
   if (props.isLoading) {
-    return <span className='text-muted-foreground text-xs'>加载中...</span>
+    return (
+      <span className='text-muted-foreground text-xs'>{t('Loading...')}</span>
+    )
   }
   if (!props.metrics) {
     return <span className='text-muted-foreground text-xs'>-</span>
@@ -975,10 +999,16 @@ function GroupActivityCell(props: GroupMetricCellProps) {
   return (
     <div
       className='text-xs leading-5 font-medium'
-      title='连接数按当前正在处理的请求统计'
+      title={t('Connections count requests currently being processed')}
     >
-      <div>{`活跃用户${props.metrics.activity.users}`}</div>
-      <div>{`活跃连接${props.metrics.activity.connections}`}</div>
+      <div>
+        {t('Active users {{value}}', { value: props.metrics.activity.users })}
+      </div>
+      <div>
+        {t('Active connections {{value}}', {
+          value: props.metrics.activity.connections,
+        })}
+      </div>
     </div>
   )
 }
@@ -1001,7 +1031,10 @@ const GroupLogoSelect = memo(function GroupLogoSelect(props: {
       <SelectTrigger
         id='group-detail-logo'
         className='w-full'
-        aria-label={`${props.name || '未命名分组'} 分组图标 ${label}`}
+        aria-label={t('{{name}} group icon {{icon}}', {
+          name: props.name || t('Unnamed group'),
+          icon: label,
+        })}
         title={label}
       >
         <SelectValue>
@@ -1032,17 +1065,27 @@ function GroupTypeSelect(props: {
   value: PricingGroupType
   onChange: (value: PricingGroupType) => void
 }) {
+  const { t } = useTranslation()
+
+  const groupTypeItems = [
+    { value: 'normal', label: t('Regular') },
+    { value: 'subscription', label: t('Subscription only') },
+  ] as const
+
   return (
     <Select
-      items={GROUP_TYPE_ITEMS}
+      items={groupTypeItems}
       value={props.value}
       onValueChange={(value) => value && props.onChange(value)}
     >
-      <SelectTrigger className='w-full' aria-label={`${props.name} 分组类型`}>
+      <SelectTrigger
+        className='w-full'
+        aria-label={t('Group type for {{name}}', { name: props.name })}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {GROUP_TYPE_ITEMS.map((item) => (
+        {groupTypeItems.map((item) => (
           <SelectItem key={item.value} value={item.value}>
             {item.label}
           </SelectItem>
@@ -1120,10 +1163,12 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
       >
         <SheetHeader className={sideDrawerHeaderClassName()}>
           <SheetTitle>
-            {props.isPersisted ? `编辑分组：${displayName}` : '添加分组'}
+            {props.isPersisted
+              ? t('Edit group {{name}}', { name: displayName })
+              : t('Add Group')}
           </SheetTitle>
           <SheetDescription className='sr-only'>
-            分组信息、路由策略与监控设置
+            {t('Group information, routing strategy and monitoring')}
           </SheetDescription>
         </SheetHeader>
 
@@ -1133,10 +1178,11 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
         >
           <div className='flex items-center justify-between gap-4 rounded-md border px-3 py-3'>
             <div className='min-w-0 space-y-0.5'>
-              <Label htmlFor='group-detail-enabled'>启用分组</Label>
+              <Label htmlFor='group-detail-enabled'>{t('Enable group')}</Label>
               <p className='text-muted-foreground text-xs'>
-                关闭后，该分组不会提供给用户，也不会参与 API
-                请求调度；现有配置和监控数据会保留。
+                {t(
+                  'Disabled groups are unavailable to users and excluded from API routing. Their settings and monitoring data are retained.'
+                )}
               </p>
             </div>
             <Switch
@@ -1146,29 +1192,33 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
             />
           </div>
           <div className='space-y-2'>
-            <Label htmlFor='group-detail-logo'>分组图标</Label>
+            <Label htmlFor='group-detail-logo'>{t('Group icon')}</Label>
             <GroupLogoSelect
               name={displayName}
               value={props.row.logoType}
               onChange={(value) => props.onChange('logoType', value)}
             />
             <p className='text-muted-foreground text-xs'>
-              图标显示在控制台和模型广场，不影响渠道路由和计费。
+              {t(
+                'The icon appears in the dashboard and model catalog. It has no effect on routing or billing.'
+              )}
             </p>
           </div>
           <div className='space-y-2'>
-            <Label>分组类型</Label>
+            <Label>{t('Group type')}</Label>
             <GroupTypeSelect
               name={displayName}
               value={props.row.groupType}
               onChange={(value) => props.onChange('groupType', value)}
             />
             <p className='text-muted-foreground text-xs'>
-              普通分组扣除钱包余额。订阅专属分组仅向持有对应订阅的用户开放，按分组倍率扣除订阅额度。
+              {t(
+                'Regular groups charge the wallet. Subscription groups require a matching subscription and deduct its quota using the group multiplier.'
+              )}
             </p>
           </div>
           <div className='space-y-2'>
-            <Label htmlFor='group-detail-display-name'>分组名称</Label>
+            <Label htmlFor='group-detail-display-name'>{t('Group Name')}</Label>
             <Input
               id='group-detail-display-name'
               value={props.row.name}
@@ -1178,19 +1228,23 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
             />
           </div>
           <div className='space-y-2'>
-            <Label htmlFor='group-detail-remark'>分组描述</Label>
+            <Label htmlFor='group-detail-remark'>
+              {t('Group description')}
+            </Label>
             <Textarea
               id='group-detail-remark'
               rows={3}
               maxLength={255}
               value={props.row.description}
-              placeholder='在创建 API Key 时展示给用户'
+              placeholder={t('Shown when users create an API key')}
               onChange={(event) =>
                 props.onChange('description', event.target.value)
               }
             />
             <p className='text-muted-foreground text-xs'>
-              分组描述会显示在用户创建 API Key 时的分组选项中。
+              {t(
+                'Users see this description when choosing groups for a new API key.'
+              )}
             </p>
           </div>
           <PricingGroupTagField
@@ -1199,7 +1253,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
             onChange={props.onTagsChange}
           />
           <div className='space-y-2'>
-            <Label>路由策略</Label>
+            <Label>{t('Routing Strategy')}</Label>
             <Select
               value={props.row.strategyId}
               items={props.strategies.map((s) => ({
@@ -1225,7 +1279,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
             </Select>
           </div>
           <div className='space-y-2'>
-            <Label>重试次数</Label>
+            <Label>{t('Retry Times')}</Label>
             <RetryPolicyControl
               mode={props.row.retryMode}
               retryTimes={props.row.retryTimes}
@@ -1239,8 +1293,9 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
               }
             />
             <p className='text-muted-foreground text-xs'>
-              固定模式表示首次请求失败后允许再次尝试的次数；跟随渠道模式按当前可用渠道数与各渠道可重试次数之和计算。API
-              Key 不再单独覆盖分组重试预算。
+              {t(
+                'Fixed retries set the number of attempts after the first failure. Follow channels adds the available channel count to the sum of their retries. API keys no longer override the group retry budget.'
+              )}
             </p>
           </div>
           <div className='space-y-2'>
@@ -1261,10 +1316,14 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
             onChange={props.onModelAllowlistChange}
           />
           <Separator />
-          {props.monitorLoading && <p role='status'>正在加载监控配置…</p>}
+          {props.monitorLoading && (
+            <p role='status'>{t('Loading monitoring settings…')}</p>
+          )}
           {props.monitorError && (
             <p className='text-destructive text-sm' role='alert'>
-              监控配置加载失败，本次仅保存分组信息。
+              {t(
+                'Could not load monitoring settings. Only group information will be saved.'
+              )}
             </p>
           )}
           {!props.monitorLoading && !props.monitorError && (
@@ -1291,14 +1350,14 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
             onClick={() => props.onOpenChange(false)}
             disabled={props.isSaving}
           >
-            取消
+            {t('Cancel')}
           </Button>
           <Button
             type='button'
             onClick={submit}
             disabled={props.isSaveDisabled}
           >
-            {props.isSaving ? '保存中…' : '保存分组'}
+            {props.isSaving ? t('Saving…') : t('Save group')}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -1315,10 +1374,17 @@ type RetryPolicyControlProps = {
 }
 
 function RetryPolicyControl(props: RetryPolicyControlProps) {
+  const { t } = useTranslation()
+
+  const retryModeItems = [
+    { value: 'fixed', label: t('Fixed retries') },
+    { value: 'follow_channels', label: t('Follow channels') },
+  ] as const
+
   return (
     <div className='flex min-w-0 items-center gap-2'>
       <Select
-        items={RETRY_MODE_ITEMS}
+        items={retryModeItems}
         value={props.mode}
         onValueChange={(value) => {
           if (value === 'fixed' || value === 'follow_channels') {
@@ -1331,8 +1397,10 @@ function RetryPolicyControl(props: RetryPolicyControlProps) {
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>
           <SelectGroup>
-            <SelectItem value='fixed'>固定次数</SelectItem>
-            <SelectItem value='follow_channels'>跟随渠道</SelectItem>
+            <SelectItem value='fixed'>{t('Fixed retries')}</SelectItem>
+            <SelectItem value='follow_channels'>
+              {t('Follow channels')}
+            </SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>
@@ -1350,7 +1418,7 @@ function RetryPolicyControl(props: RetryPolicyControlProps) {
               String(normalizeRetryTimes(props.retryTimes))
             )
           }
-          aria-label='固定重试次数'
+          aria-label={t('Fixed retry count')}
           className='w-20 tabular-nums'
         />
       )}

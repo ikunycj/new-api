@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { toIntlLocale } from '@/i18n/languages'
 
 import type { ChannelIQTestAnalysis, ChannelIQTestRun } from '../../types'
 
@@ -85,11 +86,6 @@ export function PelicanFrame(props: {
   )
 }
 
-const confidenceFormat = new Intl.NumberFormat('zh-CN', {
-  style: 'percent',
-  maximumFractionDigits: 1,
-})
-
 export function ChannelIQRunResult({
   run,
   onPreview,
@@ -97,13 +93,15 @@ export function ChannelIQRunResult({
   run: ChannelIQTestRun
   onPreview: (run: ChannelIQTestRun) => void
 }) {
+  const { t, i18n } = useTranslation()
+
   if (run.status === 'error') {
     return (
       <span
         className='text-destructive line-clamp-2 text-xs break-all'
         title={run.error_message}
       >
-        失败{run.error_message && ` · ${run.error_message}`}
+        {t('Failed')} {run.error_message && ` · ${run.error_message}`}
       </span>
     )
   }
@@ -119,17 +117,22 @@ export function ChannelIQRunResult({
           <>
             {analysis.prediction}{' '}
             <span className='whitespace-nowrap tabular-nums'>
-              {confidenceFormat.format(analysis.probability)}
+              {analysis.probability.toLocaleString(
+                toIntlLocale(i18n.resolvedLanguage) ?? 'en',
+                { style: 'percent', maximumFractionDigits: 1 }
+              )}
             </span>
           </>
         ) : (
-          '未评分'
+          t('Not scored')
         )}
       </button>
     )
   }
   if (!run.html) {
-    return <span className='text-muted-foreground text-xs'>无预览</span>
+    return (
+      <span className='text-muted-foreground text-xs'>{t('No preview')}</span>
+    )
   }
   return (
     <div className='relative aspect-video w-40 shrink-0 overflow-hidden rounded-md border bg-white'>
@@ -137,7 +140,9 @@ export function ChannelIQRunResult({
       <button
         type='button'
         className='group focus-visible:ring-ring absolute inset-0 rounded-md focus-visible:ring-2 focus-visible:ring-inset'
-        aria-label={`放大 ${run.model} 的鹈鹕测试结果`}
+        aria-label={t('Enlarge the Pelican test result for {{model}}', {
+          model: run.model,
+        })}
         onClick={() => onPreview(run)}
       >
         <Maximize2
@@ -313,7 +318,7 @@ function FingerprintResult({
           <ResultItem
             label={
               analysis.probability_status === 'ranking_estimated'
-                ? '估算置信度'
+                ? t('Estimated confidence')
                 : t('Reference-set probability')
             }
             value={`${(probability * 100).toFixed(1)}%`}

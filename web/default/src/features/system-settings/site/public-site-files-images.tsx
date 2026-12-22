@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -40,6 +41,8 @@ type PublicSiteFileImagesProps = {
 }
 
 export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
+  const { t } = useTranslation()
+
   const inputRef = useRef<HTMLInputElement>(null)
   const [deleteTarget, setDeleteTarget] = useState<PublicSiteFileImage | null>(
     null
@@ -53,7 +56,7 @@ export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
   const upload = useMutation({
     mutationFn: (file: File) => uploadPublicSiteFileImage(props.fileId, file),
     onSuccess: async () => {
-      toast.success('图片已上传')
+      toast.success(t('Image uploaded'))
       await queryClient.invalidateQueries({ queryKey })
     },
   })
@@ -62,26 +65,26 @@ export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
       deletePublicSiteFileImage(props.fileId, imageId),
     onSuccess: async () => {
       setDeleteTarget(null)
-      toast.success('图片已删除')
+      toast.success(t('Image deleted'))
       await queryClient.invalidateQueries({ queryKey })
     },
     onError: (error) => toast.error(publicSiteFileErrorMessage(error)),
   })
   const { copiedText, copyToClipboard } = useCopyToClipboard({
-    successMessage: '图片地址已复制',
-    errorMessage: '复制图片地址失败',
+    successMessage: t('Image URL copied'),
+    errorMessage: t('Failed to copy image URL'),
   })
 
   return (
-    <section className='flex flex-col gap-2' aria-label='文档图片'>
+    <section className='flex flex-col gap-2' aria-label={t('Document images')}>
       <div className='flex items-center justify-between gap-3'>
-        <h3 className='text-sm font-medium'>文档图片</h3>
+        <h3 className='text-sm font-medium'>{t('Document images')}</h3>
         <input
           ref={inputRef}
           type='file'
           accept='image/png,image/jpeg,image/webp,image/gif'
           className='hidden'
-          aria-label='选择文档图片'
+          aria-label={t('Choose a document image')}
           onChange={(event) => {
             const file = event.target.files?.[0]
             event.target.value = ''
@@ -96,12 +99,12 @@ export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
           onClick={() => inputRef.current?.click()}
         >
           {upload.isPending && <Spinner />}
-          上传图片
+          {t('Upload image')}
         </Button>
       </div>
       {images.isPending && (
         <p className='text-muted-foreground text-sm' role='status'>
-          加载图片中
+          {t('Loading images…')}
         </p>
       )}
       {images.isError && (
@@ -115,7 +118,7 @@ export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
             variant='ghost'
             onClick={() => void images.refetch()}
           >
-            重试
+            {t('Retry')}
           </Button>
         </div>
       )}
@@ -147,7 +150,7 @@ export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
                 disabled={props.disabled || remove.isPending}
                 onClick={() => void copyToClipboard(image.url)}
               >
-                {copiedText === image.url ? '已复制' : '复制地址'}
+                {copiedText === image.url ? t('Copied') : t('Copy link')}
               </Button>
               <Button
                 type='button'
@@ -155,10 +158,10 @@ export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
                 variant='ghost'
                 className='text-destructive hover:text-destructive'
                 disabled={props.disabled || remove.isPending}
-                aria-label={`删除图片 ${image.name}`}
+                aria-label={t('Delete image {{name}}', { name: image.name })}
                 onClick={() => setDeleteTarget(image)}
               >
-                删除
+                {t('Delete')}
               </Button>
             </li>
           ))}
@@ -169,10 +172,13 @@ export function PublicSiteFileImages(props: PublicSiteFileImagesProps) {
         onOpenChange={(open) => {
           if (!open && !remove.isPending) setDeleteTarget(null)
         }}
-        title='删除图片'
-        desc={`确定删除「${deleteTarget?.name ?? ''}」？已引用此图片的文档需要更新图片地址。`}
-        cancelBtnText='取消'
-        confirmText='删除'
+        title={t('Delete image')}
+        desc={t(
+          'Delete “{{name}}”? Update the image URL in any documents that use it.',
+          { name: deleteTarget?.name ?? '' }
+        )}
+        cancelBtnText={t('Cancel')}
+        confirmText={t('Delete')}
         destructive
         isLoading={remove.isPending}
         handleConfirm={() => {

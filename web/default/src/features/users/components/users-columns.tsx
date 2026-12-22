@@ -31,6 +31,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+
 import {
   USER_STATUS,
   USER_STATUSES,
@@ -169,23 +170,23 @@ export function useUsersColumns(): ColumnDef<User>[] {
     },
     {
       accessorKey: 'current_concurrency',
-      header: '当前并发',
+      header: t('Current concurrency'),
       cell: ({ row }) => {
         const user = row.original
         if (user.concurrency_degraded || user.current_concurrency == null) {
           return (
             <span
               className='text-warning text-sm'
-              title='并发统计暂不可用，请稍后刷新'
+              title={t('Concurrency data unavailable. Refresh later.')}
             >
-              暂不可用
+              {t('Unavailable')}
             </span>
           )
         }
         return (
           <span
             className='text-sm tabular-nums'
-            title='当前正在处理的请求数，刷新列表后更新'
+            title={t('Requests in progress, updated when you refresh the list')}
           >
             {user.current_concurrency}
           </span>

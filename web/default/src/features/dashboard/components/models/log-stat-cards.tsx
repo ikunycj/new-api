@@ -104,13 +104,18 @@ function formatPercentage(value: number): string {
 }
 
 function SystemLoadMetric(props: { label: string; value: number }) {
+  const { t } = useTranslation()
+
   const percentage = normalizePercentage(props.value)
 
   return (
     <Progress
       value={percentage}
       className='gap-1'
-      aria-label={`${props.label}使用率 ${formatPercentage(percentage)}`}
+      aria-label={t('{{resource}} usage {{value}}', {
+        resource: props.label,
+        value: formatPercentage(percentage),
+      })}
     >
       <div className='flex w-full min-w-0 items-baseline justify-between gap-1'>
         <span className='text-muted-foreground truncate font-sans text-[10px] font-medium'>
@@ -125,6 +130,8 @@ function SystemLoadMetric(props: { label: string; value: number }) {
 }
 
 export function LogStatCards(props: LogStatCardsProps) {
+  const { t } = useTranslation()
+
   const { i18n } = useTranslation()
   const statCardsConfig = useModelStatCardsConfig()
   const { filters, onDataUpdate } = props
@@ -207,7 +214,7 @@ export function LogStatCards(props: LogStatCardsProps) {
     const adminStats = adminData.stats
     const unavailable =
       adminStats?.performance.load_seconds === 0
-        ? '历史分位数 --'
+        ? t('Historical percentile --')
         : adminData.statsUnavailable
     const realtimeStats = adminData.realtimeStats
     const systemLoad = adminData.systemLoad
@@ -219,17 +226,17 @@ export function LogStatCards(props: LogStatCardsProps) {
     )
     const realtimeLoading = adminData.realtimeStatsLoading
     const realtimeError = adminData.realtimeStatsError
-    let systemLoadDetail = '实时采样 · 每 5 秒更新'
+    let systemLoadDetail = t('Live samples · Updated every 5 seconds')
     if (adminData.systemLoadLoading) {
-      systemLoadDetail = '正在读取实时负载…'
+      systemLoadDetail = t('Loading live data…')
     } else if (adminData.systemLoadError) {
       systemLoadDetail = adminData.systemLoad
-        ? '实时负载刷新失败，当前为最近一次数据'
-        : '实时负载加载失败'
+        ? t('Refresh failed. Showing the last available data.')
+        : t('Failed to load live data')
     }
     const adminItems: AdminLogStatItem[] = [
       {
-        title: '实时并发',
+        title: t('Live concurrency'),
         value: realtimeError ? '--' : concurrency.displayValue,
         detail:
           unavailable ??
@@ -239,7 +246,7 @@ export function LogStatCards(props: LogStatCardsProps) {
         loading: realtimeLoading,
       },
       {
-        title: '实时负载',
+        title: t('Live load'),
         value: (
           <div className='grid grid-cols-3 gap-2 font-sans'>
             <SystemLoadMetric
@@ -247,11 +254,11 @@ export function LogStatCards(props: LogStatCardsProps) {
               value={systemLoad?.cpu_usage_percent ?? 0}
             />
             <SystemLoadMetric
-              label='内存'
+              label={t('Memory')}
               value={systemLoad?.memory_usage_percent ?? 0}
             />
             <SystemLoadMetric
-              label='存储'
+              label={t('Storage')}
               value={systemLoad?.storage_usage_percent ?? 0}
             />
           </div>
@@ -262,7 +269,7 @@ export function LogStatCards(props: LogStatCardsProps) {
         loading: Boolean(adminData.systemLoadLoading && !systemLoad),
       },
       {
-        title: '实时 RPM',
+        title: t('Live RPM'),
         value: realtimeError ? '--' : rpm.displayValue,
         detail:
           unavailable ??
@@ -272,7 +279,7 @@ export function LogStatCards(props: LogStatCardsProps) {
         loading: realtimeLoading,
       },
       {
-        title: '实时 TPM',
+        title: t('Live TPM'),
         value: realtimeError ? '--' : tpm.displayValue,
         detail:
           unavailable ??

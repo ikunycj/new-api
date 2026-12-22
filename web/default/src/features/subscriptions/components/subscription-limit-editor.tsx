@@ -38,10 +38,10 @@ import { formatSubscriptionAmount, type PlanFormValues } from '../lib'
 import type { groupLimitChoices } from '../lib/plan-form'
 import { SubscriptionLimitPicker } from './subscription-limit-picker'
 
-const scopes = { vendor: '模型厂商', model: '模型' }
+const scopes = { vendor: 'Model vendor', model: 'Model' }
 const windowFields = [
-  ['quota_5h', '5 小时上限'],
-  ['quota_7d', '7 天上限'],
+  ['quota_5h', '5-hour limit'],
+  ['quota_7d', '7-day limit'],
 ] as const
 
 type WindowName = (typeof windowFields)[number][0]
@@ -75,7 +75,7 @@ function QuotaInput(props: {
               max={Number.MAX_SAFE_INTEGER}
               step={1}
               inputMode='numeric'
-              placeholder='无限制'
+              placeholder={t('Unlimited')}
               className='tabular-nums'
               value={
                 field.value === 0 || Number.isNaN(field.value)
@@ -93,7 +93,7 @@ function QuotaInput(props: {
             />
           </FormControl>
           <FormDescription className='text-xs wrap-anywhere tabular-nums'>
-            {field.value === 0 && '无限制'}
+            {field.value === 0 && t('Unlimited')}
             {Number.isSafeInteger(field.value) &&
               field.value > 0 &&
               t('≈ {{amount}} at official API rates', {
@@ -112,6 +112,8 @@ export function SubscriptionLimitEditor(props: {
   choices?: ReturnType<typeof groupLimitChoices>
   onRetry?: () => void
 }) {
+  const { t } = useTranslation()
+
   const { control } = useFormContext<PlanFormValues>()
   const { fields, append, remove } = useFieldArray({
     control,
@@ -125,8 +127,9 @@ export function SubscriptionLimitEditor(props: {
   return (
     <>
       <p className='text-muted-foreground text-xs'>
-        填写整数 Quota，留空或填 0
-        表示无限制。首次使用后开始计时，独立上限随对应窗口刷新。
+        {t(
+          'Enter a whole number of quota units. Leave blank or enter 0 for unlimited usage. Each window starts on first use and resets its individual limits.'
+        )}
       </p>
       <div className='flex flex-wrap items-center justify-between gap-2'>
         <div className='flex flex-1 flex-wrap gap-1 text-xs'>
@@ -135,7 +138,9 @@ export function SubscriptionLimitEditor(props: {
               {props.group}
             </span>
           ) : (
-            <span className='text-muted-foreground'>请先选择订阅专属分组</span>
+            <span className='text-muted-foreground'>
+              {t('Select a subscription group first')}
+            </span>
           )}
         </div>
         <Button
@@ -148,7 +153,7 @@ export function SubscriptionLimitEditor(props: {
           aria-haspopup='dialog'
         >
           <Plus aria-hidden />
-          添加上限
+          {t('Add limits')}
         </Button>
       </div>
       {props.group && props.onRetry && (
@@ -156,14 +161,14 @@ export function SubscriptionLimitEditor(props: {
           role='alert'
           className='text-destructive flex items-center gap-2 text-xs'
         >
-          无法加载分组的限额选项
+          {t('Failed to load group limit options')}
           <Button
             type='button'
             variant='outline'
             size='sm'
             onClick={props.onRetry}
           >
-            重试
+            {t('Retry')}
           </Button>
         </div>
       )}
@@ -191,20 +196,20 @@ export function SubscriptionLimitEditor(props: {
             'text-muted-foreground hidden pb-2 text-xs sm:grid'
           )}
         >
-          <span>限制对象</span>
-          <span>5 小时上限</span>
-          <span>7 天上限</span>
+          <span>{t('Applies to')}</span>
+          <span>{t('5-hour limit')}</span>
+          <span>{t('7-day limit')}</span>
         </div>
         <div className={cn(columnClass, 'py-3')}>
           <div className='col-span-full text-sm font-medium sm:col-auto sm:pt-2'>
-            全部调用
+            {t('All requests')}
           </div>
           {windowFields.map(([name, label]) => (
             <QuotaInput
               key={name}
               name={name}
-              label={label}
-              target='全部调用'
+              label={t(label)}
+              target={t('All requests')}
             />
           ))}
         </div>
@@ -217,14 +222,16 @@ export function SubscriptionLimitEditor(props: {
             <div key={rule.id} className={cn(columnClass, 'py-3')}>
               <div className='col-span-full row-start-1 min-w-0 pe-10 sm:col-auto sm:pe-0'>
                 <div className='text-muted-foreground text-xs'>
-                  {scopes[rule.scope]}
+                  {t(scopes[rule.scope])}
                 </div>
                 <span className='text-sm font-medium wrap-anywhere'>
                   {title}
                 </span>
                 {props.choices && !option && (
                   <p role='alert' className='text-destructive text-xs'>
-                    当前分组不支持，请删除此项或更换分组。
+                    {t(
+                      'This group does not support the selection. Remove it or change the group.'
+                    )}
                   </p>
                 )}
               </div>
@@ -232,7 +239,7 @@ export function SubscriptionLimitEditor(props: {
                 <QuotaInput
                   key={name}
                   name={`quota_limits.${i}.${name}`}
-                  label={label}
+                  label={t(label)}
                   target={title}
                 />
               ))}
@@ -242,7 +249,7 @@ export function SubscriptionLimitEditor(props: {
                 size='icon-sm'
                 className='text-muted-foreground col-start-2 row-start-1 justify-self-end sm:col-start-4'
                 onClick={() => remove(i)}
-                aria-label={`删除上限 ${title}`}
+                aria-label={t('Remove limit {{name}}', { name: title })}
               >
                 <Trash2 aria-hidden />
               </Button>
@@ -251,9 +258,11 @@ export function SubscriptionLimitEditor(props: {
         })}
       </div>
       <p className='text-muted-foreground bg-muted/50 rounded-lg p-3 text-xs leading-relaxed'>
-        每次调用只计费一次，同时计入套餐、对应厂商和模型的限额。修改额度仅对新开通的订阅生效。
+        {t(
+          'Each request is billed once and counts toward the plan, vendor and model limits. Quota changes apply only to new subscriptions.'
+        )}
       </p>
-      <QuotaInput name='total_amount' label='套餐总额度（Quota）' />
+      <QuotaInput name='total_amount' label={t('Total plan quota (Quota)')} />
     </>
   )
 }

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
@@ -32,10 +33,10 @@ import {
 } from './channel-iq-test-preview'
 
 const sourceLabels = {
-  manual: '手动测试',
-  automatic: '自动探测',
-  snapshot: '历史快照',
-  group_status: '分组测试',
+  manual: 'Manual test',
+  automatic: 'Automatic probe',
+  snapshot: 'Historical snapshot',
+  group_status: 'Group test',
 }
 
 export function ChannelIQTestHistoryDialog({
@@ -47,6 +48,8 @@ export function ChannelIQTestHistoryDialog({
   model: string
   onClose: () => void
 }) {
+  const { t } = useTranslation()
+
   const [page, setPage] = useState(1)
   const [preview, setPreview] = useState<ChannelIQTestRun | null>(null)
   const history = useQuery({
@@ -69,20 +72,24 @@ export function ChannelIQTestHistoryDialog({
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
-      title='智商测试历史'
+      title={t('IQ test history')}
       description={`${channel.name} · ${model}`}
       descriptionClassName='break-all'
       contentClassName='sm:max-w-xl'
       footer={
         (pages > 1 || page > 1) && (
           <nav
-            aria-label='智商测试历史分页'
+            aria-label={t('IQ test history pagination')}
             className='flex w-full items-center gap-2'
           >
             <span className='text-muted-foreground mr-auto text-xs tabular-nums'>
               {data
-                ? `共 ${data.total} 条 · 第 ${page} / ${pages} 页`
-                : `第 ${page} 页`}
+                ? t('{{total}} records · Page {{page}} of {{pages}}', {
+                    total: data.total,
+                    page,
+                    pages,
+                  })
+                : t('Page {{page}}', { page })}
             </span>
             <Button
               variant='outline'
@@ -90,7 +97,7 @@ export function ChannelIQTestHistoryDialog({
               onClick={() => setPage(page - 1)}
               disabled={page <= 1}
             >
-              上一页
+              {t('Previous page')}
             </Button>
             <Button
               variant='outline'
@@ -98,7 +105,7 @@ export function ChannelIQTestHistoryDialog({
               onClick={() => setPage(page + 1)}
               disabled={page >= pages}
             >
-              下一页
+              {t('Next page')}
             </Button>
           </nav>
         )
@@ -106,28 +113,30 @@ export function ChannelIQTestHistoryDialog({
     >
       {history.isPending && (
         <p role='status' className='text-muted-foreground py-4 text-sm'>
-          正在读取历史…
+          {t('Loading history…')}
         </p>
       )}
       {history.isError && (
         <div role='alert' className='flex items-center gap-2 py-2'>
-          <span className='text-destructive'>读取智商测试历史失败</span>
+          <span className='text-destructive'>
+            {t('Failed to load IQ test history')}
+          </span>
           <Button
             variant='link'
             size='sm'
             onClick={() => void history.refetch()}
           >
-            重试
+            {t('Retry')}
           </Button>
         </div>
       )}
       {data &&
         (data.items.length === 0 ? (
           <p className='text-muted-foreground py-4 text-sm'>
-            此模型暂无智商测试记录。
+            {t('No IQ tests recorded for this model.')}
           </p>
         ) : (
-          <ol className='divide-y' aria-label='测试记录'>
+          <ol className='divide-y' aria-label={t('Test records')}>
             {data.items.map((run) => (
               <li
                 key={run.id}
@@ -141,8 +150,10 @@ export function ChannelIQTestHistoryDialog({
                     {formatTimestampToDate(run.completed_at)}
                   </time>
                   <p className='text-muted-foreground text-xs'>
-                    {run.engine === 'fingerprint' ? '指纹测试' : '鹈鹕测试'} ·{' '}
-                    {sourceLabels[run.source]}
+                    {run.engine === 'fingerprint'
+                      ? t('Fingerprint test')
+                      : t('Pelican test')}{' '}
+                    · {t(sourceLabels[run.source])}
                   </p>
                 </div>
                 <div className='max-w-full min-w-0 sm:max-w-[55%]'>

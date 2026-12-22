@@ -359,17 +359,17 @@ export const FIELD_DESCRIPTIONS = {
   AUTO_BAN: 'Automatically disable channel on repeated failures',
   UPSTREAM_MAX_RETRIES:
     'Maximum retries for this channel after the first upstream attempt',
-  MAX_CONCURRENCY: '最大并发数，未设置时默认为1000。',
+  MAX_CONCURRENCY: 'Maximum concurrency defaults to 1,000.',
   PRICE_MULTIPLIER:
-    '上游平台扣费倍率，用于估算渠道人民币成本，也参与渠道排序；与本站计费分组倍率独立。未设置或填 0 时按 1 计算。',
+    'The upstream billing multiplier is used to estimate channel costs in CNY and rank channels. It is independent of pricing group multipliers. A blank or zero value counts as 1.',
   PRICE_MULTIPLIER_MODE:
-    '美元额度：模型美元费用 × 倍率；人民币额度：模型美元费用 × 计费汇率 × 倍率。按本站模型计价及当前渠道配置估算，实际支出以上游账单为准。',
+    'USD credits use the model cost in USD times the multiplier. CNY credits also apply the billing exchange rate. Estimates use local prices and channel settings. The upstream bill determines the actual cost.',
   FORCE_PRIORITY:
     'Place this channel before ordinary channels in its selected scope',
   FORCE_PRIORITY_SCOPE:
     'Choose whether force priority applies within one group or across groups',
   LAST_24H_PROBE_SUCCESS_RATE:
-    '最近 24 小时内成功的探测次数占全部探测次数的比例。',
+    'Percentage of successful probes in the last 24 hours.',
   STATUS_CODE_MAPPING: 'Map response status codes (JSON format)',
   TAG: 'Group channels by tag for batch operations',
   REMARK: 'Internal notes (not shown to users)',

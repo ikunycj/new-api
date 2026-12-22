@@ -100,7 +100,9 @@ export function PublicSiteFilesSection() {
   const setHidden = useMutation({
     mutationFn: setPublicSiteFileHidden,
     onSuccess: (_data, input) => {
-      toast.success(input.hidden ? '文档已隐藏' : '文档已公开')
+      toast.success(
+        input.hidden ? t('Document hidden') : t('Document made public')
+      )
       return refreshFiles()
     },
     onError: (error) => toast.error(publicSiteFileErrorMessage(error)),
@@ -109,7 +111,11 @@ export function PublicSiteFilesSection() {
   const setDocsVisibility = useMutation({
     mutationFn: setPublicSiteFileDocsVisibility,
     onSuccess: (_data, input) => {
-      toast.success(input.showInDocs ? '已加入文档目录' : '已从文档目录隐藏')
+      toast.success(
+        input.showInDocs
+          ? t('Added to documentation')
+          : t('Removed from documentation')
+      )
       return refreshFiles()
     },
     onError: (error) => toast.error(publicSiteFileErrorMessage(error)),
@@ -118,7 +124,7 @@ export function PublicSiteFilesSection() {
   const setPriority = useMutation({
     mutationFn: setPublicSiteFilePriority,
     onSuccess: () => {
-      toast.success('优先级已更新')
+      toast.success(t('Priority updated'))
       return refreshFiles()
     },
     onError: (error) => toast.error(publicSiteFileErrorMessage(error)),
@@ -128,7 +134,7 @@ export function PublicSiteFilesSection() {
     mutationFn: deletePublicSiteFile,
     onSuccess: () => {
       setDeleteTarget(null)
-      toast.success('文档已删除')
+      toast.success(t('Document deleted'))
       return refreshFiles()
     },
     onError: (error) => toast.error(publicSiteFileErrorMessage(error)),
@@ -145,7 +151,7 @@ export function PublicSiteFilesSection() {
       <SettingsPageActionsPortal>
         <Button size='sm' onClick={() => setDialog({})} disabled={busy}>
           <Plus data-icon='inline-start' />
-          添加文档
+          {t('Add document')}
         </Button>
       </SettingsPageActionsPortal>
       <form
@@ -153,27 +159,27 @@ export function PublicSiteFilesSection() {
         onSubmit={search}
       >
         <Input
-          aria-label='搜索文档名、路由或目录'
-          placeholder='搜索文档名、路由或目录'
+          aria-label={t('Search by document name, route or category')}
+          placeholder={t('Search by document name, route or category')}
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
         />
         <Button type='submit' variant='outline'>
           <Search data-icon='inline-start' />
-          搜索
+          {t('Search')}
         </Button>
       </form>
       <div className='min-h-0 flex-1 overflow-auto rounded-lg border'>
-        <Table aria-label='文档'>
+        <Table aria-label={t('Documentation')}>
           <TableHeader>
             <TableRow>
-              <TableHead className='pl-4'>文档名</TableHead>
-              <TableHead>路由</TableHead>
-              <TableHead>目录</TableHead>
-              <TableHead>优先级</TableHead>
-              <TableHead>公开</TableHead>
-              <TableHead>在文档展示</TableHead>
-              <TableHead className='pr-4 text-right'>操作</TableHead>
+              <TableHead className='pl-4'>{t('Document name')}</TableHead>
+              <TableHead>{t('Route')}</TableHead>
+              <TableHead>{t('Category')}</TableHead>
+              <TableHead>{t('Priority')}</TableHead>
+              <TableHead>{t('Public')}</TableHead>
+              <TableHead>{t('Show in documentation')}</TableHead>
+              <TableHead className='pr-4 text-right'>{t('Actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -184,7 +190,7 @@ export function PublicSiteFilesSection() {
                     className='text-muted-foreground inline-flex items-center gap-2'
                     role='status'
                   >
-                    <Spinner /> 加载文档中
+                    <Spinner /> {t('Loading documents…')}
                   </span>
                 </TableCell>
               </TableRow>
@@ -201,7 +207,7 @@ export function PublicSiteFilesSection() {
                     disabled={files.isFetching}
                     onClick={() => void files.refetch()}
                   >
-                    重试
+                    {t('Retry')}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -212,7 +218,7 @@ export function PublicSiteFilesSection() {
                   colSpan={7}
                   className='text-muted-foreground py-8 text-center'
                 >
-                  {keyword ? '未找到匹配的文档' : '暂无文档'}
+                  {keyword ? t('No matching documents') : t('No documents yet')}
                 </TableCell>
               </TableRow>
             )}
@@ -257,7 +263,7 @@ export function PublicSiteFilesSection() {
                 </TableCell>
                 <TableCell>
                   <Switch
-                    aria-label={`公开 ${file.name}`}
+                    aria-label={t('Make {{name}} public', { name: file.name })}
                     checked={!file.hidden}
                     disabled={busy}
                     onCheckedChange={(checked) =>
@@ -267,7 +273,9 @@ export function PublicSiteFilesSection() {
                 </TableCell>
                 <TableCell>
                   <Switch
-                    aria-label={`在文档展示 ${file.name}`}
+                    aria-label={t('Show {{name}} in documentation', {
+                      name: file.name,
+                    })}
                     checked={file.show_in_docs}
                     disabled={busy || file.path === '/docs'}
                     onCheckedChange={(showInDocs) =>
@@ -283,7 +291,7 @@ export function PublicSiteFilesSection() {
                       disabled={busy}
                       onClick={() => setDialog({ file })}
                     >
-                      编辑
+                      {t('Edit')}
                     </Button>
                     <Button
                       size='sm'
@@ -292,7 +300,7 @@ export function PublicSiteFilesSection() {
                       disabled={busy}
                       onClick={() => setDeleteTarget(file)}
                     >
-                      删除
+                      {t('Delete')}
                     </Button>
                   </div>
                 </TableCell>
@@ -306,12 +314,16 @@ export function PublicSiteFilesSection() {
           <div className='text-muted-foreground flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between'>
             <span aria-live='polite' className='tabular-nums'>
               {files.data
-                ? `共 ${total} 个文档 · 第 ${page} / ${totalPages} 页`
-                : '正在加载分页信息'}
+                ? t('{{total}} documents · Page {{page}} of {{pages}}', {
+                    total,
+                    page,
+                    pages: totalPages,
+                  })
+                : t('Loading pagination…')}
             </span>
             <div className='flex items-center justify-between gap-3 sm:justify-end'>
               <div className='flex items-center gap-2 whitespace-nowrap'>
-                <span>每页</span>
+                <span>{t('Per page')}</span>
                 <Select
                   items={pageSizeOptions.map((size) => ({
                     value: String(size),
@@ -340,7 +352,7 @@ export function PublicSiteFilesSection() {
               </div>
               <div className='flex items-center gap-2'>
                 <Button
-                  aria-label='上一页'
+                  aria-label={t('Previous page')}
                   disabled={page <= 1 || files.isFetching}
                   onClick={() => setPage((current) => current - 1)}
                   size='icon'
@@ -349,7 +361,7 @@ export function PublicSiteFilesSection() {
                   <ChevronLeft />
                 </Button>
                 <Button
-                  aria-label='下一页'
+                  aria-label={t('Next page')}
                   disabled={page >= totalPages || files.isFetching}
                   onClick={() => setPage((current) => current + 1)}
                   size='icon'
@@ -374,10 +386,13 @@ export function PublicSiteFilesSection() {
         onOpenChange={(open) => {
           if (!open && !remove.isPending) setDeleteTarget(null)
         }}
-        title='删除文档'
-        desc={`确定删除「${deleteTarget?.name ?? ''}」？删除后，该路由将不再提供此文档。`}
-        cancelBtnText='取消'
-        confirmText='删除'
+        title={t('Delete document')}
+        desc={t(
+          'Delete “{{name}}”? This document will no longer be available at its route.',
+          { name: deleteTarget?.name ?? '' }
+        )}
+        cancelBtnText={t('Cancel')}
+        confirmText={t('Delete')}
         destructive
         isLoading={remove.isPending}
         handleConfirm={() => {

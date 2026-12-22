@@ -1187,13 +1187,13 @@ function ChannelTestDialogContent({
       },
       {
         id: 'iqTest',
-        header: '智商测试',
+        header: t('IQ test'),
         cell: ({ row }) => {
           const model = row.original.model
           const run = latestIQ.data?.get(model)
-          let emptyLabel = '未测试'
-          if (latestIQ.isPending) emptyLabel = '读取中…'
-          if (latestIQ.isError) emptyLabel = '读取失败'
+          let emptyLabel = t('Not tested')
+          if (latestIQ.isPending) emptyLabel = t('Fetching…')
+          if (latestIQ.isError) emptyLabel = t('Failed to fetch data')
           return (
             <div className='flex items-center gap-2'>
               {run ? (
@@ -1207,10 +1207,10 @@ function ChannelTestDialogContent({
                 variant='link'
                 size='xs'
                 className='text-muted-foreground shrink-0 px-1 text-xs'
-                aria-label={`${model} 的智商测试历史`}
+                aria-label={t('IQ test history for {{model}}', { model })}
                 onClick={() => setHistoryModel(model)}
               >
-                历史
+                {t('Test history')}
               </Button>
             </div>
           )
@@ -1254,7 +1254,7 @@ function ChannelTestDialogContent({
                       size='icon-sm'
                       onClick={() => void testIQModel(model)}
                       disabled={iqTestingModels.has(model)}
-                      aria-label='智商测试'
+                      aria-label={t('IQ test')}
                     />
                   }
                 >
@@ -1264,7 +1264,7 @@ function ChannelTestDialogContent({
                     <Brain className='size-4' />
                   )}
                 </TooltipTrigger>
-                <TooltipContent>智商测试</TooltipContent>
+                <TooltipContent>{t('IQ test')}</TooltipContent>
               </Tooltip>
             </div>
           )
@@ -1477,13 +1477,13 @@ function ChannelTestDialogContent({
                   role='alert'
                   className='text-destructive flex items-center gap-2 text-xs'
                 >
-                  读取智商测试结果失败
+                  {t('Failed to load IQ test results')}
                   <Button
                     size='xs'
                     variant='link'
                     onClick={() => void latestIQ.refetch()}
                   >
-                    重试
+                    {t('Retry')}
                   </Button>
                 </div>
               )}

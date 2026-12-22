@@ -17,12 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /** Upstream acquisition cost is already in CNY; never apply wallet FX here. */
+import i18next from 'i18next'
+
 export function formatChannelCostCNY(
   amount: number | null,
   locale?: Intl.LocalesArgument
 ): string {
   if (amount == null || !Number.isFinite(amount) || amount < 0) {
-    return '无法估算'
+    return i18next.t('Estimate unavailable')
   }
   return new Intl.NumberFormat(locale, {
     style: 'currency',

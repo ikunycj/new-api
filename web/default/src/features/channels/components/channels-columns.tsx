@@ -16,10 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-/* eslint-disable react-refresh/only-export-components */
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import dayjs from 'dayjs'
+/* eslint-disable react-refresh/only-export-components */
+import i18next from 'i18next'
 import {
   AlertTriangle,
   ChevronDown,
@@ -281,6 +282,8 @@ function PriceMultiplierCell({
   channel: Channel
   canWrite: boolean
 }) {
+  const { t } = useTranslation()
+
   const queryClient = useQueryClient()
   const toggle = useMutation({
     mutationFn: async () => {
@@ -288,7 +291,10 @@ function PriceMultiplierCell({
         price_multiplier_auto_sync: !channel.price_multiplier_auto_sync,
       })
       if (!result.success || !result.data) {
-        throw new Error(result.message || '更新渠道倍率同步设置失败')
+        throw new Error(
+          result.message ||
+            t('Failed to update channel multiplier sync settings')
+        )
       }
       return result.data
     },
@@ -306,9 +312,9 @@ function PriceMultiplierCell({
   }
 
   const syncError = channel.price_multiplier_sync_error
-  let syncStatus = '等待首次同步'
+  let syncStatus = t('Waiting for first sync')
   if (syncError) {
-    syncStatus = '未取得上游倍率'
+    syncStatus = t('Upstream multiplier unavailable')
   } else if (channel.price_multiplier_checked_at) {
     syncStatus = dayjs
       .unix(channel.price_multiplier_checked_at)
@@ -355,7 +361,9 @@ function PriceMultiplierCell({
 }
 
 function pendingMetric(channel: Channel) {
-  return channel.runtimeMetricsState === 'error' ? '读取失败' : '…'
+  return channel.runtimeMetricsState === 'error'
+    ? i18next.t('Failed to fetch data')
+    : '…'
 }
 
 /**
@@ -860,7 +868,7 @@ export function useChannelsColumns(
       // Test Time column
       {
         accessorKey: 'test_time',
-        header: '上次测试时间',
+        header: t('Last tested'),
         meta: { mobileHidden: true },
         cell: ({ row }) => {
           const testTime = getDisplayTestTime(row.original)
@@ -913,7 +921,7 @@ export function useChannelsColumns(
       // Runtime priority score (calculated only for a selected group)
       {
         accessorKey: 'priority_score',
-        header: '优先级得分',
+        header: t('Priority score'),
         meta: { mobileHidden: true },
         cell: ({ row }) => {
           const score = row.original.priority_score
@@ -956,7 +964,7 @@ export function useChannelsColumns(
                 {t('Last valid test')} {recentTest}
               </span>
               <span className='text-muted-foreground whitespace-nowrap'>
-                24小时平均 {rollingAverage}
+                {t('24h average')} {rollingAverage}
               </span>
             </div>
           )
@@ -991,7 +999,7 @@ export function useChannelsColumns(
       // Rolling 24-hour probe success rate
       {
         accessorKey: 'last_24h_probe_success_rate',
-        header: '24小时成功率',
+        header: t('24h success rate'),
         cell: ({ row }) => {
           if (row.original.runtimeMetricsState) {
             return pendingMetric(row.original)
@@ -1025,7 +1033,7 @@ export function useChannelsColumns(
 
       {
         accessorKey: 'max_concurrency',
-        header: '并发',
+        header: t('Concurrency'),
         meta: { mobileHidden: true },
         cell: ({ row }) => <ConcurrencyCell channel={row.original} />,
         size: 120,
@@ -1035,7 +1043,7 @@ export function useChannelsColumns(
       // Estimated upstream acquisition cost in CNY, independent of wallet currency.
       {
         accessorKey: 'daily_cost_cny',
-        header: '日成本（¥）',
+        header: t('Daily cost (¥)'),
         cell: ({ row }) => (
           <DailyMetricCell
             channel={row.original}
@@ -1062,7 +1070,7 @@ export function useChannelsColumns(
       {
         id: 'daily_cache_hit_rate',
         accessorFn: formatDailyCacheHitRate,
-        header: '日缓存命中',
+        header: t('Daily cache hits'),
         cell: ({ row, getValue }) => (
           <DailyMetricCell channel={row.original} value={getValue<string>()} />
         ),

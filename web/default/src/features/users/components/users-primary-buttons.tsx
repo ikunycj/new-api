@@ -36,7 +36,7 @@ export function UsersPrimaryButtons() {
     <div className='flex gap-2'>
       <Button size='sm' variant='outline' onClick={triggerRefresh}>
         <RefreshCw className='h-4 w-4' aria-hidden='true' />
-        刷新
+        {t('Refresh')}
       </Button>
       <Button size='sm' onClick={handleCreate}>
         <Plus className='h-4 w-4' />

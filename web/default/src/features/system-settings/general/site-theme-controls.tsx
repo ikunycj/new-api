@@ -172,7 +172,7 @@ export function PresetConfig(
   return (
     <div>
       <SectionTitle
-        title='配色方案'
+        title={t('Color scheme')}
         showReset={props.value !== props.defaultValue}
         onReset={() => props.onChange(props.defaultValue)}
       />
@@ -184,7 +184,7 @@ export function PresetConfig(
           else props.onChange(value)
         }}
         className='grid w-full grid-cols-3 gap-3 sm:grid-cols-4'
-        aria-label='选择配色方案'
+        aria-label={t('Choose a color scheme')}
       >
         {THEME_PRESETS.map((preset) => (
           <Item
@@ -223,7 +223,7 @@ export function PresetConfig(
         ))}
         <Item
           value='custom'
-          aria-label='自定义配色方案'
+          aria-label={t('Custom color scheme')}
           aria-haspopup='dialog'
           className='group flex min-w-0 flex-col items-stretch outline-none'
           onClick={() => setEditingCustom(true)}
@@ -243,7 +243,9 @@ export function PresetConfig(
               className='fill-primary absolute top-0 right-0 z-10 size-5 translate-x-1/2 -translate-y-1/2 stroke-white group-data-unchecked:hidden'
             />
           </span>
-          <span className='mt-1.5 text-center text-xs'>自定义配色方案</span>
+          <span className='mt-1.5 text-center text-xs'>
+            {t('Custom color scheme')}
+          </span>
         </Item>
       </Radio>
       {editingCustom && (
@@ -270,18 +272,20 @@ const FONT_OPTIONS: {
   value: ThemeFont
   label: string
 }[] = [
-  { value: 'default', label: '自动' },
-  { value: 'sans', label: '无衬线' },
-  { value: 'serif', label: '衬线' },
+  { value: 'default', label: 'Auto' },
+  { value: 'sans', label: 'Sans serif' },
+  { value: 'serif', label: 'Serif' },
 ]
 
 export function FontConfig(
   props: SiteThemeFieldProps<ThemeFont> & { preset: ThemePreset }
 ) {
+  const { t } = useTranslation()
+
   return (
     <div>
       <SectionTitle
-        title='字体'
+        title={t('Font')}
         showReset={props.value !== props.defaultValue}
         onReset={() => props.onChange(props.defaultValue)}
       />
@@ -290,14 +294,14 @@ export function FontConfig(
         disabled={props.disabled}
         onValueChange={props.onChange}
         className='grid w-full grid-cols-3 gap-4'
-        aria-label='选择正文字体'
+        aria-label={t('Select body font')}
       >
         {FONT_OPTIONS.map((option) => (
           <Item
             key={option.value}
             value={option.value}
             className='group flex flex-col items-stretch outline-none'
-            aria-label={option.label}
+            aria-label={t(option.label)}
           >
             <div
               className={cn(
@@ -324,7 +328,7 @@ export function FontConfig(
                 Aa
               </span>
             </div>
-            <div className='mt-1.5 text-center text-xs'>{option.label}</div>
+            <div className='mt-1.5 text-center text-xs'>{t(option.label)}</div>
           </Item>
         ))}
       </Radio>
@@ -338,7 +342,7 @@ const RADIUS_OPTIONS: {
   // CSS border-radius value used to render the visual preview corner.
   preview: string
 }[] = [
-  { value: 'default', label: '自动', preview: '1rem' },
+  { value: 'default', label: 'Auto', preview: '1rem' },
   { value: 'none', label: '0', preview: '0' },
   { value: 'sm', label: '0.3', preview: '0.3rem' },
   { value: 'md', label: '0.5', preview: '0.5rem' },
@@ -347,10 +351,12 @@ const RADIUS_OPTIONS: {
 ]
 
 export function RadiusConfig(props: SiteThemeFieldProps<ThemeRadius>) {
+  const { t } = useTranslation()
+
   return (
     <div>
       <SectionTitle
-        title='圆角'
+        title={t('Radius')}
         showReset={props.value !== props.defaultValue}
         onReset={() => props.onChange(props.defaultValue)}
       />
@@ -359,14 +365,14 @@ export function RadiusConfig(props: SiteThemeFieldProps<ThemeRadius>) {
         disabled={props.disabled}
         onValueChange={props.onChange}
         className='grid w-full grid-cols-6 gap-2'
-        aria-label='选择圆角'
+        aria-label={t('Select corner radius')}
       >
         {RADIUS_OPTIONS.map((option) => (
           <Item
             key={option.value}
             value={option.value}
             className='group flex flex-col items-stretch outline-none'
-            aria-label={option.label}
+            aria-label={t(option.label)}
           >
             <div
               className={cn(
@@ -389,7 +395,7 @@ export function RadiusConfig(props: SiteThemeFieldProps<ThemeRadius>) {
                 style={{ borderTopLeftRadius: option.preview }}
               />
             </div>
-            <div className='mt-1.5 text-center text-xs'>{option.label}</div>
+            <div className='mt-1.5 text-center text-xs'>{t(option.label)}</div>
           </Item>
         ))}
       </Radio>
@@ -422,21 +428,23 @@ function ScalePreview(props: { rows: number; rowGap: string }) {
 }
 
 export function ScaleConfig(props: SiteThemeFieldProps<ThemeScale>) {
+  const { t } = useTranslation()
+
   const scaleOptions: {
     value: ThemeScale
     label: string
     rows: number
     rowGap: string
   }[] = [
-    { value: 'sm', label: '紧凑', rows: 4, rowGap: '3px' },
-    { value: 'default', label: '默认', rows: 3, rowGap: '6px' },
-    { value: 'lg', label: '舒适', rows: 2, rowGap: '10px' },
-    { value: 'xl', label: '超大', rows: 1, rowGap: '14px' },
+    { value: 'sm', label: t('Compact'), rows: 4, rowGap: '3px' },
+    { value: 'default', label: t('Default'), rows: 3, rowGap: '6px' },
+    { value: 'lg', label: t('Comfortable'), rows: 2, rowGap: '10px' },
+    { value: 'xl', label: t('Super Large'), rows: 1, rowGap: '14px' },
   ]
   return (
     <div>
       <SectionTitle
-        title='界面密度'
+        title={t('Interface density')}
         showReset={props.value !== props.defaultValue}
         onReset={() => props.onChange(props.defaultValue)}
       />
@@ -445,7 +453,7 @@ export function ScaleConfig(props: SiteThemeFieldProps<ThemeScale>) {
         disabled={props.disabled}
         onValueChange={props.onChange}
         className='grid w-full grid-cols-4 gap-3'
-        aria-label='选择界面密度'
+        aria-label={t('Select interface density')}
       >
         {scaleOptions.map((option) => (
           <Item
@@ -482,38 +490,52 @@ export function ScaleConfig(props: SiteThemeFieldProps<ThemeScale>) {
 }
 
 export function SidebarConfig(props: SiteThemeFieldProps<SidebarStyle>) {
+  const { t } = useTranslation()
+
   return (
     <IllustratedThemeConfig
       {...props}
-      title='侧边栏样式'
+      title={t('Sidebar style')}
       options={[
-        { value: 'inset', label: '内嵌', icon: IconSidebarInset },
-        { value: 'floating', label: '悬浮', icon: IconSidebarFloating },
-        { value: 'sidebar', label: '标准', icon: IconSidebarSidebar },
+        { value: 'inset', label: t('Inset'), icon: IconSidebarInset },
+        { value: 'floating', label: t('Floating'), icon: IconSidebarFloating },
+        { value: 'sidebar', label: t('Standard'), icon: IconSidebarSidebar },
       ]}
     />
   )
 }
 
 export function LayoutConfig(props: SiteThemeFieldProps<SidebarLayout>) {
+  const { t } = useTranslation()
+
   return (
     <IllustratedThemeConfig
       {...props}
-      title='布局'
+      title={t('Layout')}
       options={[
-        { value: 'default', label: '展开侧边栏', icon: IconLayoutDefault },
-        { value: 'icon', label: '仅显示图标', icon: IconLayoutCompact },
-        { value: 'offcanvas', label: '隐藏侧边栏', icon: IconLayoutFull },
+        {
+          value: 'default',
+          label: t('Expanded sidebar'),
+          icon: IconLayoutDefault,
+        },
+        { value: 'icon', label: t('Icons only'), icon: IconLayoutCompact },
+        {
+          value: 'offcanvas',
+          label: t('Hidden sidebar'),
+          icon: IconLayoutFull,
+        },
       ]}
     />
   )
 }
 
 export function ContentLayoutConfig(props: SiteThemeFieldProps<ContentLayout>) {
+  const { t } = useTranslation()
+
   return (
     <div>
       <SectionTitle
-        title='内容宽度'
+        title={t('Content width')}
         showReset={props.value !== props.defaultValue}
         onReset={() => props.onChange(props.defaultValue)}
       />
@@ -522,11 +544,11 @@ export function ContentLayoutConfig(props: SiteThemeFieldProps<ContentLayout>) {
         disabled={props.disabled}
         onValueChange={props.onChange}
         className='grid w-full grid-cols-2 gap-4'
-        aria-label='选择内容宽度'
+        aria-label={t('Select content width')}
       >
         {[
-          { value: 'full', label: '全宽' },
-          { value: 'centered', label: '居中' },
+          { value: 'full', label: t('Full width') },
+          { value: 'centered', label: t('Centered') },
         ].map((option) => (
           <Item
             key={option.value}
@@ -583,20 +605,22 @@ function ContentLayoutPreview(props: { centered: boolean }) {
 }
 
 export function DirConfig(props: SiteThemeFieldProps<Direction>) {
+  const { t } = useTranslation()
+
   return (
     <IllustratedThemeConfig
       {...props}
-      title='方向'
+      title={t('Direction')}
       className='max-w-2xs grid-cols-2'
       options={[
         {
           value: 'ltr',
-          label: '从左到右',
+          label: t('Left to Right'),
           icon: (props) => <IconDir {...props} dir='ltr' />,
         },
         {
           value: 'rtl',
-          label: '从右到左',
+          label: t('Right to Left'),
           icon: (props) => <IconDir {...props} dir='rtl' />,
         },
       ]}

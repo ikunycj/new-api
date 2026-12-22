@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18next from 'i18next'
 import { z } from 'zod'
 
 import {
@@ -25,10 +26,10 @@ import {
 } from '@/lib/group-tags'
 
 export const groupTagColorNames = {
-  violet: '紫色',
-  blue: '蓝色',
-  ochre: '琥珀',
-  slate: '灰色',
+  violet: 'Purple',
+  blue: 'Blue',
+  ochre: 'Amber',
+  slate: 'Gray',
 } satisfies Record<GroupTagPreset, string>
 
 export const customTagColorPattern = /^#[0-9a-f]{6}$/i
@@ -41,18 +42,21 @@ export function pricingGroupTagSchema(
     name: z
       .string()
       .trim()
-      .min(1, '请输入标签名称。')
-      .refine((value) => [...value].length <= 6, '标签名称不能超过 6 个字符。')
+      .min(1, i18next.t('Enter a tag name.'))
+      .refine(
+        (value) => [...value].length <= 6,
+        i18next.t('Tag names cannot exceed 6 characters.')
+      )
       .refine(
         (value) =>
           !tags.some((tag) => tag.id !== editingId && tag.name === value),
-        '标签名称已存在，请使用其他名称。'
+        i18next.t('This tag name is taken. Choose another.')
       ),
     color: z.custom<PricingGroupTag['color']>(
       (value) =>
         typeof value === 'string' &&
         (isGroupTagPreset(value) || customTagColorPattern.test(value)),
-      '请输入 6 位十六进制色值，例如 #0D9488。'
+      i18next.t('Enter a six-digit hex color such as #0D9488.')
     ),
   })
 }

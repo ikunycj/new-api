@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18next from 'i18next'
+
 import { api, type ApiRequestConfig } from '@/lib/api'
 import type { PricingGroupTag } from '@/lib/group-tags'
 
@@ -98,13 +100,22 @@ export async function getChannelDefaultBaseUrls(): Promise<string[]> {
 }
 
 export async function getChannelPageMetrics(
-  ids: number[], group: string, model: string, signal: AbortSignal
+  ids: number[],
+  group: string,
+  model: string,
+  signal: AbortSignal
 ): Promise<Record<number, ChannelPageMetrics>> {
   const metrics: Record<number, ChannelPageMetrics> = {}
   for (let offset = 0; offset < ids.length; offset += 1000) {
-    const res = await api.post('/api/channel/runtime-metrics', {
-      ids: ids.slice(offset, offset + 1000), group, model,
-    }, channelActionConfig({ signal }))
+    const res = await api.post(
+      '/api/channel/runtime-metrics',
+      {
+        ids: ids.slice(offset, offset + 1000),
+        group,
+        model,
+      },
+      channelActionConfig({ signal })
+    )
     if (!res.data.success) throw new Error(res.data.message)
     Object.assign(metrics, res.data.data)
   }
@@ -257,7 +268,9 @@ export async function getLatestChannelIQTestRuns(
     { models },
     channelActionConfig({ signal })
   )
-  if (!data.success) throw new Error(data.message || '读取智商测试结果失败')
+  if (!data.success) {
+    throw new Error(data.message || i18next.t('Failed to load IQ test results'))
+  }
   return data.data
 }
 
@@ -275,7 +288,9 @@ export async function getChannelIQTestHistory(
       disableDuplicate: true,
     })
   )
-  if (!data.success) throw new Error(data.message || '读取智商测试历史失败')
+  if (!data.success) {
+    throw new Error(data.message || i18next.t('Failed to load IQ test history'))
+  }
   return data.data
 }
 

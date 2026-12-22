@@ -20,10 +20,10 @@ import type { PricingGroupCatalog, PricingGroupRoutingStrategy } from '../types'
 import type { StrategyWeightDraft } from './routing-strategy-weights'
 
 export const STRATEGY_LIMIT_FIELDS = [
-  ['倍率下限', 'minMultiplier', ''],
-  ['倍率上限', 'maxMultiplier', ''],
-  ['缓存命中下限', 'minDailyCacheHitRate', '%'],
-  ['最近测试 TTFT 上限', 'maxRecentTestTTFTMs', 'ms'],
+  ['Minimum multiplier', 'minMultiplier', ''],
+  ['Maximum multiplier', 'maxMultiplier', ''],
+  ['Minimum cache hit rate', 'minDailyCacheHitRate', '%'],
+  ['Maximum TTFT in latest test', 'maxRecentTestTTFTMs', 'ms'],
 ] as const
 
 export type StrategyDraft = StrategyWeightDraft & {

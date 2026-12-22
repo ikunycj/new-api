@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useTranslation } from 'react-i18next'
+
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -27,9 +29,15 @@ export function PricingGroupMonitorStatus(props: {
   isLoading: boolean
   hasError: boolean
 }) {
+  const { t } = useTranslation()
+
   if (props.isLoading) return <Skeleton className='h-5 w-24' />
-  if (props.hasError) return <Badge variant='destructive'>加载失败</Badge>
-  if (!props.monitor) return <Badge variant='secondary'>未配置</Badge>
+  if (props.hasError) {
+    return <Badge variant='destructive'>{t('Loading failed')}</Badge>
+  }
+  if (!props.monitor) {
+    return <Badge variant='secondary'>{t('Not configured')}</Badge>
+  }
 
   return (
     <div className='flex min-w-0 flex-col gap-0.5'>
@@ -37,7 +45,7 @@ export function PricingGroupMonitorStatus(props: {
         {props.monitor.enabled ? (
           <MonitorStatusBadge status={props.monitor.status} />
         ) : (
-          <Badge variant='secondary'>已停用</Badge>
+          <Badge variant='secondary'>{t('Disabled')}</Badge>
         )}
         <code
           className='text-muted-foreground min-w-0 flex-1 truncate text-xs'
@@ -47,7 +55,7 @@ export function PricingGroupMonitorStatus(props: {
         </code>
       </div>
       <div className='text-muted-foreground text-xs'>
-        最近延迟{' '}
+        {t('Latest latency')}{' '}
         <strong className='text-foreground font-medium tabular-nums'>
           {props.monitor.latest_latency_ms == null
             ? '--'

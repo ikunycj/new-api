@@ -63,7 +63,7 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
               <div className='text-muted-foreground truncate text-xs'>
                 {subscriptionGroups.find(
                   (group) => plan.pricing_group_id === group.value
-                )?.label || '未绑定分组'}
+                )?.label || t('No group assigned')}
               </div>
               {plan.subtitle && (
                 <div className='text-muted-foreground truncate text-xs'>
@@ -110,7 +110,7 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
       {
         accessorFn: (row) => row.plan.sort_order,
         id: 'sort_order',
-        header: '展示顺序',
+        header: t('Display order'),
         meta: { mobileHidden: true },
         cell: ({ row }) => (
           <span className='text-muted-foreground'>
@@ -180,22 +180,24 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
           const plan = row.original.plan
           return (
             <div className='grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-1 text-xs'>
-              <span>总额度</span>
+              <span>{t('Total Quota')}</span>
               <SubscriptionQuota quota={plan.total_amount} inline />
               {plan.quota_5h > 0 && (
                 <>
-                  <span>5 小时</span>
+                  <span>{t('5 hours')}</span>
                   <SubscriptionQuota quota={plan.quota_5h} inline />
                 </>
               )}
               {!!plan.quota_limits?.length && (
                 <span className='text-muted-foreground col-span-full'>
-                  另有 {plan.quota_limits.length} 项独立限额
+                  {t('Additional limits ({{amount}})', {
+                    amount: plan.quota_limits.length,
+                  })}
                 </span>
               )}
               {plan.quota_7d > 0 && (
                 <>
-                  <span>7 天</span>
+                  <span>{t('7 Days')}</span>
                   <SubscriptionQuota quota={plan.quota_7d} inline />
                 </>
               )}

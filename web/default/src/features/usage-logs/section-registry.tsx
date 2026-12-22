@@ -29,7 +29,7 @@ const USAGE_LOGS_SECTIONS = [
   },
   {
     id: 'call',
-    titleKey: '调用日志',
+    titleKey: 'Call logs',
     build: () => null, // Content is rendered directly in the page component
   },
   {

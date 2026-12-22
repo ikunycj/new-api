@@ -53,9 +53,10 @@ function SubscriptionsContent() {
       queryClient.setQueryData(subscriptionSettingsKey, {
         allow_mixed_groups: allowMixedGroups,
       })
-      toast.success('订阅设置已保存')
+      toast.success(t('Subscription settings saved'))
     },
-    onError: (error) => toast.error(error.message || '保存订阅设置失败'),
+    onError: (error) =>
+      toast.error(error.message || t('Failed to save subscription settings')),
   })
 
   return (
@@ -81,11 +82,17 @@ function SubscriptionsContent() {
           <div className='flex h-full min-h-0 flex-col gap-4'>
             <div className='flex shrink-0 items-center justify-between gap-4 rounded-xl border px-4 py-3'>
               <div className='space-y-1'>
-                <Label htmlFor='allow-mixed-groups'>允许分组混用</Label>
+                <Label htmlFor='allow-mixed-groups'>
+                  {t('Allow mixed group types')}
+                </Label>
                 <p className='text-muted-foreground text-xs'>
                   {settings.isError
-                    ? '读取订阅设置失败，请刷新重试。'
-                    : '关闭后，创建或编辑 API Key 时只能选择同一类型。已有 API Key 的调用顺序保持不变。'}
+                    ? t(
+                        'Could not load subscription settings. Refresh and try again.'
+                      )
+                    : t(
+                        'When disabled, new or edited API keys can only use one group type. Existing API keys keep their current routing order.'
+                      )}
                 </p>
               </div>
               <Switch
@@ -98,7 +105,9 @@ function SubscriptionsContent() {
             {loadFailed && (
               <Alert variant='destructive' className='shrink-0'>
                 <AlertDescription>
-                  套餐、分组或支付设置加载失败，请刷新后重试。
+                  {t(
+                    'Could not load plans, groups or payment settings. Refresh and try again.'
+                  )}
                 </AlertDescription>
               </Alert>
             )}

@@ -66,19 +66,24 @@ export function ResetSubscriptionsDialog() {
     <ConfirmDialog
       open={isOpen}
       onOpenChange={(nextOpen) => !nextOpen && setOpen(null)}
-      title='重置全部额度'
-      desc={`将「${planLabel}」下所有有效订阅的总用量、5 小时和 7 天用量清零？`}
-      confirmText='重置全部额度'
+      title={t('Reset all usage')}
+      desc={t(
+        'Reset total, 5-hour and 7-day usage for all active subscriptions to “{{plan}}”?',
+        { plan: planLabel }
+      )}
+      confirmText={t('Reset all usage')}
       handleConfirm={handleConfirm}
       disabled={!plan?.id}
       isLoading={resetting}
     >
       <label className='flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm'>
-        <span>重新计算下次重置时间，两个窗口从下次使用开始计时</span>
+        <span>
+          {t('Recalculate reset times and start both windows on next use')}
+        </span>
         <Switch
           checked={advanceResetTime}
           onCheckedChange={(checked) => setAdvanceResetTime(!!checked)}
-          aria-label='重新计算下次重置时间'
+          aria-label={t('Recalculate the next reset time')}
         />
       </label>
     </ConfirmDialog>

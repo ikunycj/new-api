@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { isAxiosError } from 'axios'
+import i18next from 'i18next'
 
 import type { ChannelMonitorFormValues } from '@/features/channel-monitors/lib/schema'
 import { api, type ApiRequestConfig } from '@/lib/api'
@@ -104,7 +105,7 @@ export async function getAffiliateSubAgents(userId: number) {
     `/api/affiliate/admin/agents/${userId}/sub-agents`
   )
   if (!res.data.success) {
-    throw new Error(res.data.message || '子代理加载失败')
+    throw new Error(res.data.message || i18next.t('Failed to load subagents'))
   }
   return res.data.data ?? []
 }
@@ -156,7 +157,9 @@ export async function updateSystemOption(request: UpdateOptionRequest) {
   const res = await api.put<UpdateOptionResponse>('/api/option/', request, {
     skipBusinessError: true,
   })
-  if (!res.data.success) throw new Error(res.data.message || '保存设置失败')
+  if (!res.data.success) {
+    throw new Error(res.data.message || i18next.t('Failed to save settings'))
+  }
   return res.data
 }
 
@@ -172,7 +175,9 @@ export async function applyUpstreamPrices(
     },
     { skipBusinessError: true, skipErrorHandler: true }
   )
-  if (!res.data.success) throw new Error(res.data.message || '价格同步失败')
+  if (!res.data.success) {
+    throw new Error(res.data.message || i18next.t('Failed to sync prices'))
+  }
   return res.data
 }
 
@@ -184,7 +189,11 @@ type PricingGroupResponse = {
 
 export async function getPricingGroupConfiguration() {
   const res = await api.get<PricingGroupResponse>('/api/option/pricing-groups')
-  if (!res.data.success) throw new Error(res.data.message || '加载定价分组失败')
+  if (!res.data.success) {
+    throw new Error(
+      res.data.message || i18next.t('Failed to load pricing groups')
+    )
+  }
   return res.data.data
 }
 
@@ -244,16 +253,25 @@ export async function applyPricingGroupChange(change: PricingGroupChange) {
       skipBusinessError: true,
       skipErrorHandler: true,
     })
-    if (!res.data.success) throw new Error(res.data.message || '操作失败')
+    if (!res.data.success) {
+      throw new Error(res.data.message || i18next.t('Operation failed'))
+    }
     return res.data.data
   } catch (error) {
     if (!isAxiosError(error)) throw error
     if (!error.response) {
-      throw new Error('无法连接服务器，请检查网络后重试。', { cause: error })
+      throw new Error(
+        i18next.t(
+          'Cannot connect to the server. Check your connection and try again.'
+        ),
+        { cause: error }
+      )
     }
     throw new Error(
       error.response.data?.message ||
-        `请求失败（HTTP ${error.response.status}）`,
+        i18next.t('Request failed (HTTP {{status}})', {
+          status: error.response.status,
+        }),
       { cause: error }
     )
   }
@@ -265,7 +283,11 @@ export async function getPricingGroupAvailableModels() {
     message: string
     data: Record<string, string[]>
   }>('/api/option/pricing-groups/available-models')
-  if (!res.data.success) throw new Error(res.data.message || '可用模型加载失败')
+  if (!res.data.success) {
+    throw new Error(
+      res.data.message || i18next.t('Failed to load available models')
+    )
+  }
   return res.data.data
 }
 
@@ -279,7 +301,9 @@ export async function getPricingGroupModels(group: string): Promise<string[]> {
     skipBusinessError: true,
     skipErrorHandler: true,
   })
-  if (!res.data.success) throw new Error(res.data.message || '模型列表加载失败')
+  if (!res.data.success) {
+    throw new Error(res.data.message || i18next.t('Failed to load models'))
+  }
   return res.data.data
 }
 

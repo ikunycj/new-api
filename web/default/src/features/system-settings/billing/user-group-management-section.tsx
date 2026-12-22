@@ -20,6 +20,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnFiltersState } from '@tanstack/react-table'
 import { Plus } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -65,6 +66,8 @@ type UpdateUserGroupVariables = {
 }
 
 export function UserGroupManagementSection() {
+  const { t } = useTranslation()
+
   const queryClient = useQueryClient()
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [createOpen, setCreateOpen] = useState(false)
@@ -120,14 +123,18 @@ export function UserGroupManagementSection() {
       setName('')
       setColumnFilters([])
       setCreateOpen(false)
-      toast.success('用户分组已创建')
+      toast.success(t('User group created'))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: USER_GROUP_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ['groups'] }),
       ])
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : '创建用户分组失败')
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t('Failed to create user group')
+      )
     },
   })
 
@@ -135,14 +142,18 @@ export function UserGroupManagementSection() {
     mutationFn: deleteUserGroup,
     onSuccess: async () => {
       setDeleteTarget(null)
-      toast.success('用户分组已删除')
+      toast.success(t('User group deleted'))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: USER_GROUP_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ['groups'] }),
       ])
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : '删除用户分组失败')
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t('Failed to delete user group')
+      )
     },
   })
 
@@ -164,7 +175,7 @@ export function UserGroupManagementSection() {
           )
       )
       setEditTarget(null)
-      toast.success('用户分组已更新')
+      toast.success(t('User group updated'))
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: USER_GROUP_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ['groups'] }),
@@ -173,7 +184,11 @@ export function UserGroupManagementSection() {
       ])
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : '更新用户分组失败')
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t('Failed to update user group')
+      )
     },
   })
 
@@ -181,7 +196,7 @@ export function UserGroupManagementSection() {
     event.preventDefault()
     const trimmedName = name.trim()
     if (!trimmedName) {
-      toast.error('请输入用户分组名')
+      toast.error(t('Enter a user group name'))
       return
     }
     createMutation.mutate(trimmedName)
@@ -193,7 +208,7 @@ export function UserGroupManagementSection() {
 
     const trimmedName = editName.trim()
     if (!trimmedName) {
-      toast.error('请输入用户分组名')
+      toast.error(t('Enter a user group name'))
       return
     }
     const parsedRatio = Number(topupRatio)
@@ -202,11 +217,11 @@ export function UserGroupManagementSection() {
       !Number.isFinite(parsedRatio) ||
       parsedRatio < 0
     ) {
-      toast.error('请输入有效的充值倍率')
+      toast.error(t('Enter a valid top-up multiplier'))
       return
     }
     if (!allPricingGroups && pricingGroups.length === 0) {
-      toast.error('请选择至少一个定价分组，或启用“全部”')
+      toast.error(t('Select at least one pricing group or enable All'))
       return
     }
 
@@ -239,13 +254,15 @@ export function UserGroupManagementSection() {
   if (groupsQuery.isError) {
     return (
       <div className='flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-center'>
-        <p className='text-destructive text-sm'>用户分组加载失败</p>
+        <p className='text-destructive text-sm'>
+          {t('Failed to load user groups')}
+        </p>
         <Button
           variant='outline'
           size='sm'
           onClick={() => void groupsQuery.refetch()}
         >
-          重试
+          {t('Retry')}
         </Button>
       </div>
     )
@@ -258,23 +275,25 @@ export function UserGroupManagementSection() {
         isLoading={groupsQuery.isLoading}
         isFetching={groupsQuery.isFetching}
         emptyTitle={
-          columnFilters.length ? '没有匹配的用户分组' : '暂无用户分组'
+          columnFilters.length
+            ? t('No matching user groups')
+            : t('No user groups yet')
         }
         emptyDescription={
           columnFilters.length
-            ? '试试其他分组名称。'
-            : '创建一个用户分组后会显示在这里。'
+            ? t('Try another group name.')
+            : t('New user groups will appear here.')
         }
         getColumnClassName={(id) =>
           id === 'actions' ? 'text-right pr-4' : undefined
         }
         toolbarProps={{
           searchKey: 'name',
-          searchPlaceholder: '搜索用户分组名称',
+          searchPlaceholder: t('Search user groups by name'),
           preActions: (
             <Button onClick={() => setCreateOpen(true)}>
               <Plus />
-              新增用户分组
+              {t('Add user group')}
             </Button>
           ),
         }}
@@ -290,15 +309,17 @@ export function UserGroupManagementSection() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>新增用户分组</DialogTitle>
-            <DialogDescription>请输入新的用户分组名。</DialogDescription>
+            <DialogTitle>{t('Add user group')}</DialogTitle>
+            <DialogDescription>
+              {t('Enter a new user group name.')}
+            </DialogDescription>
           </DialogHeader>
           <form id='create-user-group-form' onSubmit={submitCreate}>
             <Input
               autoFocus
               value={name}
               maxLength={64}
-              placeholder='例如：企业用户'
+              placeholder={t('e.g. Enterprise')}
               onChange={(event) => setName(event.target.value)}
               disabled={createMutation.isPending}
             />
@@ -310,7 +331,7 @@ export function UserGroupManagementSection() {
               onClick={() => setCreateOpen(false)}
               disabled={createMutation.isPending}
             >
-              取消
+              {t('Cancel')}
             </Button>
             <Button
               type='submit'
@@ -318,7 +339,7 @@ export function UserGroupManagementSection() {
               disabled={createMutation.isPending}
             >
               {createMutation.isPending && <Spinner />}
-              创建
+              {t('Create')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -333,9 +354,13 @@ export function UserGroupManagementSection() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>编辑用户分组</DialogTitle>
+            <DialogTitle>{t('Edit user group')}</DialogTitle>
             <DialogDescription>
-              {editTarget ? `修改“${editTarget.name}”的分组配置。` : ''}
+              {editTarget
+                ? t('Update settings for “{{name}}”.', {
+                    name: editTarget.name,
+                  })
+                : ''}
             </DialogDescription>
           </DialogHeader>
           <form id='edit-user-group-form' onSubmit={submitEdit}>
@@ -345,14 +370,14 @@ export function UserGroupManagementSection() {
                   updateMutation.isPending || editTarget?.name === 'default'
                 }
               >
-                <FieldLabel htmlFor='user-group-name'>名称</FieldLabel>
+                <FieldLabel htmlFor='user-group-name'>{t('Name')}</FieldLabel>
                 <Input
                   id='user-group-name'
                   value={editName}
                   maxLength={64}
                   title={
                     editTarget?.name === 'default'
-                      ? 'default 分组名称不可修改'
+                      ? t('The default group cannot be renamed')
                       : undefined
                   }
                   disabled={
@@ -363,7 +388,7 @@ export function UserGroupManagementSection() {
               </Field>
               <Field>
                 <FieldLabel htmlFor='user-group-topup-ratio'>
-                  充值倍率
+                  {t('Top-up ratio')}
                 </FieldLabel>
                 <Input
                   id='user-group-topup-ratio'
@@ -376,9 +401,11 @@ export function UserGroupManagementSection() {
                 />
               </Field>
               <Field>
-                <FieldLabel>普通定价分组</FieldLabel>
+                <FieldLabel>{t('Regular pricing groups')}</FieldLabel>
                 <p className='text-muted-foreground text-xs'>
-                  订阅专属分组随订阅生效，不能通过用户分组授予。
+                  {t(
+                    'Subscription groups are granted through subscriptions and cannot be assigned to user groups.'
+                  )}
                 </p>
                 <Field orientation='horizontal'>
                   <Checkbox
@@ -395,7 +422,7 @@ export function UserGroupManagementSection() {
                     htmlFor='all-pricing-groups'
                     className='font-normal'
                   >
-                    全部
+                    {t('All')}
                   </FieldLabel>
                 </Field>
                 <MultiSelect
@@ -408,17 +435,17 @@ export function UserGroupManagementSection() {
                   }}
                   placeholder={
                     pricingGroupsQuery.isLoading
-                      ? '加载定价分组...'
-                      : '选择定价分组'
+                      ? t('Loading pricing groups…')
+                      : t('Select pricing groups')
                   }
-                  emptyText='暂无定价分组'
+                  emptyText={t('No pricing groups')}
                   disabled={
                     pricingGroupsQuery.isError || updateMutation.isPending
                   }
                   maxVisibleChips={4}
                 />
                 {pricingGroupsQuery.isError && (
-                  <FieldError>定价分组加载失败</FieldError>
+                  <FieldError>{t('Failed to load pricing groups')}</FieldError>
                 )}
               </Field>
             </FieldGroup>
@@ -430,7 +457,7 @@ export function UserGroupManagementSection() {
               onClick={() => setEditTarget(null)}
               disabled={updateMutation.isPending}
             >
-              取消
+              {t('Cancel')}
             </Button>
             <Button
               type='submit'
@@ -438,7 +465,7 @@ export function UserGroupManagementSection() {
               disabled={updateMutation.isPending || pricingGroupsQuery.isError}
             >
               {updateMutation.isPending && <Spinner />}
-              保存
+              {t('Save')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -449,9 +476,12 @@ export function UserGroupManagementSection() {
         onOpenChange={(open) => {
           if (!open && !deleteMutation.isPending) setDeleteTarget(null)
         }}
-        title='删除用户分组'
-        desc={`确定删除用户分组“${deleteTarget?.name ?? ''}”吗？分组中仍有用户时无法删除。`}
-        confirmText='删除'
+        title={t('Delete user group')}
+        desc={t(
+          'Delete user group “{{name}}”? Groups with members cannot be deleted.',
+          { name: deleteTarget?.name ?? '' }
+        )}
+        confirmText={t('Delete')}
         destructive
         handleConfirm={() => {
           if (deleteTarget) deleteMutation.mutate(deleteTarget.name)

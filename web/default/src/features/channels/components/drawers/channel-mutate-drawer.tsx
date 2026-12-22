@@ -428,14 +428,16 @@ function SubHeading(props: {
 }
 
 function PriceMultiplierModeLabel(props: { mode: 'usd' | 'cny' | 'count' }) {
-  let title = '次数'
-  let description = '（按照次数扣费）'
+  const { t } = useTranslation()
+
+  let title = t('Per request')
+  let description = t('(charged per request)')
   if (props.mode === 'usd') {
-    title = '汇率'
-    description = '（美元兑人民币汇率）'
+    title = t('Exchange rate')
+    description = t('(USD to CNY)')
   } else if (props.mode === 'cny') {
-    title = '折扣'
-    description = '（人民币额度）'
+    title = t('Discount')
+    description = t('(CNY credit)')
   }
 
   return (
@@ -3743,11 +3745,15 @@ export function ChannelMutateDrawer({
                                 render={({ field }) => (
                                   <FormItem className='col-span-2'>
                                     <FormLabel className='flex w-full items-center justify-between gap-2'>
-                                      <span>测试模型 *</span>
+                                      <span>{t('Test model *')}</span>
                                       <span className='text-muted-foreground text-xs font-normal tabular-nums'>
                                         {iqTestConfidence == null
-                                          ? '置信度暂无'
-                                          : `置信度 ${(iqTestConfidence * 100).toFixed(1)}%`}
+                                          ? t('Confidence unavailable')
+                                          : t('Confidence {{confidence}}%', {
+                                              confidence: (
+                                                iqTestConfidence * 100
+                                              ).toFixed(1),
+                                            })}
                                       </span>
                                     </FormLabel>
                                     <FormControl>
@@ -3759,10 +3765,12 @@ export function ChannelMutateDrawer({
                                       />
                                     </FormControl>
                                     <p className='text-muted-foreground text-xs'>
-                                      最近一次指纹测试最高置信度模型：
+                                      {t(
+                                        'Most likely model in the last fingerprint test'
+                                      )}
                                       {iqProbeAt > 0 && iqProbePrediction
-                                        ? `${iqProbePrediction} · ${iqProbeConfidence == null ? '置信度暂无' : `${(iqProbeConfidence * 100).toFixed(1)}%`}`
-                                        : '暂无测试数据'}
+                                        ? `${iqProbePrediction} · ${iqProbeConfidence == null ? t('Confidence unavailable') : `${(iqProbeConfidence * 100).toFixed(1)}%`}`
+                                        : t('No test data')}
                                     </p>
                                     <FormMessage />
                                   </FormItem>
@@ -3800,7 +3808,7 @@ export function ChannelMutateDrawer({
                                 name='max_concurrency'
                                 render={({ field }) => (
                                   <FormItem>
-                                    <FormLabel>并发</FormLabel>
+                                    <FormLabel>{t('Concurrency')}</FormLabel>
                                     <FormControl>
                                       <Input
                                         type='number'
@@ -3867,20 +3875,26 @@ export function ChannelMutateDrawer({
                                   name='price_multiplier_mode'
                                   render={({ field }) => (
                                     <FormItem>
-                                      <FormLabel>上游充值方式</FormLabel>
+                                      <FormLabel>
+                                        {t('Upstream billing method')}
+                                      </FormLabel>
                                       <Select
                                         items={[
                                           {
                                             value: 'usd',
-                                            label: '汇率（美元兑人民币汇率）',
+                                            label: t(
+                                              'Exchange rate (USD to CNY)'
+                                            ),
                                           },
                                           {
                                             value: 'cny',
-                                            label: '折扣（人民币额度）',
+                                            label: t('Discount (CNY credit)'),
                                           },
                                           {
                                             value: 'count',
-                                            label: '次数（按照次数扣费）',
+                                            label: t(
+                                              'Per request (charged per call)'
+                                            ),
                                           },
                                         ]}
                                         value={field.value}
@@ -3900,21 +3914,21 @@ export function ChannelMutateDrawer({
                                         >
                                           <SelectGroup>
                                             <SelectItem value='usd'>
-                                              <span>汇率</span>
+                                              <span>{t('Exchange rate')}</span>
                                               <span className='text-muted-foreground text-xs'>
-                                                （美元兑人民币汇率）
+                                                {t('(USD to CNY)')}
                                               </span>
                                             </SelectItem>
                                             <SelectItem value='cny'>
-                                              <span>折扣</span>
+                                              <span>{t('Discount')}</span>
                                               <span className='text-muted-foreground text-xs'>
-                                                （人民币额度）
+                                                {t('(CNY credit)')}
                                               </span>
                                             </SelectItem>
                                             <SelectItem value='count'>
-                                              <span>次数</span>
+                                              <span>{t('Per request')}</span>
                                               <span className='text-muted-foreground text-xs'>
-                                                （按照次数扣费）
+                                                {t('(charged per request)')}
                                               </span>
                                             </SelectItem>
                                           </SelectGroup>
@@ -3930,7 +3944,9 @@ export function ChannelMutateDrawer({
                                     name='price_per_request_cny'
                                     render={({ field }) => (
                                       <FormItem>
-                                        <FormLabel>单次扣费/¥</FormLabel>
+                                        <FormLabel>
+                                          {t('Cost per request (¥)')}
+                                        </FormLabel>
                                         <FormControl>
                                           <Input
                                             type='number'
@@ -4024,7 +4040,7 @@ export function ChannelMutateDrawer({
 
                             <div className='border-border/60 mt-2 border-t pt-4'>
                               <SubHeading
-                                title='探测'
+                                title={t('Probes')}
                                 icon={<RefreshCw className='h-3.5 w-3.5' />}
                                 iconTone='chart-3'
                               />
@@ -4032,7 +4048,7 @@ export function ChannelMutateDrawer({
 
                             <div className='border-border/60 rounded-md border p-4'>
                               <h4 className='mb-3 text-sm font-medium'>
-                                可用性探测
+                                {t('Availability probes')}
                               </h4>
                               <div className='grid gap-4 sm:grid-cols-2'>
                                 <FormField
@@ -4041,7 +4057,9 @@ export function ChannelMutateDrawer({
                                   render={({ field }) => (
                                     <FormItem className='rounded-md border p-3'>
                                       <div className='flex items-center justify-between gap-2'>
-                                        <FormLabel>自动探测</FormLabel>
+                                        <FormLabel>
+                                          {t('Automatic probe')}
+                                        </FormLabel>
                                         <FormControl>
                                           <Switch
                                             className='shrink-0'
@@ -4051,7 +4069,9 @@ export function ChannelMutateDrawer({
                                         </FormControl>
                                       </div>
                                       <FormDescription>
-                                        使用路由策略中的测试模型定期检查渠道可用性。
+                                        {t(
+                                          'Periodically check channel availability using the test model in the routing strategy.'
+                                        )}
                                       </FormDescription>
                                     </FormItem>
                                   )}
@@ -4086,7 +4106,9 @@ export function ChannelMutateDrawer({
                                     <FormItem className='rounded-md border p-3'>
                                       <div className='flex items-center justify-between gap-2'>
                                         <FormLabel>
-                                          渠道状态变化通知管理员
+                                          {t(
+                                            'Notify administrators of channel status changes'
+                                          )}
                                         </FormLabel>
                                         <FormControl>
                                           <Switch
@@ -4097,7 +4119,9 @@ export function ChannelMutateDrawer({
                                         </FormControl>
                                       </div>
                                       <FormDescription>
-                                        开启后，渠道自动禁用或恢复启用时通知根管理员。
+                                        {t(
+                                          'Notify the root administrator when a channel is automatically disabled or re-enabled.'
+                                        )}
                                       </FormDescription>
                                     </FormItem>
                                   )}
@@ -4108,7 +4132,9 @@ export function ChannelMutateDrawer({
                                   render={({ field }) => (
                                     <FormItem>
                                       <FormLabel>
-                                        可用性探测周期（分钟）
+                                        {t(
+                                          'Availability probe interval (minutes)'
+                                        )}
                                       </FormLabel>
                                       <FormControl>
                                         <Input
@@ -4126,8 +4152,9 @@ export function ChannelMutateDrawer({
                                         />
                                       </FormControl>
                                       <FormDescription>
-                                        默认 5
-                                        分钟；相同周期的渠道按组统一计数。
+                                        {t(
+                                          'Defaults to 5 minutes. Channels with the same interval share a counter.'
+                                        )}
                                       </FormDescription>
                                       <FormMessage />
                                     </FormItem>
@@ -4140,9 +4167,13 @@ export function ChannelMutateDrawer({
                                     <FormItem className='rounded-md border p-3'>
                                       <div className='flex items-center justify-between gap-3'>
                                         <div className='min-w-0 space-y-1'>
-                                          <FormLabel>随机延迟</FormLabel>
+                                          <FormLabel>
+                                            {t('Random delay')}
+                                          </FormLabel>
                                           <FormDescription>
-                                            周期触发后在 0–60 秒内随机开始。
+                                            {t(
+                                              'Start with a random delay of 0 to 60 seconds after each interval.'
+                                            )}
                                           </FormDescription>
                                         </div>
                                         <FormControl>
@@ -4164,9 +4195,13 @@ export function ChannelMutateDrawer({
                                     <FormItem className='rounded-md border p-3'>
                                       <div className='flex items-center justify-between gap-3'>
                                         <div className='min-w-0 space-y-1'>
-                                          <FormLabel>流式探测</FormLabel>
+                                          <FormLabel>
+                                            {t('Streaming probes')}
+                                          </FormLabel>
                                           <FormDescription>
-                                            使用流式请求检查渠道响应。
+                                            {t(
+                                              'Check channel responses with streaming requests.'
+                                            )}
                                           </FormDescription>
                                         </div>
                                         <FormControl>
@@ -4188,18 +4223,19 @@ export function ChannelMutateDrawer({
                                   params={{ section: 'routing-reliability' }}
                                   className='text-primary focus-visible:ring-ring inline-flex min-h-11 items-center rounded-sm text-xs underline underline-offset-4 hover:no-underline focus-visible:ring-2 focus-visible:outline-none'
                                 >
-                                  封禁规则设置
+                                  {t('Blocking rules')}
                                 </Link>
                                 <span className='text-muted-foreground text-xs'>
-                                  系统每 60
-                                  秒推进一次周期；周期到达后按配置异步探测。
+                                  {t(
+                                    'The scheduler checks intervals every 60 seconds and runs due probes asynchronously.'
+                                  )}
                                 </span>
                               </div>
                             </div>
 
                             <div className='border-border/60 rounded-md border p-4'>
                               <h4 className='mb-3 text-sm font-medium'>
-                                降智探测
+                                {t('Model degradation probes')}
                               </h4>
                               <div className='grid gap-4 sm:grid-cols-2'>
                                 <FormField
@@ -4207,7 +4243,9 @@ export function ChannelMutateDrawer({
                                   name='iq_probe_sample_count'
                                   render={({ field }) => (
                                     <FormItem>
-                                      <FormLabel>指纹测试数量</FormLabel>
+                                      <FormLabel>
+                                        {t('Fingerprint test count')}
+                                      </FormLabel>
                                       <FormControl>
                                         <Input
                                           type='number'
@@ -4233,7 +4271,9 @@ export function ChannelMutateDrawer({
                                   render={({ field }) => (
                                     <FormItem>
                                       <FormLabel>
-                                        降智探测周期（分钟）
+                                        {t(
+                                          'Degradation probe interval (minutes)'
+                                        )}
                                       </FormLabel>
                                       <FormControl>
                                         <Input
@@ -4261,9 +4301,13 @@ export function ChannelMutateDrawer({
                                     <FormItem className='rounded-md border p-3'>
                                       <div className='flex items-center justify-between gap-2'>
                                         <div className='min-w-0 space-y-1'>
-                                          <FormLabel>降智探测开关</FormLabel>
+                                          <FormLabel>
+                                            {t('Enable degradation probes')}
+                                          </FormLabel>
                                           <FormDescription>
-                                            开启后按周期运行降智探测。
+                                            {t(
+                                              'Run model degradation probes on schedule.'
+                                            )}
                                           </FormDescription>
                                         </div>
                                         <FormControl>
@@ -4284,9 +4328,13 @@ export function ChannelMutateDrawer({
                                     <FormItem className='rounded-md border p-3'>
                                       <div className='flex items-center justify-between gap-2'>
                                         <div className='min-w-0 space-y-1'>
-                                          <FormLabel>降智后自动禁用</FormLabel>
+                                          <FormLabel>
+                                            {t('Disable on degradation')}
+                                          </FormLabel>
                                           <FormDescription>
-                                            降智探测发现实际最可能模型与测试模型不一致时自动禁用渠道。
+                                            {t(
+                                              'Automatically disable the channel when the most likely model differs from the test model.'
+                                            )}
                                           </FormDescription>
                                         </div>
                                         <FormControl>
@@ -4302,7 +4350,9 @@ export function ChannelMutateDrawer({
                                 />
                               </div>
                               <p className='text-muted-foreground mt-3 text-xs'>
-                                只有获得校准评分或确认上游请求失败，才会计入可用性。未评分不会改变渠道状态。
+                                {t(
+                                  'Only calibrated scores or confirmed upstream request failures count toward availability. Unscored results leave channel status unchanged.'
+                                )}
                               </p>
                             </div>
 
@@ -4310,12 +4360,12 @@ export function ChannelMutateDrawer({
                               <div className='flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between'>
                                 <div>
                                   <p className='text-sm font-medium'>
-                                    24小时成功率
+                                    {t('24h success rate')}
                                   </p>
                                   <p className='text-muted-foreground text-xs'>
-                                    {
+                                    {t(
                                       FIELD_DESCRIPTIONS.LAST_24H_PROBE_SUCCESS_RATE
-                                    }
+                                    )}
                                   </p>
                                 </div>
                                 <span className='text-lg font-semibold tabular-nums'>
@@ -5161,9 +5211,9 @@ export function ChannelMutateDrawer({
                                           {t('Auto Sync Upstream Models')}
                                         </FormLabel>
                                         <FormDescription>
-                                          定时检测时只添加测试通过的新模型。每个模型每轮最多重试
-                                          3
-                                          次。测试会调用上游接口（含生图），可能产生费用。
+                                          {t(
+                                            'Scheduled checks only add new models that pass testing. Each model gets up to 3 retries per round. Upstream tests, including image generation, may incur charges.'
+                                          )}
                                         </FormDescription>
                                       </div>
                                       <FormControl>

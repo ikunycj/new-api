@@ -338,3 +338,33 @@ const (
 	MsgCustomOAuthBindingNotFound   = "custom_oauth.binding_not_found"
 	MsgCustomOAuthProviderIdInvalid = "custom_oauth.provider_id_field_invalid"
 )
+
+const (
+	MsgSiteFilePagination     = "site_file.pagination"
+	MsgSiteFileRouteRequired  = "site_file.route_required"
+	MsgSiteFileRouteReserved  = "site_file.route_reserved"
+	MsgSiteFileRouteFormat    = "site_file.route_format"
+	MsgSiteFileRouteOwner     = "site_file.route_owner"
+	MsgSiteFileRouteHome      = "site_file.route_home"
+	MsgSiteFileVisibility     = "site_file.visibility"
+	MsgSiteFileDocsVisibility = "site_file.docs_visibility"
+	MsgSiteFileInvalidID      = "site_file.invalid_id"
+	MsgSiteFileInvalidRequest = "site_file.invalid_request"
+	MsgSiteFileName           = "site_file.name"
+	MsgSiteFileCategory       = "site_file.category"
+	MsgSiteFilePriority       = "site_file.priority"
+	MsgSiteFileContent        = "site_file.content"
+	MsgSiteFileRouteTaken     = "site_file.route_taken"
+	MsgSiteFileNotFound       = "site_file.not_found"
+	MsgSiteFileOperation      = "site_file.operation"
+)
+
+const (
+	MsgConsoleStarts        = "console.starts"
+	MsgConsoleNoBuckets     = "console.no_buckets"
+	MsgConsoleUnavailable   = "console.unavailable"
+	MsgConsolePartial       = "console.partial"
+	MsgConsoleProfitGap     = "console.profit_gap"
+	MsgConsoleProfitPricing = "console.profit_pricing"
+	MsgConsoleProfitRate    = "console.profit_rate"
+)

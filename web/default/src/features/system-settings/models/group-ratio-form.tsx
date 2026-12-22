@@ -16,12 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useTranslation } from 'react-i18next'
+
 import { usePricingGroupCatalog } from '../hooks/use-pricing-group-catalog'
 import { GroupRatioVisualEditor } from './group-ratio-visual-editor'
 
 export function GroupRatioForm() {
+  const { t } = useTranslation()
+
   const catalog = usePricingGroupCatalog()
-  if (catalog.isPending) return <p>正在加载定价分组…</p>
+  if (catalog.isPending) return <p>{t('Loading pricing groups…')}</p>
   if (catalog.isError) return <p role='alert'>{catalog.error.message}</p>
   return <GroupRatioVisualEditor catalog={catalog.data} />
 }

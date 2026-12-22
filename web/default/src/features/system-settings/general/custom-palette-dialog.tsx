@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
@@ -29,15 +30,15 @@ import {
 } from '@/lib/theme-customization'
 
 const colorLabels: Record<keyof CustomPalette, string> = {
-  primary: '主色',
-  secondary: '辅助色',
-  background: '页面背景',
-  foreground: '正文',
-  border: '边框',
-  success: '成功',
-  warning: '警告',
-  destructive: '危险',
-  info: '信息',
+  primary: 'Primary',
+  secondary: 'Secondary',
+  background: 'Page background',
+  foreground: 'Body text',
+  border: 'Border',
+  success: 'Successful',
+  warning: 'Warning',
+  destructive: 'Danger',
+  info: 'Information',
 }
 
 const hexColor = /^#[0-9a-f]{6}$/i
@@ -50,6 +51,8 @@ type CustomPaletteDialogProps = {
 }
 
 export function CustomPaletteDialog(props: CustomPaletteDialogProps) {
+  const { t } = useTranslation()
+
   const [draft, setDraft] = useState(props.colors)
   const valid = modes.every((mode) =>
     CUSTOM_COLOR_KEYS.every((key) => hexColor.test(draft[mode][key]))
@@ -72,27 +75,29 @@ export function CustomPaletteDialog(props: CustomPaletteDialogProps) {
       onOpenChange={(open) => {
         if (!open) props.onClose()
       }}
-      title='自定义配色方案'
-      description='应用配色后，保存系统信息即可发布。'
+      title={t('Custom color scheme')}
+      description={t(
+        'Apply the colors, then save System Information to publish.'
+      )}
       footer={
         <>
           <Button type='button' variant='outline' onClick={props.onClose}>
-            取消
+            {t('Cancel')}
           </Button>
           <Button
             type='button'
             disabled={!valid}
             onClick={() => props.onApply(draft)}
           >
-            应用配色
+            {t('Apply colors')}
           </Button>
         </>
       }
     >
       <Tabs defaultValue='light'>
-        <TabsList aria-label='配色模式'>
-          <TabsTrigger value='light'>浅色配色</TabsTrigger>
-          <TabsTrigger value='dark'>深色配色</TabsTrigger>
+        <TabsList aria-label={t('Color mode')}>
+          <TabsTrigger value='light'>{t('Light colors')}</TabsTrigger>
+          <TabsTrigger value='dark'>{t('Dark colors')}</TabsTrigger>
         </TabsList>
         {modes.map((mode) => {
           const palette = draft[mode]
@@ -106,7 +111,9 @@ export function CustomPaletteDialog(props: CustomPaletteDialogProps) {
                   borderColor: palette.border,
                 }}
               >
-                <span className='text-sm font-medium'>配色预览</span>
+                <span className='text-sm font-medium'>
+                  {t('Color preview')}
+                </span>
                 <span className='flex gap-1.5' aria-hidden='true'>
                   {(
                     [
@@ -129,7 +136,7 @@ export function CustomPaletteDialog(props: CustomPaletteDialogProps) {
               <div className='grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3'>
                 {CUSTOM_COLOR_KEYS.map((key) => {
                   const value = palette[key]
-                  const label = colorLabels[key]
+                  const label = t(colorLabels[key])
                   const invalid = !hexColor.test(value)
                   const id = `custom-palette-${mode}-${key}`
                   return (
@@ -140,7 +147,7 @@ export function CustomPaletteDialog(props: CustomPaletteDialogProps) {
                       <div className='flex items-center gap-1.5'>
                         <input
                           type='color'
-                          aria-label={`选择${label}`}
+                          aria-label={t('Select {{name}}', { name: label })}
                           className='border-input size-8 shrink-0 cursor-pointer rounded-md border bg-transparent p-0.5'
                           value={invalid ? props.colors[mode][key] : value}
                           onChange={(event) =>
@@ -165,7 +172,7 @@ export function CustomPaletteDialog(props: CustomPaletteDialogProps) {
                           id={`${id}-error`}
                           className='text-destructive text-xs'
                         >
-                          格式为 #RRGGBB
+                          {t('Use #RRGGBB format')}
                         </p>
                       )}
                     </div>

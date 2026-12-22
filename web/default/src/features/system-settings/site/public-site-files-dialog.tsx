@@ -18,8 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useState } from 'react'
 import { Controller, useForm, useWatch } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -65,17 +67,19 @@ const fileSchema = z
     name: z
       .string()
       .trim()
-      .min(1, '请输入文档名。')
-      .refine(
-        (name) => new TextEncoder().encode(name).length <= 255,
-        '文档名不能超过 255 字节。'
-      ),
-    path: z.string().trim().min(1, '请输入路由。'),
+      .min(1, { error: () => i18next.t('Enter a document name.') })
+      .refine((name) => new TextEncoder().encode(name).length <= 255, {
+        error: () => i18next.t('Document names cannot exceed 255 bytes.'),
+      }),
+    path: z
+      .string()
+      .trim()
+      .min(1, { error: () => i18next.t('Enter a route.') }),
     content: z
       .string()
       .refine(
         (content) => new TextEncoder().encode(content).length <= 1024 * 1024,
-        '文档内容不能超过 1 MiB。'
+        { error: () => i18next.t('Document content cannot exceed 1 MiB.') }
       ),
     show_in_docs: z.boolean(),
     category: z.string().trim(),
@@ -86,7 +90,7 @@ const fileSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['category'],
-        message: '目录名称不能超过 150 字节。',
+        message: i18next.t('Category names cannot exceed 150 bytes.'),
       })
     }
     const priority = Number(file.priority)
@@ -98,7 +102,9 @@ const fileSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['priority'],
-        message: '优先级必须为 0 到 2147483647 之间的整数。',
+        message: i18next.t(
+          'Priority must be a whole number from 0 to 2147483647.'
+        ),
       })
     }
   })
@@ -112,6 +118,8 @@ type PublicSiteFileDialogProps = {
 }
 
 export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
+  const { t } = useTranslation()
+
   const [fileId, setFileId] = useState(props.file?.id)
   const isDocsHome = props.file?.path === '/docs'
   const { control, register, handleSubmit, formState, setValue } =
@@ -145,11 +153,15 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
     shouldCheck && !checkingPath && !pathCheck.isError
       ? pathCheck.data
       : undefined
-  let pathHint = '请使用未被系统或其他文档占用的站内路由。'
+  let pathHint = t(
+    'Choose a local route that is not used by the system or another document.'
+  )
   if (checkingPath) {
-    pathHint = '正在校验路由…'
+    pathHint = t('Checking route…')
   } else if (shouldCheck && pathCheck.isError) {
-    pathHint = '暂时无法校验路由，保存时将重新检查。'
+    pathHint = t(
+      'Cannot check this route now. It will be checked again when you save.'
+    )
   }
 
   const save = useMutation({
@@ -157,7 +169,9 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
       savePublicSiteFile({ file: input.file, id: fileId }),
     onSuccess: async (id, input) => {
       await props.onSaved()
-      toast.success(fileId === undefined ? '文档已添加' : '文档已更新')
+      toast.success(
+        fileId === undefined ? t('Document added') : t('Document updated')
+      )
       if (input.keepOpen) {
         setFileId(id)
       } else {
@@ -193,10 +207,10 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
       >
         <DialogHeader>
           <DialogTitle>
-            {fileId === undefined ? '添加文档' : '编辑文档'}
+            {fileId === undefined ? t('Add document') : t('Edit document')}
           </DialogTitle>
           <DialogDescription className='sr-only'>
-            设置文档名、公开路由和内容。
+            {t('Set the document name, public route and content.')}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -206,10 +220,12 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
           <FieldGroup className='gap-4'>
             <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'>
               <Field data-invalid={!!formState.errors.name}>
-                <FieldLabel htmlFor='public-site-file-name'>文档名</FieldLabel>
+                <FieldLabel htmlFor='public-site-file-name'>
+                  {t('Document name')}
+                </FieldLabel>
                 <Input
                   id='public-site-file-name'
-                  placeholder='例如 接入指南.md 或 地区声明.html'
+                  placeholder={t('e.g. Getting Started.md or Region.html')}
                   disabled={save.isPending}
                   aria-invalid={!!formState.errors.name}
                   aria-describedby='public-site-file-name-error'
@@ -222,7 +238,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
               </Field>
               <Field>
                 <FieldLabel htmlFor='public-site-file-format'>
-                  内容格式
+                  {t('Content format')}
                 </FieldLabel>
                 <NativeSelect
                   id='public-site-file-format'
@@ -251,10 +267,12 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
                 className='col-span-2 sm:col-span-1'
                 data-invalid={!!formState.errors.path || !!pathError}
               >
-                <FieldLabel htmlFor='public-site-file-path'>路由</FieldLabel>
+                <FieldLabel htmlFor='public-site-file-path'>
+                  {t('Route')}
+                </FieldLabel>
                 <Input
                   id='public-site-file-path'
-                  placeholder='例如 /robots.txt、/guide 或 /docs/guide'
+                  placeholder={t('e.g. /robots.txt, /guide or /docs/guide')}
                   disabled={save.isPending}
                   readOnly={isDocsHome}
                   aria-invalid={!!formState.errors.path || !!pathError}
@@ -277,7 +295,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
             </div>
             <Field orientation='horizontal'>
               <FieldLabel htmlFor='public-site-file-show-in-docs'>
-                在文档展示
+                {t('Show in documentation')}
               </FieldLabel>
               <Controller
                 control={control}
@@ -293,12 +311,14 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
               />
             </Field>
             <p className='text-muted-foreground text-sm'>
-              关闭后，原路由仍可访问，只是不在文档目录中列出。
+              {t(
+                'The route remains accessible when this is off. The document is hidden from the directory.'
+              )}
             </p>
             <div className='grid gap-4 sm:grid-cols-2'>
               <Field data-invalid={!!formState.errors.category}>
                 <FieldLabel htmlFor='public-site-file-category'>
-                  目录
+                  {t('Category')}
                 </FieldLabel>
                 <Input
                   id='public-site-file-category'
@@ -314,7 +334,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
               </Field>
               <Field data-invalid={!!formState.errors.priority}>
                 <FieldLabel htmlFor='public-site-file-priority'>
-                  优先级
+                  {t('Priority')}
                 </FieldLabel>
                 <Input
                   id='public-site-file-priority'
@@ -328,7 +348,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
                   {...register('priority')}
                 />
                 <FieldDescription id='public-site-file-priority-help'>
-                  数字越大，所在目录中的排序越靠前。
+                  {t('Higher numbers appear first in this category.')}
                 </FieldDescription>
                 <FieldError
                   id='public-site-file-priority-error'
@@ -337,7 +357,9 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
               </Field>
             </div>
             <Field data-invalid={!!formState.errors.content}>
-              <FieldLabel htmlFor='public-site-file-content'>内容</FieldLabel>
+              <FieldLabel htmlFor='public-site-file-content'>
+                {t('Content')}
+              </FieldLabel>
               <Textarea
                 id='public-site-file-content'
                 className='min-h-56 font-mono'
@@ -356,7 +378,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
           </FieldGroup>
           {fileId === undefined ? (
             <div className='flex items-center justify-between gap-3'>
-              <h3 className='text-sm font-medium'>文档图片</h3>
+              <h3 className='text-sm font-medium'>{t('Document images')}</h3>
               <Button
                 type='button'
                 size='sm'
@@ -364,7 +386,7 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
                 disabled={saveDisabled}
                 onClick={handleSubmit((file) => submitFile(file, true))}
               >
-                保存后上传
+                {t('Upload after saving')}
               </Button>
             </div>
           ) : (
@@ -382,11 +404,11 @@ export function PublicSiteFileDialog(props: PublicSiteFileDialogProps) {
               disabled={save.isPending}
               onClick={props.onClose}
             >
-              取消
+              {t('Cancel')}
             </Button>
             <Button type='submit' disabled={saveDisabled}>
               {save.isPending && <Spinner />}
-              保存
+              {t('Save')}
             </Button>
           </DialogFooter>
         </form>

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import {
@@ -40,6 +41,8 @@ export function usePricingGroupChange(options: {
   onSuccess: (catalog: PricingGroupCatalog, change: PricingGroupChange) => void
   onSettled?: () => void
 }) {
+  const { t } = useTranslation()
+
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: applyPricingGroupChange,
@@ -72,19 +75,24 @@ export function usePricingGroupChange(options: {
         }
       }
       const messages = {
-        group: '分组已保存',
-        deleteGroup: '分组已删除',
-        order: '分组顺序已保存',
-        strategy: '策略已保存',
-        deleteStrategy: '策略已删除',
-        tag: '标签已保存',
-        deleteTag: '标签已删除',
+        group: t('Group saved'),
+        deleteGroup: t('Group deleted'),
+        order: t('Group order saved'),
+        strategy: t('Strategy saved'),
+        deleteStrategy: t('Strategy deleted'),
+        tag: t('Tag saved'),
+        deleteTag: t('Tag deleted'),
       }
       toast.success(messages[change.kind])
     },
     onError: (error, change) => {
       if (change.kind === 'order') {
-        toast.error(`排序保存失败，已恢复原顺序。${error.message}`)
+        toast.error(
+          t(
+            'Could not save the order. The original order has been restored. {{error}}',
+            { error: error.message }
+          )
+        )
       }
     },
     onSettled: options.onSettled,

@@ -1,4 +1,3 @@
-import { AnnouncementsSection } from '../content/announcements-section'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -17,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { AnnouncementsSection } from '../content/announcements-section'
 import { SystemInfoSection } from '../general/system-info-section'
 import {
   parseHeaderNavModules,
@@ -55,7 +55,7 @@ const SITE_SECTIONS = [
   },
   {
     id: 'setdocs',
-    titleKey: '文档',
+    titleKey: 'Documentation',
     build: () => <PublicSiteFilesSection />,
   },
   {

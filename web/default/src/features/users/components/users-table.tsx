@@ -191,7 +191,7 @@ export function UsersTable() {
       skeletonKeyPrefix='users-skeleton'
       applyHeaderSize
       toolbarProps={{
-        searchPlaceholder: '搜索用户、邮箱或 IP',
+        searchPlaceholder: t('Search users, email or IP'),
         searchDebounceMs: 300,
         filters: [
           {

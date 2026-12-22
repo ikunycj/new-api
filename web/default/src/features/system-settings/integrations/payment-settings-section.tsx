@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { Code2, Eye, ShieldAlert } from 'lucide-react'
 import * as React from 'react'
 import { useForm, type Resolver } from 'react-hook-form'
@@ -114,10 +115,14 @@ const paymentSchema = z.object({
   PayMethods: z.string().superRefine((value, ctx) => {
     const error = getJsonError(
       value,
-      (methods) => !Array.isArray(methods) || methods.every(
-        (method) => typeof method?.remark !== 'string' || isPaymentRemarkWithinLineLimit(method.remark)
-      ),
-      '备注最多两行'
+      (methods) =>
+        !Array.isArray(methods) ||
+        methods.every(
+          (method) =>
+            typeof method?.remark !== 'string' ||
+            isPaymentRemarkWithinLineLimit(method.remark)
+        ),
+      i18next.t('Notes cannot exceed two lines')
     )
     if (error) {
       ctx.addIssue({

@@ -17,32 +17,46 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
+import i18next from 'i18next'
 import { z } from 'zod'
 
 export const channelMonitorFormSchema = z.object({
   test_model: z
     .string()
     .trim()
-    .min(1, '请选择或输入测试模型')
-    .refine(
-      (value) => new TextEncoder().encode(value).length <= 200,
-      '测试模型不能超过 200 字节'
-    ),
+    .min(1, { error: () => i18next.t('Select or enter a test model') })
+    .refine((value) => new TextEncoder().encode(value).length <= 200, {
+      error: () => i18next.t('The test model name cannot exceed 200 bytes'),
+    }),
   interval_seconds: z.coerce
-    .number('请输入数字')
-    .int('请输入整数')
-    .min(1, '测试间隔不能少于 1 秒')
-    .max(86400, '测试间隔不能超过 86400 秒'),
+    .number({ error: () => i18next.t('Enter a number') })
+    .int({ error: () => i18next.t('Enter a whole number') })
+    .min(1, {
+      error: () => i18next.t('The test interval must be at least 1 second'),
+    })
+    .max(86400, {
+      error: () => i18next.t('The test interval cannot exceed 86,400 seconds'),
+    }),
   timeout_seconds: z.coerce
-    .number('请输入数字')
-    .int('请输入整数')
-    .min(1, '请求超时不能少于 1 秒')
-    .max(120, '请求超时不能超过 120 秒'),
+    .number({ error: () => i18next.t('Enter a number') })
+    .int({ error: () => i18next.t('Enter a whole number') })
+    .min(1, {
+      error: () => i18next.t('The request timeout must be at least 1 second'),
+    })
+    .max(120, {
+      error: () => i18next.t('Request timeout cannot exceed 120 seconds'),
+    }),
   enabled: z.boolean(),
   availability_boost_percent: z.coerce
-    .number('请输入数字')
-    .min(0, '可用率加成必须在 0 到 100 之间')
-    .max(100, '可用率加成必须在 0 到 100 之间'),
+    .number({ error: () => i18next.t('Enter a number') })
+    .min(0, {
+      error: () =>
+        i18next.t('The availability bonus must be between 0 and 100'),
+    })
+    .max(100, {
+      error: () =>
+        i18next.t('The availability bonus must be between 0 and 100'),
+    }),
 })
 
 export type ChannelMonitorFormInput = z.input<typeof channelMonitorFormSchema>

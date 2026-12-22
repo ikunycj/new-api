@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { X } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -47,6 +48,8 @@ export function SubscriptionLimitPicker(props: {
   onCancel: () => void
   onAdd: (limits: QuotaLimit[]) => void
 }) {
+  const { t } = useTranslation()
+
   const input = useRef<HTMLInputElement>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [search, setSearch] = useState('')
@@ -80,13 +83,15 @@ export function SubscriptionLimitPicker(props: {
         showCloseButton={false}
       >
         <DialogHeader className='gap-1.5'>
-          <DialogTitle>添加上限</DialogTitle>
+          <DialogTitle>{t('Add limits')}</DialogTitle>
           <DialogDescription className='sr-only'>
-            可多选厂商和模型，添加后分别填写额度。
+            {t(
+              'Select one or more vendors and models, then set a quota for each.'
+            )}
           </DialogDescription>
         </DialogHeader>
         <Command
-          label='搜索厂商或模型'
+          label={t('Search vendors or models')}
           loop
           className='h-auto min-h-0 border'
           filter={(_value, search, keywords) =>
@@ -101,21 +106,21 @@ export function SubscriptionLimitPicker(props: {
             ref={input}
             value={search}
             onValueChange={setSearch}
-            placeholder='搜索厂商或模型'
+            placeholder={t('Search vendors or models')}
             className='min-w-0 text-base sm:text-sm'
           />
           <CommandList className='mt-1 h-[min(38dvh,19rem)] max-h-none min-h-0 overscroll-contain'>
             <CommandEmpty className='text-muted-foreground py-8 text-xs'>
-              {!props.choices && '正在加载…'}
+              {!props.choices && t('Loading…')}
               {props.choices &&
                 (choices.length
-                  ? '没有匹配的厂商或模型'
-                  : '此分组已没有可添加的选项')}
+                  ? t('No matching vendors or models')
+                  : t('No more options available for this group'))}
             </CommandEmpty>
             {scopes.map((scope) => (
               <CommandGroup
                 key={scope}
-                heading={scope === 'vendor' ? '模型厂商' : '模型'}
+                heading={scope === 'vendor' ? t('Model vendor') : t('Model')}
               >
                 {choices
                   .filter((item) => item.scope === scope)
@@ -141,7 +146,9 @@ export function SubscriptionLimitPicker(props: {
         <div className='flex h-8 shrink-0 items-center gap-1.5 overflow-x-auto'>
           {!checked.length && (
             <span className='text-muted-foreground text-xs'>
-              可多选厂商和模型，添加后分别填写额度。
+              {t(
+                'Select one or more vendors and models, then set a quota for each.'
+              )}
             </span>
           )}
           {checked.map((item) => (
@@ -151,7 +158,7 @@ export function SubscriptionLimitPicker(props: {
               variant='secondary'
               size='sm'
               className='h-7 max-w-full shrink-0 gap-1 px-2 text-xs'
-              aria-label={`取消选择 ${item.label}`}
+              aria-label={t('Deselect {{name}}', { name: item.label })}
               onClick={() => toggle(item.id)}
             >
               <span className='truncate'>{item.label}</span>
@@ -161,10 +168,10 @@ export function SubscriptionLimitPicker(props: {
         </div>
         <div className='flex items-center justify-end gap-2'>
           <span className='text-muted-foreground me-auto hidden text-xs sm:inline'>
-            ↑ ↓ 切换，回车选择
+            {t('Use ↑ and ↓ to navigate and Enter to select')}
           </span>
           <Button type='button' variant='outline' onClick={props.onCancel}>
-            取消
+            {t('Cancel')}
           </Button>
           <Button
             type='button'
@@ -181,7 +188,9 @@ export function SubscriptionLimitPicker(props: {
               )
             }
           >
-            {checked.length ? `添加 ${checked.length} 项` : '确认添加'}
+            {checked.length
+              ? t('Add {{amount}} items', { amount: checked.length })
+              : t('Confirm selection')}
           </Button>
         </div>
       </DialogContent>

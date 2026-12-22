@@ -58,14 +58,10 @@ web/             — Frontend container
 
 ### Frontend (`web/default/src/i18n/`)
 - Library: `i18next` + `react-i18next` + `i18next-browser-languagedetector`
-- Languages: en (base), zh (fallback), fr, ru, ja, vi
+- Languages: en (base), zhCN, zhTW, fr, ru, ja, vi
 - Translation files: `web/default/src/i18n/locales/{lang}.json` — flat JSON, keys are English source strings
 - Usage: `useTranslation()` hook, call `t('English key')` in components
 - CLI tools: `bun run i18n:sync` (from `web/default/`)
-
-### Administrator-only UI exception
-- Internal pages, menus, controls, and messages that are exclusively visible to administrators or super administrators do not require multilingual translations; the default language is Chinese. Do not leave English source keys or fallback text in the Chinese administrator UI.
-- Shared components, regular-user-visible content, public pages, and external API responses must still follow the normal i18n rules.
 
 ## Rules
 
@@ -156,8 +152,8 @@ Do NOT directly import or call `encoding/json` in business code. `json.RawMessag
   - `bun run dev` for development server
   - `bun run build` for production build
   - `bun run i18n:*` for i18n tooling
-- Frontend UI text for regular users and public pages must support i18n with `i18next`/`react-i18next`. Internal administrator-only UI defaults to Chinese and may omit multilingual translations. Use flat JSON locale files in `web/default/src/i18n/locales/{lang}.json`, with English source strings as keys when i18n is required.
-- In React components that contain regular-user or public-facing text, use `useTranslation()` and call `t('English key')`. Administrator-only internal text defaults to Chinese and must not render English fallback keys in the Chinese UI.
+- All frontend UI text, including administrator and super administrator pages, menus, controls and messages, must follow the selected language. Use English source strings as keys in `web/default/src/i18n/locales/{lang}.json`.
+- In React components use `useTranslation()` and call `t('English key')`.
 - Follow `web/default/AGENTS.md` for detailed frontend conventions, including TypeScript, component structure, styling, accessibility, testing, and build checks.
 
 ### Local Development Ports

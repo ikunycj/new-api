@@ -2,8 +2,10 @@ package controller
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -46,7 +48,31 @@ func GetAdminConsole(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	localizeAdminConsoleStats(c, &stats)
 	common.ApiSuccess(c, stats)
+}
+
+func localizeAdminConsoleStats(c *gin.Context, stats *model.AdminConsoleStats) {
+	if coverage := stats.Coverage; coverage != nil && coverage.Reason != "" {
+		switch coverage.Status {
+		case "missing":
+			coverage.Reason = i18n.T(c, i18n.MsgConsoleStarts, map[string]any{"Time": time.Unix(coverage.CollectionStart, 0).In(time.Local).Format("2006-01-02 15:04 MST")})
+		case "pending":
+			coverage.Reason = i18n.T(c, i18n.MsgConsoleNoBuckets)
+		case "unavailable":
+			coverage.Reason = i18n.T(c, i18n.MsgConsoleUnavailable)
+		case "partial":
+			coverage.Reason = i18n.T(c, i18n.MsgConsolePartial)
+		}
+	}
+	switch stats.ProfitUnavailableReason {
+	case model.ConsoleProfitGap:
+		stats.ProfitUnavailableReason = i18n.T(c, i18n.MsgConsoleProfitGap)
+	case model.ConsoleProfitPricing:
+		stats.ProfitUnavailableReason = i18n.T(c, i18n.MsgConsoleProfitPricing)
+	case model.ConsoleProfitRate:
+		stats.ProfitUnavailableReason = i18n.T(c, i18n.MsgConsoleProfitRate)
+	}
 }
 
 func GetAdminConsoleSystemLoad(c *gin.Context) {

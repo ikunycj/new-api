@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AxiosError } from 'axios'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import {
@@ -63,13 +64,15 @@ export function LogoImagesDialog(props: {
   selectedUrl: string
   onSelect: (url: string) => void
 }) {
+  const { t } = useTranslation()
+
   const [open, setOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<LogoImage | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const queryClient = useQueryClient()
   const { copiedText, copyToClipboard } = useCopyToClipboard({
-    successMessage: 'URL 已复制',
-    errorMessage: '复制 URL 失败',
+    successMessage: t('URL copied'),
+    errorMessage: t('Failed to copy URL'),
   })
   const images = useQuery({
     queryKey: LOGO_IMAGES_QUERY_KEY,
@@ -79,7 +82,7 @@ export function LogoImagesDialog(props: {
   const upload = useMutation({
     mutationFn: uploadLogoImage,
     onSuccess: async () => {
-      toast.success('图片已上传')
+      toast.success(t('Image uploaded'))
       await queryClient.invalidateQueries({ queryKey: LOGO_IMAGES_QUERY_KEY })
     },
     onError: reportLogoImageError,
@@ -88,7 +91,7 @@ export function LogoImagesDialog(props: {
     mutationFn: deleteLogoImage,
     onSuccess: async () => {
       setDeleteTarget(null)
-      toast.success('图片已删除')
+      toast.success(t('Image deleted'))
       await queryClient.invalidateQueries({ queryKey: LOGO_IMAGES_QUERY_KEY })
     },
     onError: reportLogoImageError,
@@ -105,14 +108,15 @@ export function LogoImagesDialog(props: {
       }}
     >
       <DialogTrigger render={<Button type='button' variant='outline' />}>
-        上传图片
+        {t('Upload image')}
       </DialogTrigger>
       <DialogContent className='flex max-h-[85dvh] flex-col sm:max-w-2xl'>
         <DialogHeader>
-          <DialogTitle>徽标图片</DialogTitle>
+          <DialogTitle>{t('Logo images')}</DialogTitle>
           <DialogDescription className='overflow-x-auto text-xs whitespace-nowrap'>
-            支持 PNG、JPG、WebP 和 GIF，单张最大 5 MiB，最多 10
-            张。点“使用”后保存系统信息即可更新徽标。
+            {t(
+              'Upload up to 10 PNG, JPG, WebP or GIF images, each up to 5 MiB. Select Use and save System Information to update the logo.'
+            )}
           </DialogDescription>
         </DialogHeader>
         <div className='flex items-center gap-3'>
@@ -121,7 +125,7 @@ export function LogoImagesDialog(props: {
             type='file'
             className='hidden'
             accept='.png,.jpg,.jpeg,.webp,.gif'
-            aria-label='选择徽标图片'
+            aria-label={t('Choose a logo image')}
             onChange={(event) => {
               const file = event.target.files?.[0]
               event.target.value = ''
@@ -134,10 +138,10 @@ export function LogoImagesDialog(props: {
             onClick={() => fileInput.current?.click()}
           >
             {upload.isPending ? <Spinner /> : null}
-            {upload.isPending ? '上传中' : '添加'}
+            {upload.isPending ? t('Uploading…') : t('Add')}
           </Button>
           <p className='text-muted-foreground text-xs'>
-            图片地址为 /logo/图片名
+            {t('Image URL format is /logo/filename')}
           </p>
         </div>
         <div className='min-h-0 overflow-y-auto'>
@@ -147,13 +151,13 @@ export function LogoImagesDialog(props: {
               role='status'
             >
               <Spinner />
-              加载图片中
+              {t('Loading images…')}
             </div>
           ) : null}
           {images.isError ? (
             <div className='flex items-center justify-between gap-3 py-4'>
               <p role='alert' className='text-destructive'>
-                加载图片失败，请重试。
+                {t('Failed to load images. Please try again.')}
               </p>
               <Button
                 type='button'
@@ -161,14 +165,14 @@ export function LogoImagesDialog(props: {
                 disabled={images.isFetching}
                 onClick={() => void images.refetch()}
               >
-                重试
+                {t('Retry')}
               </Button>
             </div>
           ) : null}
           {images.isSuccess && images.data.length === 0 ? (
             <Empty className='border'>
               <EmptyHeader>
-                <EmptyTitle>暂无上传图片</EmptyTitle>
+                <EmptyTitle>{t('No uploaded images')}</EmptyTitle>
               </EmptyHeader>
             </Empty>
           ) : null}
@@ -205,8 +209,8 @@ export function LogoImagesDialog(props: {
                       }
                     >
                       {copiedText === `${serverAddress}${image.url}`
-                        ? '已复制'
-                        : '复制 URL'}
+                        ? t('Copied')
+                        : t('Copy URL')}
                     </Button>
                     <Button
                       type='button'
@@ -218,7 +222,9 @@ export function LogoImagesDialog(props: {
                         setOpen(false)
                       }}
                     >
-                      {props.selectedUrl === image.url ? '已选择' : '使用'}
+                      {props.selectedUrl === image.url
+                        ? t('Selected')
+                        : t('Use')}
                     </Button>
                     <Button
                       type='button'
@@ -227,7 +233,7 @@ export function LogoImagesDialog(props: {
                       disabled={busy}
                       onClick={() => setDeleteTarget(image)}
                     >
-                      删除
+                      {t('Delete')}
                     </Button>
                   </div>
                 </li>
@@ -242,7 +248,7 @@ export function LogoImagesDialog(props: {
             disabled={busy}
             onClick={() => setOpen(false)}
           >
-            关闭
+            {t('Close')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -254,14 +260,16 @@ export function LogoImagesDialog(props: {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除图片</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete image')}</AlertDialogTitle>
             <AlertDialogDescription className='break-all'>
-              确定删除“{deleteTarget?.name}”？引用此图片的 URL 将无法访问。
+              {t('Delete “{{name}}”? Links to this image will stop working.', {
+                name: deleteTarget?.name,
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={remove.isPending}>
-              取消
+              {t('Cancel')}
             </AlertDialogCancel>
             <AlertDialogAction
               type='button'
@@ -271,7 +279,7 @@ export function LogoImagesDialog(props: {
                 if (deleteTarget) remove.mutate(deleteTarget.name)
               }}
             >
-              {remove.isPending ? '删除中' : '删除'}
+              {remove.isPending ? t('Deleting…') : t('Delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

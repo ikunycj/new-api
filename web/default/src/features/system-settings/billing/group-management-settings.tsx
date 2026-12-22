@@ -51,10 +51,14 @@ export function GroupManagementSettings({
         className='h-full min-h-0 gap-4'
       >
         <TabsList className='grid w-full max-w-xl grid-cols-4'>
-          <TabsTrigger value='pricing-groups'>定价分组</TabsTrigger>
-          <TabsTrigger value='user-groups'>用户分组</TabsTrigger>
-          <TabsTrigger value='group-tags'>分组标签</TabsTrigger>
-          <TabsTrigger value='routing-strategies'>调度策略</TabsTrigger>
+          <TabsTrigger value='pricing-groups'>
+            {t('Pricing groups')}
+          </TabsTrigger>
+          <TabsTrigger value='user-groups'>{t('User groups')}</TabsTrigger>
+          <TabsTrigger value='group-tags'>{t('Group tags')}</TabsTrigger>
+          <TabsTrigger value='routing-strategies'>
+            {t('Routing strategies')}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value='pricing-groups' className='min-h-0 min-w-0'>
           <GroupRatioForm />

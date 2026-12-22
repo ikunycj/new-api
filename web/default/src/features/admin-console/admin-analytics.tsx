@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { DimensionUsageChart } from '@/features/admin-console/components/dimension-usage-chart'
 import type { AdminConsoleDataState } from '@/features/admin-console/types'
@@ -43,6 +44,8 @@ interface AdminAnalyticsProps {
 }
 
 export function AdminAnalytics(props: AdminAnalyticsProps) {
+  const { t } = useTranslation()
+
   if (props.section === 'flow') {
     return (
       <FlowCharts
@@ -69,7 +72,7 @@ export function AdminAnalytics(props: AdminAnalyticsProps) {
           />
         ) : (
           <p className='text-muted-foreground text-xs'>
-            所选时段没有完整的小时明细。
+            {t('No complete hours in the selected period.')}
           </p>
         ))}
     </div>
@@ -82,6 +85,8 @@ function HourlyCharts(props: {
   start: number
   end: number
 }) {
+  const { t } = useTranslation()
+
   const [topUserLimit, setTopUserLimit] = useState(10)
   const timeGranularity =
     props.filters.time_granularity ?? DEFAULT_TIME_GRANULARITY
@@ -97,7 +102,11 @@ function HourlyCharts(props: {
     queryKey: ['admin-console-usage', range],
     queryFn: async ({ client }) => {
       const response = await getUserQuotaDates(range, true)
-      return usageChartData(client, response, '用量统计加载失败')
+      return usageChartData(
+        client,
+        response,
+        t('Failed to load usage statistics')
+      )
     },
     staleTime: 60_000,
     refetchOnWindowFocus: false,
@@ -108,12 +117,13 @@ function HourlyCharts(props: {
   return (
     <div className='grid gap-3 md:grid-cols-2'>
       <p className='text-muted-foreground col-span-full text-xs tabular-nums'>
-        图表按完整小时统计，{dayjs.unix(props.start).format('YYYY-MM-DD HH:mm')}{' '}
-        至 {dayjs.unix(props.end).format('YYYY-MM-DD HH:mm')}
+        {t('Full hours from')}{' '}
+        {dayjs.unix(props.start).format('YYYY-MM-DD HH:mm')} {t('to')}{' '}
+        {dayjs.unix(props.end).format('YYYY-MM-DD HH:mm')}
       </p>
       {usage.isError ? (
         <p role='alert' className='text-destructive col-span-full text-sm'>
-          用量统计加载失败
+          {t('Failed to load usage statistics')}
         </p>
       ) : (
         <>
@@ -135,7 +145,11 @@ function HourlyCharts(props: {
           {(['group', 'channel'] as const).map((dimension) => (
             <DimensionUsageChart
               key={dimension}
-              title={dimension === 'group' ? '分组用量' : '渠道用量'}
+              title={
+                dimension === 'group'
+                  ? t('Usage by group')
+                  : t('Usage by channel')
+              }
               dimension={dimension}
               data={usage.data ?? []}
               loading={usage.isLoading}

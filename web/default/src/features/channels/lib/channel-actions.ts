@@ -40,7 +40,12 @@ import {
   updateChannelBalance,
 } from '../api'
 import { CHANNEL_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
-import type { Channel, ChannelTestResponse, CopyChannelParams, SearchChannelsResponse } from '../types'
+import type {
+  Channel,
+  ChannelTestResponse,
+  CopyChannelParams,
+  SearchChannelsResponse,
+} from '../types'
 
 // ============================================================================
 // Query Keys
@@ -60,17 +65,23 @@ export const channelsQueryKeys = {
 export async function updateCachedChannelFields(
   queryClient: QueryClient,
   id: number,
-  fields: Partial<Pick<Channel,
-    'upstream_max_retries' | 'max_concurrency' | 'price_multiplier_auto_sync' |
-    'price_multiplier_checked_at' | 'price_multiplier_sync_error'
-  >>
+  fields: Partial<
+    Pick<
+      Channel,
+      | 'upstream_max_retries'
+      | 'max_concurrency'
+      | 'price_multiplier_auto_sync'
+      | 'price_multiplier_checked_at'
+      | 'price_multiplier_sync_error'
+    >
+  >
 ) {
   const lists = {
     queryKey: channelsQueryKeys.lists(),
     predicate: (query: { state: { data: unknown } }) =>
-      (query.state.data as SearchChannelsResponse | undefined)?.data?.items.some(
-        (item) => item.id === id
-      ) === true,
+      (
+        query.state.data as SearchChannelsResponse | undefined
+      )?.data?.items.some((item) => item.id === id) === true,
   }
   await queryClient.cancelQueries(lists)
   queryClient.setQueriesData<SearchChannelsResponse>(lists, (page) => {
@@ -85,7 +96,9 @@ export async function updateCachedChannelFields(
       },
     }
   })
-  await queryClient.invalidateQueries({ queryKey: channelsQueryKeys.detail(id) })
+  await queryClient.invalidateQueries({
+    queryKey: channelsQueryKeys.detail(id),
+  })
 }
 
 function getChannelTestResponseTime(
@@ -244,10 +257,7 @@ export async function handleDeleteChannel(
  */
 export async function handleUpdateChannelField(
   id: number,
-  fieldName:
-    | 'price_multiplier'
-    | 'upstream_max_retries'
-    | 'max_concurrency',
+  fieldName: 'price_multiplier' | 'upstream_max_retries' | 'max_concurrency',
   value: number,
   queryClient?: QueryClient,
   onSuccess?: () => void
@@ -256,7 +266,7 @@ export async function handleUpdateChannelField(
     const response = await updateChannel(id, { [fieldName]: value })
     if (response.success) {
       // Show success toast with field name
-      let fieldLabel = '并发'
+      let fieldLabel = i18next.t('Concurrency')
       if (fieldName === 'price_multiplier') {
         fieldLabel = i18next.t('Channel price multiplier')
       } else if (fieldName === 'upstream_max_retries') {

@@ -17,13 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 export const STRATEGY_WEIGHT_FIELDS = [
-  ['价格', 'priceWeight'],
-  ['24小时可用性', 'availabilityWeight'],
-  ['负载', 'loadWeight'],
-  ['24小时平均TTFT', 'ttftWeight'],
-  ['最近测试TTFT', 'recentTestTTFTWeight'],
-  ['测试模型置信度', 'iqTestConfidenceWeight'],
-  ['日缓存命中', 'dailyCacheHitRateWeight'],
+  ['Price', 'priceWeight'],
+  ['24h availability', 'availabilityWeight'],
+  ['Load', 'loadWeight'],
+  ['24h average TTFT', 'ttftWeight'],
+  ['Latest test TTFT', 'recentTestTTFTWeight'],
+  ['Test model confidence', 'iqTestConfidenceWeight'],
+  ['Daily cache hits', 'dailyCacheHitRateWeight'],
 ] as const
 
 export type StrategyWeightDraft = Record<

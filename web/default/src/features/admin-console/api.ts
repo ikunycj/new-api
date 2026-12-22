@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { QueryClient } from '@tanstack/react-query'
+import i18next from 'i18next'
 
 import { usageChartData } from '@/features/dashboard/lib/usage-chart'
 import { api } from '@/lib/api'
@@ -55,11 +56,15 @@ export async function getAdminConsoleStats(
     params,
   })
   if (!response.data.success || !response.data.data) {
-    throw new Error(response.data.message || '管理控制台数据加载失败')
+    throw new Error(
+      response.data.message || i18next.t('Failed to load the admin console')
+    )
   }
   if (!response.data.data.coverage?.status) {
     throw new AdminConsoleContractError(
-      '统计接口未返回覆盖状态，请检查前后端版本是否一致。'
+      i18next.t(
+        'The statistics API did not return coverage information. Check that the frontend and backend versions match.'
+      )
     )
   }
   return response.data.data
@@ -70,7 +75,9 @@ export async function getAdminConsoleSystemLoad(): Promise<AdminConsoleSystemLoa
     '/api/admin/system-load'
   )
   if (!response.data.success || !response.data.data) {
-    throw new Error(response.data.message || '系统负载数据加载失败')
+    throw new Error(
+      response.data.message || i18next.t('Failed to load system metrics')
+    )
   }
   return response.data.data
 }
@@ -83,7 +90,9 @@ export async function getAdminConsoleRealtimeStats(
     { params }
   )
   if (!response.data.success || !response.data.data) {
-    throw new Error(response.data.message || '实时统计数据加载失败')
+    throw new Error(
+      response.data.message || i18next.t('Failed to load live statistics')
+    )
   }
   return response.data.data
 }
@@ -96,5 +105,9 @@ export async function getAdminConsoleCacheTrend(
     '/api/log/cache-trend',
     { params }
   )
-  return usageChartData(client, response.data, '缓存命中率数据加载失败')
+  return usageChartData(
+    client,
+    response.data,
+    i18next.t('Failed to load cache hit rates')
+  )
 }

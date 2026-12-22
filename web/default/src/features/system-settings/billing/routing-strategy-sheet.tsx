@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useTranslation } from 'react-i18next'
+
 import {
   sideDrawerContentClassName,
   sideDrawerFooterClassName,
@@ -63,6 +65,8 @@ export function RoutingStrategySheet({
   onClose: () => void
   onSave: () => void
 }) {
+  const { t } = useTranslation()
+
   const percentages = strategyWeightPercentages(strategy)
   const validRange = validMultiplierBounds(
     strategy.minMultiplier,
@@ -90,14 +94,16 @@ export function RoutingStrategySheet({
         className={sideDrawerContentClassName('sm:max-w-lg')}
       >
         <SheetHeader className={sideDrawerHeaderClassName()}>
-          <SheetTitle>{strategy.id ? '编辑策略' : '添加策略'}</SheetTitle>
+          <SheetTitle>
+            {strategy.id ? t('Edit strategy') : t('Add strategy')}
+          </SheetTitle>
           <SheetDescription>
-            保存后，所有引用该策略的分组都会使用新的设置。
+            {t('Changes apply to all groups using this strategy.')}
           </SheetDescription>
         </SheetHeader>
         <div inert={isSaving} className={sideDrawerFormClassName('gap-5')}>
           <div className='space-y-2'>
-            <Label htmlFor='strategy-name'>策略名称</Label>
+            <Label htmlFor='strategy-name'>{t('Strategy name')}</Label>
             <Input
               id='strategy-name'
               value={strategy.name}
@@ -108,7 +114,7 @@ export function RoutingStrategySheet({
             />
             {invalidName && (
               <p className='text-destructive text-xs'>
-                策略名称不能为空或重复。
+                {t('Enter a unique, nonempty strategy name.')}
               </p>
             )}
           </div>
@@ -116,8 +122,8 @@ export function RoutingStrategySheet({
             {STRATEGY_LIMIT_FIELDS.map(([label, field, unit]) => (
               <div key={field} className='space-y-2'>
                 <Label htmlFor={field}>
-                  {label}
-                  {unit && `（${unit}）`}
+                  {t(label)}
+                  {unit && ` (${unit})`}
                 </Label>
                 <Input
                   id={field}
@@ -125,7 +131,7 @@ export function RoutingStrategySheet({
                   min={0}
                   max={field === 'minDailyCacheHitRate' ? 100 : undefined}
                   step='any'
-                  placeholder='不限'
+                  placeholder={t('No limit')}
                   value={strategy[field]}
                   aria-invalid={!validLimits[field]}
                   onChange={(event) =>
@@ -136,30 +142,37 @@ export function RoutingStrategySheet({
             ))}
             {!validRange && (
               <p className='text-destructive col-span-full text-xs'>
-                倍率必须为非负数，且倍率下限不能超过倍率上限。
+                {t(
+                  'Multipliers must be nonnegative. The minimum cannot exceed the maximum.'
+                )}
               </p>
             )}
             {!validLimits.minDailyCacheHitRate && (
               <p className='text-destructive col-span-full text-xs'>
-                缓存命中下限必须在 0% 到 100% 之间。
+                {t('The minimum cache hit rate must be between 0% and 100%.')}
               </p>
             )}
             {!validLimits.maxRecentTestTTFTMs && (
               <p className='text-destructive col-span-full text-xs'>
-                最近测试 TTFT 上限必须为非负数。
+                {t('The maximum TTFT for the latest test must be nonnegative.')}
               </p>
             )}
             <p className='text-muted-foreground col-span-full text-xs leading-5'>
-              留空表示不限。按次收费渠道不受倍率上限限制。日缓存命中或最近测试
-              TTFT 暂无数据时，跳过对应限制。
+              {t(
+                'Leave blank for no limit. The maximum multiplier does not apply to per-request channels. Daily cache hit and latest TTFT limits are skipped when data is unavailable.'
+              )}
             </p>
           </div>
           <Separator />
           <div className='grid grid-cols-2 gap-4'>
-            <h3 className='col-span-full text-sm font-semibold'>调度权重</h3>
+            <h3 className='col-span-full text-sm font-semibold'>
+              {t('Routing weights')}
+            </h3>
             {STRATEGY_WEIGHT_FIELDS.map(([label, field], index) => (
               <div key={field} className='space-y-2'>
-                <Label htmlFor={field}>{label}权重</Label>
+                <Label htmlFor={field}>
+                  {t('{{label}} weight', { label: t(label) })}
+                </Label>
                 <Input
                   id={field}
                   type='number'
@@ -172,14 +185,14 @@ export function RoutingStrategySheet({
                 />
                 {percentages && (
                   <p className='text-muted-foreground text-xs'>
-                    评分占比 {Number(percentages[index].toFixed(2))}%
+                    {t('Score share')} {Number(percentages[index].toFixed(2))}%
                   </p>
                 )}
               </div>
             ))}
             {!percentages && (
               <p className='text-destructive col-span-full text-xs'>
-                每项权重都要填写非负数，且至少一项大于 0。
+                {t('Use nonnegative weights and set at least one above zero.')}
               </p>
             )}
           </div>
@@ -196,7 +209,7 @@ export function RoutingStrategySheet({
             disabled={isSaving}
             onClick={onClose}
           >
-            取消
+            {t('Cancel')}
           </Button>
           <Button
             type='button'
@@ -208,7 +221,7 @@ export function RoutingStrategySheet({
             }
             onClick={onSave}
           >
-            {isSaving ? '保存中…' : '保存策略'}
+            {isSaving ? t('Saving…') : t('Save strategy')}
           </Button>
         </SheetFooter>
       </SheetContent>

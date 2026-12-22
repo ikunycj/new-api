@@ -364,13 +364,15 @@ export function RoutingReliabilitySection({
           <Separator />
 
           <section className='flex min-w-0 flex-col gap-4'>
-            <h4 className='text-sm font-medium'>降智测试规则</h4>
+            <h4 className='text-sm font-medium'>
+              {t('Model degradation test rules')}
+            </h4>
             <FormField
               control={form.control}
               name='FingerprintTestModelAliases'
               render={({ field }) => (
                 <FormItem className='w-full max-w-2xl'>
-                  <FormLabel>指纹测试模型别名</FormLabel>
+                  <FormLabel>{t('Fingerprint test model aliases')}</FormLabel>
                   <FormControl>
                     <Textarea
                       rows={4}
@@ -382,7 +384,9 @@ export function RoutingReliabilitySection({
                     />
                   </FormControl>
                   <FormDescription className='sr-only'>
-                    每行一组，用逗号分隔模型名。
+                    {t(
+                      'Enter one group per line, with model names separated by commas.'
+                    )}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>

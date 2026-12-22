@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useId, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
@@ -42,6 +43,8 @@ type PricingGroupModelAllowlistFieldProps = {
 export function PricingGroupModelAllowlistField(
   props: PricingGroupModelAllowlistFieldProps
 ) {
+  const { t } = useTranslation()
+
   const fieldId = useId()
   const groupName = props.groupName
   const enabled = props.value !== null
@@ -62,11 +65,13 @@ export function PricingGroupModelAllowlistField(
     <FieldGroup className='gap-3 rounded-md border p-3'>
       <Field orientation='horizontal' className='items-center'>
         <FieldContent>
-          <FieldLabel htmlFor={fieldId}>模型白名单</FieldLabel>
+          <FieldLabel htmlFor={fieldId}>{t('Model allowlist')}</FieldLabel>
           <FieldDescription id={`${fieldId}-description`} className='text-xs'>
             {groupName === null
-              ? '请先保存分组，再配置模型白名单。'
-              : '从本组启用渠道支持的模型中选择，限制本组可列出和调用的模型。'}
+              ? t('Save the group before configuring its model allowlist.')
+              : t(
+                  'Choose which models this group can list and use from those supported by its enabled channels.'
+                )}
           </FieldDescription>
         </FieldContent>
         <Switch
@@ -79,40 +84,48 @@ export function PricingGroupModelAllowlistField(
       </Field>
       {props.value !== null && (
         <Field data-invalid={props.value.length === 0}>
-          <FieldLabel htmlFor={`${fieldId}-models`}>允许的模型</FieldLabel>
+          <FieldLabel htmlFor={`${fieldId}-models`}>
+            {t('Allowed models')}
+          </FieldLabel>
           <MultiSelect
             id={`${fieldId}-models`}
             options={options}
             selected={props.value}
             onChange={(models) => props.onChange([...models].sort())}
-            placeholder='搜索允许的模型'
+            placeholder={t('Search allowed models')}
             emptyText={
-              modelsQuery.isError ? '模型列表加载失败' : '没有匹配的模型'
+              modelsQuery.isError
+                ? t('Failed to load models')
+                : t('No models match your search')
             }
             maxVisibleChips={4}
             hideUnlistedSelectedItems
           />
           {modelsQuery.isLoading && (
-            <FieldDescription role='status'>正在加载模型…</FieldDescription>
+            <FieldDescription role='status'>
+              {t('Loading models…')}
+            </FieldDescription>
           )}
           {modelsQuery.isError && (
             <div className='flex flex-wrap items-center gap-2'>
-              <FieldError>模型列表加载失败</FieldError>
+              <FieldError>{t('Failed to load models')}</FieldError>
               <Button
                 type='button'
                 variant='outline'
                 size='xs'
                 onClick={() => void modelsQuery.refetch()}
               >
-                重试
+                {t('Retry')}
               </Button>
             </div>
           )}
           {modelsQuery.isSuccess && options.length === 0 && (
-            <FieldDescription>本组暂无启用渠道提供模型。</FieldDescription>
+            <FieldDescription>
+              {t('No enabled channels provide models in this group.')}
+            </FieldDescription>
           )}
           {props.value.length === 0 && (
-            <FieldError>请至少选择一个模型。</FieldError>
+            <FieldError>{t('Select at least one model.')}</FieldError>
           )}
         </Field>
       )}

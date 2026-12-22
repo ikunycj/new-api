@@ -18,7 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
+import i18next from 'i18next'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import {
@@ -42,7 +44,9 @@ const leaderboardsPath = '/api/option/model_leaderboards'
 const settingsQueryKey = ['admin', 'model-leaderboards'] as const
 function readLeaderboardResponse(response: LeaderboardResponse) {
   if (!response.success || !response.data) {
-    throw new Error(response.message || '无法读取模型排序榜单')
+    throw new Error(
+      response.message || i18next.t('Failed to read model rankings')
+    )
   }
   return response.data
 }
@@ -55,6 +59,8 @@ export function leaderboardErrorMessage(error: Error, fallback: string) {
 }
 
 export function useModelLeaderboardSettings() {
+  const { t } = useTranslation()
+
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState<{
     enabled?: boolean
@@ -97,14 +103,16 @@ export function useModelLeaderboardSettings() {
     },
     onSuccess: ({ enabled, recommended_models }) => {
       setDraft({})
-      toast.success('已保存榜单设置')
+      toast.success(t('Ranking settings saved'))
       return Promise.all([
         refreshModelOrder({ enabled, recommended_models }),
         queryClient.invalidateQueries({ queryKey: ['status'] }),
       ])
     },
     onError: (error) =>
-      toast.error(leaderboardErrorMessage(error, '保存榜单设置失败')),
+      toast.error(
+        leaderboardErrorMessage(error, t('Failed to save ranking settings'))
+      ),
   })
 
   const sync = useMutation({
@@ -117,7 +125,11 @@ export function useModelLeaderboardSettings() {
       return readLeaderboardResponse(data)
     },
     onSuccess: ({ boards, updated_at }) => {
-      toast.success(`已同步 AIHOT ${Object.keys(boards).length} 个榜单`)
+      toast.success(
+        t('Synced {{total}} AIHOT rankings', {
+          total: Object.keys(boards).length,
+        })
+      )
       return refreshModelOrder({ boards, updated_at })
     },
     // Keep the upstream failure visible in the section until the next attempt.

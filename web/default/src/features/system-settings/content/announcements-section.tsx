@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import i18next from 'i18next'
 import { Plus } from 'lucide-react'
 import { nanoid } from 'nanoid'
 import { useEffect, useMemo, useState } from 'react'
@@ -93,8 +94,15 @@ type AnnouncementsSectionProps = {
 
 const announcementSchema = z
   .object({
-    content: z.string().min(1, '请输入标题').max(500, '标题最多 500 个字符'),
-    publishDate: z.string().min(1, 'Publish date is required'),
+    content: z
+      .string()
+      .min(1, { error: () => i18next.t('Enter a title') })
+      .max(500, {
+        error: () => i18next.t('Title cannot exceed 500 characters'),
+      }),
+    publishDate: z
+      .string()
+      .min(1, { error: () => i18next.t('Publish date is required') }),
     expiresAt: z.string().optional(),
     pinned: z.boolean(),
     importance: z.number().int().min(1).max(5),
@@ -106,7 +114,7 @@ const announcementSchema = z
       Date.parse(item.expiresAt) > Date.parse(item.publishDate),
     {
       path: ['expiresAt'],
-      message: '下架时间必须晚于发布时间',
+      error: () => i18next.t('Expiration must be after publication'),
     }
   )
 
@@ -303,17 +311,17 @@ export function AnnouncementsSection({
             },
             {
               id: 'expires-at',
-              header: '下架时间',
+              header: t('Expiration time'),
               cell: (announcement) =>
                 announcement.expiresAt
                   ? dayjs(announcement.expiresAt).format(
                       ANNOUNCEMENT_DATE_FORMAT
                     )
-                  : '永久',
+                  : t('Never'),
             },
             {
               id: 'importance',
-              header: '重要星级',
+              header: t('Importance'),
               cell: (announcement) => (
                 <AnnouncementStars importance={announcement.importance} />
               ),
@@ -344,7 +352,7 @@ export function AnnouncementsSection({
             },
             {
               id: 'publication-settings',
-              header: '发布设置',
+              header: t('Publishing settings'),
               cell: (announcement) => {
                 const expired = Boolean(
                   announcement.expiresAt &&
@@ -362,11 +370,15 @@ export function AnnouncementsSection({
                         }
                         className='data-checked:bg-green-600 data-unchecked:bg-gray-400 dark:data-unchecked:bg-gray-600'
                       />
-                      弹窗公告
+                      {t('Pop-up announcement')}
                     </label>
                     <label
                       className='flex items-center gap-1.5 text-xs whitespace-nowrap'
-                      title={expired ? '修改下架时间后可重新上架' : undefined}
+                      title={
+                        expired
+                          ? t('Change the expiration time to republish')
+                          : undefined
+                      }
                     >
                       <Switch
                         size='sm'
@@ -381,7 +393,7 @@ export function AnnouncementsSection({
                         }
                         className='data-checked:bg-green-600 data-unchecked:bg-gray-400 dark:data-unchecked:bg-gray-600'
                       />
-                      {scheduled ? '定时上架' : '上架'}
+                      {scheduled ? t('Schedule publication') : t('Publish')}
                     </label>
                   </div>
                 )
@@ -492,17 +504,17 @@ export function AnnouncementsSection({
               name='expiresAt'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>下架时间</FormLabel>
+                  <FormLabel>{t('Expiration time')}</FormLabel>
                   <FormControl>
                     <DateTimePicker
                       value={field.value ? new Date(field.value) : undefined}
                       onChange={(date) => field.onChange(date?.toISOString())}
-                      placeholder='永久'
+                      placeholder={t('Never')}
                     />
                   </FormControl>
                   <div
                     role='group'
-                    aria-label='快捷设置下架时间'
+                    aria-label={t('Quick expiration options')}
                     className='flex flex-wrap gap-1.5'
                   >
                     {[1, 7, 30].map((days) => (
@@ -522,7 +534,7 @@ export function AnnouncementsSection({
                           field.onChange(start.add(days, 'day').toISOString())
                         }}
                       >
-                        {days}天后
+                        {t('In {{days}} days', { days })}
                       </Button>
                     ))}
                   </div>
@@ -535,7 +547,7 @@ export function AnnouncementsSection({
               name='pinned'
               render={({ field }) => (
                 <FormItem className='flex items-center gap-3'>
-                  <FormLabel>弹窗公告</FormLabel>
+                  <FormLabel>{t('Pop-up announcement')}</FormLabel>
                   <FormControl>
                     <Switch
                       checked={field.value}
@@ -550,7 +562,7 @@ export function AnnouncementsSection({
               name='importance'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>重要星级</FormLabel>
+                  <FormLabel>{t('Importance')}</FormLabel>
                   <Select
                     items={importanceOptions}
                     onValueChange={field.onChange}
@@ -584,7 +596,9 @@ export function AnnouncementsSection({
                   <FormControl>
                     <Textarea rows={8} {...field} />
                   </FormControl>
-                  <FormDescription>可填写多行文本或 HTML。</FormDescription>
+                  <FormDescription>
+                    {t('Enter multiline text or HTML.')}
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

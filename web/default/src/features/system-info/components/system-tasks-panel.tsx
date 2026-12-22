@@ -83,7 +83,8 @@ const TYPE_LABEL: Record<string, string> = {
   log_cleanup: 'Log cleanup',
   channel_test: 'Batch channel test',
   model_update: 'Batch upstream model update',
-  channel_multiplier_sync: '同步渠道倍率',
+  channel_multiplier_sync: 'Sync channel multipliers',
+  channel_probe: 'Automatic channel probes',
   midjourney_poll: 'Drawing task polling',
   async_task_poll: 'Async task polling',
 }
@@ -142,9 +143,7 @@ function SystemTasksTable(props: SystemTasksTableProps) {
                 <TableCell className='px-4 py-3 align-middle'>
                   <div className='space-y-0.5'>
                     <div className='font-medium'>
-                      {task.type === 'channel_probe'
-                        ? '渠道自动探测'
-                        : t(TYPE_LABEL[task.type] ?? task.type)}
+                      {t(TYPE_LABEL[task.type] ?? task.type)}
                     </div>
                     <div className='text-muted-foreground font-mono text-[11px]'>
                       {TYPE_DISPLAY_ID[task.type] ?? task.type}

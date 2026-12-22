@@ -269,7 +269,7 @@ export function AffiliateAdjustmentsSection() {
                   {reward.inviter_user_id}
                   {reward.source_agent_user_id ? (
                     <div className='text-muted-foreground mt-1 text-xs'>
-                      来自子代理 ·{' '}
+                      {t('From subagent ·')}{' '}
                       {reward.source_agent_username ||
                         reward.source_agent_user_id}
                     </div>

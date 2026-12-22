@@ -45,7 +45,13 @@ const createPaymentMethodDialogSchema = (t: (key: string) => string) =>
     name: z.string().min(1, t('Payment method name is required')),
     type: z.string().min(1, t('Payment type key is required')),
     icon: z.string().optional(),
-    remark: z.string().refine(isPaymentRemarkWithinLineLimit, '备注最多两行').trim(),
+    remark: z
+      .string()
+      .refine(
+        isPaymentRemarkWithinLineLimit,
+        t('Notes cannot exceed two lines')
+      )
+      .trim(),
     min_topup: z.string().optional(),
   })
 

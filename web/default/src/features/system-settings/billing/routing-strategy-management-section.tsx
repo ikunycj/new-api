@@ -19,7 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { Add01Icon, Delete02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ColumnDef, ColumnFiltersState } from '@tanstack/react-table'
+import i18next from 'i18next'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { DataTablePage, useDataTable } from '@/components/data-table'
@@ -49,10 +51,10 @@ import { RoutingStrategySheet } from './routing-strategy-sheet'
 
 function createStrategyDraft(strategies: StrategyDraft[]): StrategyDraft {
   const existingNames = new Set(strategies.map((strategy) => strategy.name))
-  let name = '新策略'
+  let name = i18next.t('New strategy')
   let index = 2
   while (existingNames.has(name)) {
-    name = `新策略 ${index}`
+    name = i18next.t('New strategy {{number}}', { number: index })
     index += 1
   }
   return {
@@ -74,11 +76,13 @@ function createStrategyDraft(strategies: StrategyDraft[]): StrategyDraft {
 
 function formatLimits(strategy: StrategyDraft): string[] {
   return STRATEGY_LIMIT_FIELDS.flatMap(([label, field, unit]) =>
-    strategy[field] ? [`${label} ${strategy[field]}${unit}`] : []
+    strategy[field] ? [`${i18next.t(label)} ${strategy[field]}${unit}`] : []
   )
 }
 
 export function RoutingStrategyManagementSection() {
+  const { t } = useTranslation()
+
   const catalogQuery = usePricingGroupCatalog()
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [strategyDraft, setStrategyDraft] = useState<StrategyDraft | null>(null)
@@ -118,7 +122,7 @@ export function RoutingStrategyManagementSection() {
   const columns: ColumnDef<StrategyRow>[] = [
     {
       id: 'name',
-      header: '策略名称',
+      header: t('Strategy name'),
       accessorFn: (row) => row.strategy.name,
       size: 125,
       enableHiding: false,
@@ -129,17 +133,17 @@ export function RoutingStrategyManagementSection() {
     },
     {
       id: 'groups',
-      header: '引用分组',
+      header: t('Linked groups'),
       size: 168,
       accessorFn: (row) => row.groups.length,
       cell: ({ row }) => (
-        <GroupNamesCell groups={row.original.groups} emptyLabel='未引用' />
+        <GroupNamesCell groups={row.original.groups} emptyLabel={t('Unused')} />
       ),
     },
     ...STRATEGY_WEIGHT_FIELDS.map(
       ([label, field], index): ColumnDef<StrategyRow> => ({
         id: field,
-        header: label,
+        header: t(label),
         size: label.length > 4 ? 118 : 68,
         accessorFn: (row) => row.percentages?.[index],
         cell: ({ row }) => {
@@ -150,13 +154,13 @@ export function RoutingStrategyManagementSection() {
     ),
     {
       id: 'limits',
-      header: '限制条件',
+      header: t('Constraints'),
       size: 128,
       enableSorting: false,
       accessorFn: (row) => formatLimits(row.strategy),
       cell: ({ getValue }) => {
         const limits = getValue<string[]>()
-        if (!limits.length) return '未设置限制'
+        if (!limits.length) return t('No constraints')
 
         return (
           <Tooltip
@@ -185,16 +189,16 @@ export function RoutingStrategyManagementSection() {
     },
     {
       id: 'actions',
-      header: '操作',
+      header: t('Actions'),
       meta: { pinned: 'right' },
       cell: ({ row }) => {
         const { strategy, groups } = row.original
         const canDelete = groups.length === 0 && strategies.length > 1
-        let deleteTitle = '删除策略'
+        let deleteTitle = t('Delete strategy')
         if (groups.length > 0) {
-          deleteTitle = '请先修改引用此策略的分组'
+          deleteTitle = t('Update the groups using this strategy first')
         } else if (strategies.length === 1) {
-          deleteTitle = '至少保留一个策略'
+          deleteTitle = t('Keep at least one strategy')
         }
         return (
           <div className='flex justify-end gap-1'>
@@ -207,12 +211,12 @@ export function RoutingStrategyManagementSection() {
                 setStrategyDraft({ ...strategy })
               }}
             >
-              编辑
+              {t('Edit')}
             </Button>
             <Button
               variant='ghost'
               size='icon-sm'
-              aria-label='删除策略'
+              aria-label={t('Delete strategy')}
               title={deleteTitle}
               disabled={save.isPending || !canDelete}
               onClick={() =>
@@ -238,19 +242,19 @@ export function RoutingStrategyManagementSection() {
     onColumnFiltersChange: setColumnFilters,
   })
 
-  if (catalogQuery.isPending) return <p>正在加载调度策略…</p>
+  if (catalogQuery.isPending) return <p>{t('Loading routing strategies…')}</p>
   if (catalogQuery.isError) {
     return (
       <div className='flex min-h-40 flex-col items-center justify-center gap-3 text-center'>
         <p role='alert' className='text-destructive text-sm'>
-          调度策略加载失败：{catalogQuery.error.message}
+          {t('Failed to load routing strategies')} {catalogQuery.error.message}
         </p>
         <Button
           variant='outline'
           size='sm'
           onClick={() => void catalogQuery.refetch()}
         >
-          重试
+          {t('Retry')}
         </Button>
       </div>
     )
@@ -261,11 +265,15 @@ export function RoutingStrategyManagementSection() {
       <DataTablePage
         table={table}
         columns={columns}
-        emptyTitle={strategies.length ? '没有匹配的策略' : '暂无策略'}
+        emptyTitle={
+          strategies.length
+            ? t('No matching strategies')
+            : t('No strategies yet')
+        }
         emptyDescription={
           strategies.length
-            ? '试试其他策略名称。'
-            : '点击「添加策略」创建第一个策略。'
+            ? t('Try another strategy name.')
+            : t('Select Add strategy to create your first strategy.')
         }
         tableHeaderClassName='[&_button]:pe-0 [&_svg]:ms-0'
         getColumnClassName={(id) => {
@@ -274,7 +282,7 @@ export function RoutingStrategyManagementSection() {
         }}
         toolbarProps={{
           searchKey: 'name',
-          searchPlaceholder: '搜索策略名称',
+          searchPlaceholder: t('Search strategies by name'),
           preActions: (
             <Button
               type='button'
@@ -286,7 +294,7 @@ export function RoutingStrategyManagementSection() {
               }}
             >
               <HugeiconsIcon icon={Add01Icon} data-icon='inline-start' />
-              添加策略
+              {t('Add strategy')}
             </Button>
           ),
         }}
@@ -320,11 +328,13 @@ export function RoutingStrategyManagementSection() {
         onOpenChange={(open) => {
           if (!open && !save.isPending) setDeletion(null)
         }}
-        title='确认删除策略？'
-        desc={`确认后立即删除策略“${deletion?.name ?? ''}”。`}
+        title={t('Delete strategy?')}
+        desc={t('This will immediately delete “{{name}}”.', {
+          name: deletion?.name ?? '',
+        })}
         destructive
         isLoading={save.isPending}
-        confirmText='删除'
+        confirmText={t('Delete')}
         handleConfirm={() => {
           if (deletion) save.mutate({ kind: 'deleteStrategy', id: deletion.id })
         }}

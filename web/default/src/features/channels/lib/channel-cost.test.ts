@@ -19,6 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 
+import i18next from 'i18next'
+
+import zh from '@/i18n/locales/zh.json'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { channelSchema, type Channel } from '../types'
@@ -48,6 +51,8 @@ function channel(overrides: Partial<Channel>): Channel {
     ...overrides,
   })
 }
+
+await i18next.init({ lng: 'zh', resources: { zh } })
 
 test('procurement cost stays in CNY when wallet display settings change', () => {
   for (const quotaDisplayType of ['CNY', 'USD', 'TOKENS', 'CUSTOM'] as const) {

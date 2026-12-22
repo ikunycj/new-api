@@ -20,6 +20,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { Check, Info, Pipette, Trash2 } from 'lucide-react'
 import { useId } from 'react'
 import { useController, useForm, useWatch } from 'react-hook-form'
+import { useTranslation } from 'react-i18next'
 
 import { GroupTag } from '@/components/group-tags'
 import { Button } from '@/components/ui/button'
@@ -58,6 +59,8 @@ type GroupTagFormProps = {
 }
 
 export function GroupTagForm(props: GroupTagFormProps) {
+  const { t } = useTranslation()
+
   const id = useId()
   const pickerId = `${id}-picker`
   const nameErrorId = `${id}-name-error`
@@ -87,11 +90,11 @@ export function GroupTagForm(props: GroupTagFormProps) {
     <form onSubmit={form.handleSubmit(props.onSubmit)}>
       <CardContent className='space-y-5 p-4 sm:p-5'>
         <div className='space-y-2.5'>
-          <Label htmlFor={id}>标签名称</Label>
+          <Label htmlFor={id}>{t('Tag Name')}</Label>
           <InputGroup className='h-10'>
             <InputGroupInput
               id={id}
-              placeholder='输入 1 至 6 个字符'
+              placeholder={t('Enter 1 to 6 characters')}
               autoComplete='off'
               {...form.register('name')}
               disabled={props.pending}
@@ -116,7 +119,9 @@ export function GroupTagForm(props: GroupTagFormProps) {
           )}
         </div>
         <fieldset disabled={props.pending} className='min-w-0 space-y-2'>
-          <legend className='mb-2.5 text-sm font-medium'>标签颜色</legend>
+          <legend className='mb-2.5 text-sm font-medium'>
+            {t('Tag color')}
+          </legend>
           <div className='grid grid-cols-4 gap-1.5'>
             {GROUP_TAG_COLORS.map((value) => {
               const selected = color === value
@@ -146,7 +151,7 @@ export function GroupTagForm(props: GroupTagFormProps) {
                       <Check className='size-3 text-white' aria-hidden='true' />
                     )}
                   </span>
-                  {groupTagColorNames[value]}
+                  {t(groupTagColorNames[value])}
                 </label>
               )
             })}
@@ -164,7 +169,7 @@ export function GroupTagForm(props: GroupTagFormProps) {
               }
             >
               <Pipette className='size-3.5' aria-hidden='true' />
-              自定义颜色
+              {t('Custom color')}
               <input
                 type='color'
                 id={pickerId}
@@ -184,7 +189,7 @@ export function GroupTagForm(props: GroupTagFormProps) {
               />
               <Input
                 ref={field.ref}
-                aria-label='十六进制色值'
+                aria-label={t('Hex color')}
                 aria-invalid={!!errors.color}
                 aria-describedby={errors.color && colorErrorId}
                 placeholder={activeColor?.dot.toUpperCase() ?? '#RRGGBB'}
@@ -211,18 +216,20 @@ export function GroupTagForm(props: GroupTagFormProps) {
           )}
         </fieldset>
         <div className='space-y-2.5 border-t pt-5'>
-          <h3 className='text-sm font-medium'>展示预览</h3>
+          <h3 className='text-sm font-medium'>{t('Preview')}</h3>
           {activeColor && name.trim() && [...name.trim()].length <= 6 ? (
             <GroupTag tag={{ name: name.trim(), color }} />
           ) : (
             <p className='text-muted-foreground text-xs'>
-              {activeColor ? '输入有效名称后预览标签' : '请输入有效的标签颜色'}
+              {activeColor
+                ? t('Enter a valid name to preview the tag')
+                : t('Enter a valid tag color')}
             </p>
           )}
         </div>
         {props.linked && (
           <div className='space-y-2.5'>
-            <h3 className='text-sm font-medium'>关联分组</h3>
+            <h3 className='text-sm font-medium'>{t('Linked groups')}</h3>
             <div className='flex max-h-32 flex-wrap gap-1.5 overflow-y-auto'>
               {props.linked.map((group) => (
                 <span
@@ -236,7 +243,7 @@ export function GroupTagForm(props: GroupTagFormProps) {
               ))}
               {!props.linked.length && (
                 <span className='text-muted-foreground text-xs'>
-                  还没有分组使用此标签
+                  {t('No groups use this tag yet')}
                 </span>
               )}
             </div>
@@ -245,8 +252,12 @@ export function GroupTagForm(props: GroupTagFormProps) {
         <p className='bg-muted/60 text-muted-foreground flex items-start gap-2 rounded-lg p-3 text-xs leading-5'>
           <Info className='mt-0.5 size-4 shrink-0' aria-hidden='true' />
           {props.selected
-            ? '修改名称或颜色后，所有使用此标签的分组都会同步更新。'
-            : '保存后，可在编辑定价分组时选择此标签。'}
+            ? t(
+                'Changing the name or color updates every group using this tag.'
+              )
+            : t(
+                'Once saved, this tag can be assigned when editing a pricing group.'
+              )}
         </p>
         {props.error && (
           <p className='text-destructive text-sm' role='alert'>
@@ -264,7 +275,7 @@ export function GroupTagForm(props: GroupTagFormProps) {
             onClick={props.onDelete}
           >
             <Trash2 aria-hidden='true' />
-            删除
+            {t('Delete')}
           </Button>
         )}
         <Button
@@ -273,10 +284,10 @@ export function GroupTagForm(props: GroupTagFormProps) {
           disabled={props.pending}
           onClick={props.onCancel}
         >
-          取消
+          {t('Cancel')}
         </Button>
         <Button type='submit' disabled={!isValid || props.pending}>
-          保存标签
+          {t('Save tag')}
         </Button>
       </CardFooter>
     </form>

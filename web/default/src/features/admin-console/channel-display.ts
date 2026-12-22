@@ -1,4 +1,4 @@
-const UNKNOWN_CHANNEL_LABEL = '未记录渠道'
+import i18next from 'i18next'
 
 export function formatChannelDisplayName(
   channelName?: string | null,
@@ -8,10 +8,10 @@ export function formatChannelDisplayName(
   const id = Number(channelId)
 
   if (!Number.isInteger(id) || id <= 0) {
-    return name || UNKNOWN_CHANNEL_LABEL
+    return name || i18next.t('Channel not recorded')
   }
 
-  const fallback = `渠道 #${id}`
+  const fallback = i18next.t('Channel #{{id}}', { id })
   if (!name || name === fallback || name === `channel-${id}`) {
     return fallback
   }

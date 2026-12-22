@@ -121,7 +121,7 @@ export function useSidebarData(): SidebarData {
         title: t('Admin'),
         items: [
           {
-            title: '管理控制台',
+            title: t('Admin console'),
             url: '/admin-console',
             icon: LayoutDashboard,
             requiredRole: ROLE.ADMIN,
@@ -144,7 +144,7 @@ export function useSidebarData(): SidebarData {
             agentAccessible: true,
           },
           {
-            title: '调用日志',
+            title: t('Call logs'),
             url: '/usage-logs/call',
             icon: FileText,
             requiredRole: ROLE.ADMIN,

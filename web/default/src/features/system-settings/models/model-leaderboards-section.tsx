@@ -17,11 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useId } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { toIntlLocale } from '@/i18n/languages'
 
 import {
   SettingsSwitchContent,
@@ -32,18 +34,14 @@ import {
   type useModelLeaderboardSettings,
 } from './use-model-leaderboard-settings'
 
-const beijingDateTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  dateStyle: 'medium',
-  timeStyle: 'short',
-})
-
 type ModelLeaderboardsSectionProps = {
   settings: ReturnType<typeof useModelLeaderboardSettings>
   isSaving: boolean
 }
 
 export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
+  const { t, i18n } = useTranslation()
+
   const id = useId()
   const { query, sync, enabled, recommendedModels, setDraft } = props.settings
   const saved = query.data
@@ -52,7 +50,7 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
     <section aria-labelledby={`${id}-title`} className='space-y-4'>
       <div className='flex flex-wrap items-baseline gap-x-3 gap-y-1'>
         <h3 id={`${id}-title`} className='text-sm font-semibold'>
-          模型排序榜单
+          {t('Model rankings')}
         </h3>
         <a
           className='text-muted-foreground hover:text-foreground text-xs underline underline-offset-4'
@@ -60,26 +58,29 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
           target='_blank'
           rel='noreferrer'
         >
-          AIHOT 大模型排行榜
+          {t('AIHOT model rankings')}
         </a>
       </div>
 
       {query.isPending && (
         <p role='status' className='text-muted-foreground text-sm'>
-          正在读取模型排序榜单…
+          {t('Loading model rankings…')}
         </p>
       )}
       {query.isError && (
         <div className='flex items-center gap-3'>
           <p role='alert' className='text-destructive text-sm'>
-            {leaderboardErrorMessage(query.error, '读取模型排序榜单失败')}
+            {leaderboardErrorMessage(
+              query.error,
+              t('Failed to load model rankings')
+            )}
           </p>
           <Button
             variant='outline'
             size='sm'
             onClick={() => void query.refetch()}
           >
-            重试
+            {t('Retry')}
           </Button>
         </div>
       )}
@@ -88,13 +89,14 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
         <>
           <SettingsSwitchRow>
             <SettingsSwitchContent>
-              <Label htmlFor={`${id}-schedule`}>定时同步</Label>
+              <Label htmlFor={`${id}-schedule`}>{t('Scheduled sync')}</Label>
               <p
                 id={`${id}-schedule-hint`}
                 className='text-muted-foreground text-xs'
               >
-                开启后每天北京时间 04:00 同步 AIHOT
-                综合、编程、科研、专业办公和知识问答五个榜单。
+                {t(
+                  'Sync the AIHOT overall, coding, research, office and knowledge rankings daily at 04:00 Beijing time.'
+                )}
               </p>
             </SettingsSwitchContent>
             <Switch
@@ -114,17 +116,29 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
               disabled={sync.isPending}
               onClick={() => sync.mutate()}
             >
-              {sync.isPending ? '同步中…' : '立即同步'}
+              {sync.isPending ? t('Syncing…') : t('Sync Now')}
             </Button>
             <p role='status' className='text-muted-foreground text-xs'>
               {saved.updated_at
-                ? `上次同步于 ${beijingDateTime.format(new Date(saved.updated_at))}（北京时间）`
-                : '尚未同步'}
+                ? t('Last synced at {{time}} (Beijing time)', {
+                    time: new Date(saved.updated_at).toLocaleString(
+                      toIntlLocale(i18n.resolvedLanguage) ?? 'en',
+                      {
+                        timeZone: 'Asia/Shanghai',
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      }
+                    ),
+                  })
+                : t('Never synced')}
             </p>
           </div>
           {sync.isError && (
             <p role='alert' className='text-destructive text-sm'>
-              {leaderboardErrorMessage(sync.error, '同步榜单失败')}
+              {leaderboardErrorMessage(
+                sync.error,
+                t('Failed to sync rankings')
+              )}
             </p>
           )}
 
@@ -133,14 +147,15 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
               htmlFor={`${id}-recommended-models`}
               className='font-semibold'
             >
-              推荐模型榜单
+              {t('Recommended models')}
             </Label>
             <p
               id={`${id}-recommended-models-hint`}
               className='text-muted-foreground text-xs'
             >
-              输入模型 ID
-              后按回车添加。拖动标签左侧手柄，或聚焦手柄后按左右方向键调整顺序。模型广场按此顺序展示「性价比优先」的推荐模型。
+              {t(
+                'Enter a model ID and press Enter. Drag the handle or focus it and use the left and right arrows to reorder models. The catalog uses this order for best-value recommendations.'
+              )}
             </p>
             <MultiSelect
               id={`${id}-recommended-models`}
@@ -154,11 +169,14 @@ export function ModelLeaderboardsSection(props: ModelLeaderboardsSectionProps) {
                 }))
               }
               allowCreate
-              placeholder='输入模型 ID'
+              placeholder={t('Enter a model ID')}
               createLabel='Add model "{{value}}"'
-              emptyText='暂无推荐模型'
+              emptyText={t('No recommended models')}
               reorderLabel={(label, position) =>
-                `移动 ${label}，第 ${position} 位`
+                t('Move {{model}}, position {{position}}', {
+                  model: label,
+                  position,
+                })
               }
               disabled={props.isSaving}
             />

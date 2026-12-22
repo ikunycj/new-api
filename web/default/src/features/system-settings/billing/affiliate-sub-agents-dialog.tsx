@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -60,6 +61,8 @@ export function AffiliateSubAgentsDialog(props: {
   onSaved: (parent: AffiliateUserOverrideView) => void
   onClose: () => void
 }) {
+  const { t } = useTranslation()
+
   const queryClient = useQueryClient()
   const [searchInput, setSearchInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -81,7 +84,7 @@ export function AffiliateSubAgentsDialog(props: {
         pageSize: 20,
       })
       if (!response.success) {
-        throw new Error(response.message || '用户搜索失败')
+        throw new Error(response.message || t('Failed to search users'))
       }
       return response.data?.items ?? []
     },
@@ -101,7 +104,9 @@ export function AffiliateSubAgentsDialog(props: {
       ])
       const parent = response.data?.[0]
       if (!response.success || !parent) {
-        throw new Error(response.message || '保存子代理失败，请重试。')
+        throw new Error(
+          response.message || t('Failed to save subagents. Please try again.')
+        )
       }
       return parent
     },
@@ -114,7 +119,7 @@ export function AffiliateSubAgentsDialog(props: {
         ...parent,
         sub_agents: queryClient.getQueryData<AffiliateSubAgent[]>(bindingsKey),
       })
-      toast.success('子代理已保存')
+      toast.success(t('Subagents saved'))
       props.onClose()
     },
   })
@@ -140,7 +145,10 @@ export function AffiliateSubAgentsDialog(props: {
         row.ratePercent === null ? -1 : parseSubAgentRateBps(row.ratePercent)
       if (rateBps === null) {
         setValidationError(
-          `请为子代理 ${row.username} 填写非负同步返现比例，最多两位小数。`
+          t(
+            'Enter a nonnegative cashback percentage for {{name}} with up to two decimal places.',
+            { name: row.username }
+          )
         )
         return
       }
@@ -181,7 +189,9 @@ export function AffiliateSubAgentsDialog(props: {
         showCloseButton={!save.isPending}
       >
         <DialogHeader>
-          <DialogTitle>管理子代理 · {props.parent.username}</DialogTitle>
+          <DialogTitle>
+            {t('Manage subagents ·')} {props.parent.username}
+          </DialogTitle>
         </DialogHeader>
         <div className='min-h-0 space-y-4 overflow-y-auto'>
           <form
@@ -198,20 +208,20 @@ export function AffiliateSubAgentsDialog(props: {
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor='affiliate-sub-agent-search'>
-                  添加子代理
+                  {t('Add subagent')}
                 </FieldLabel>
                 <InputGroup>
                   <InputGroupInput
                     id='affiliate-sub-agent-search'
                     value={searchInput}
                     onChange={(event) => setSearchInput(event.target.value)}
-                    placeholder='用户 ID、名称或邮箱'
+                    placeholder={t('User ID, name or email')}
                     disabled={disabled}
                   />
                   <InputGroupAddon align='inline-end'>
                     <InputGroupButton
                       type='submit'
-                      aria-label='搜索用户'
+                      aria-label={t('Search user')}
                       disabled={disabled}
                     >
                       <Search />
@@ -224,23 +234,23 @@ export function AffiliateSubAgentsDialog(props: {
           {search.isFetching ? <Spinner className='mx-auto' /> : null}
           {search.isError ? (
             <p role='alert' className='text-destructive'>
-              搜索失败，请重试。
+              {t('Search failed. Please try again.')}
             </p>
           ) : null}
           {keyword && !search.isFetching && search.data?.length === 0 ? (
-            <p className='text-muted-foreground'>未找到用户。</p>
+            <p className='text-muted-foreground'>{t('No users found.')}</p>
           ) : null}
           {search.data?.length ? (
             <div className='max-h-48 divide-y overflow-y-auto rounded-md border'>
               {search.data.map((user) => {
                 let unavailableReason = ''
                 if (user.user_id === props.parent.user_id) {
-                  unavailableReason = '当前代理'
+                  unavailableReason = t('Current agent')
                 } else if (
                   savedByID.has(user.user_id) ||
                   changes[user.user_id]
                 ) {
-                  unavailableReason = '已选择'
+                  unavailableReason = t('Selected')
                 }
                 return (
                   <div
@@ -273,20 +283,22 @@ export function AffiliateSubAgentsDialog(props: {
                         setKeyword('')
                       }}
                     >
-                      {unavailableReason || '添加'}
+                      {unavailableReason || t('Add')}
                     </Button>
                   </div>
                 )
               })}
             </div>
           ) : null}
-          <section aria-label='当前子代理'>
-            <h3 className='mb-2 text-sm font-medium'>当前子代理</h3>
+          <section aria-label={t('Current subagent')}>
+            <h3 className='mb-2 text-sm font-medium'>
+              {t('Current subagent')}
+            </h3>
             {loading ? <Spinner className='mx-auto' /> : null}
             {failed ? (
               <div className='flex items-center justify-between gap-2'>
                 <p role='alert' className='text-destructive'>
-                  加载子代理失败。
+                  {t('Failed to load subagents')}
                 </p>
                 <Button
                   type='button'
@@ -294,14 +306,14 @@ export function AffiliateSubAgentsDialog(props: {
                   variant='outline'
                   onClick={() => void bindings.refetch()}
                 >
-                  重试
+                  {t('Retry')}
                 </Button>
               </div>
             ) : null}
             {!loading && !failed && rows.length === 0 ? (
               <Empty className='min-h-20 border'>
                 <EmptyHeader>
-                  <EmptyTitle>暂无子代理</EmptyTitle>
+                  <EmptyTitle>{t('No subagents')}</EmptyTitle>
                 </EmptyHeader>
               </Empty>
             ) : null}
@@ -312,8 +324,8 @@ export function AffiliateSubAgentsDialog(props: {
                   const staged = changes[row.user_id]
                   const ratePercent = row.ratePercent
                   const removed = ratePercent === null
-                  let actionLabel = existing ? '解除绑定' : '移除'
-                  if (removed) actionLabel = '撤销'
+                  let actionLabel = existing ? t('Unlink') : t('Remove')
+                  if (removed) actionLabel = t('Undo')
                   const fieldId = `affiliate-sub-agent-rate-${row.user_id}`
                   return (
                     <div
@@ -331,21 +343,21 @@ export function AffiliateSubAgentsDialog(props: {
                         ) : null}
                         {staged ? (
                           <div className='text-muted-foreground text-xs'>
-                            {removed ? '待解除绑定' : '待保存'}
+                            {removed ? t('Pending removal') : t('Unsaved')}
                           </div>
                         ) : null}
                       </div>
                       {!removed ? (
                         <Field>
                           <FieldLabel htmlFor={fieldId} className='text-xs'>
-                            同步返现比例
+                            {t('Shared cashback percentage')}
                           </FieldLabel>
                           <InputGroup>
                             <InputGroupInput
                               id={fieldId}
                               type='text'
                               inputMode='decimal'
-                              placeholder='例如 5'
+                              placeholder={t('e.g. 5')}
                               value={ratePercent}
                               disabled={disabled}
                               onChange={(event) => {
@@ -407,14 +419,14 @@ export function AffiliateSubAgentsDialog(props: {
             disabled={save.isPending}
             onClick={props.onClose}
           >
-            关闭
+            {t('Close')}
           </Button>
           <Button
             type='button'
             disabled={disabled || Object.keys(changes).length === 0}
             onClick={saveChanges}
           >
-            {save.isPending ? '保存中…' : '保存子代理'}
+            {save.isPending ? t('Saving…') : t('Save subagents')}
           </Button>
         </DialogFooter>
       </DialogContent>

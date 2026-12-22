@@ -22,6 +22,7 @@ import type {
   OnChangeFn,
 } from '@tanstack/react-table'
 import { Pencil, Plus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { DataTablePage, useDataTable } from '@/components/data-table'
 import { GroupTag } from '@/components/group-tags'
@@ -46,17 +47,19 @@ type GroupTagTableProps = {
 }
 
 export function GroupTagTable(props: GroupTagTableProps) {
+  const { t } = useTranslation()
+
   const columns: ColumnDef<PricingGroupTag>[] = [
     {
       accessorKey: 'name',
-      header: '标签名称',
+      header: t('Tag Name'),
       enableHiding: false,
       meta: { mobileTitle: true },
       cell: ({ row }) => <GroupTag tag={row.original} />,
     },
     {
       accessorKey: 'color',
-      header: '颜色',
+      header: t('Color'),
       enableSorting: false,
       cell: ({ row: { original: tag } }) => (
         <span className='flex items-center gap-1.5'>
@@ -74,18 +77,18 @@ export function GroupTagTable(props: GroupTagTableProps) {
     },
     {
       id: 'groups',
-      header: '关联分组',
+      header: t('Linked groups'),
       accessorFn: (tag) => props.groupNames.get(tag.id)?.length ?? 0,
       cell: ({ row }) => (
         <GroupNamesCell
           groups={props.groupNames.get(row.original.id) ?? []}
-          emptyLabel='未关联'
+          emptyLabel={t('Unassigned')}
         />
       ),
     },
     {
       id: 'actions',
-      header: '操作',
+      header: t('Actions'),
       meta: { pinned: 'right' },
       cell: ({ row: { original: tag } }) => (
         <Button
@@ -94,12 +97,12 @@ export function GroupTagTable(props: GroupTagTableProps) {
           size='sm'
           className='text-muted-foreground -mr-2 px-2'
           aria-haspopup='dialog'
-          aria-label={`编辑 ${tag.name}`}
+          aria-label={t('Edit {{name}}', { name: tag.name })}
           disabled={props.pending}
           onClick={() => props.onEdit(tag)}
         >
           <Pencil aria-hidden='true' />
-          <span className='hidden sm:inline'>编辑</span>
+          <span className='hidden sm:inline'>{t('Edit')}</span>
         </Button>
       ),
     },
@@ -116,18 +119,18 @@ export function GroupTagTable(props: GroupTagTableProps) {
     <DataTablePage
       table={table}
       columns={columns}
-      emptyTitle={props.tags.length ? '没有匹配的标签' : '暂无标签'}
+      emptyTitle={props.tags.length ? t('No matching tags') : t('No tags yet')}
       emptyDescription={
         props.tags.length
-          ? '试试其他标签名称。'
-          : '点击「添加标签」创建第一个标签。'
+          ? t('Try another tag name.')
+          : t('Select Add tag to create your first tag.')
       }
       getColumnClassName={(id) =>
         id === 'actions' ? 'text-right pr-4' : undefined
       }
       toolbarProps={{
         searchKey: 'name',
-        searchPlaceholder: '搜索标签名称',
+        searchPlaceholder: t('Search tags by name'),
         preActions: (
           <Button
             type='button'
@@ -136,7 +139,7 @@ export function GroupTagTable(props: GroupTagTableProps) {
             onClick={props.onCreate}
           >
             <Plus aria-hidden='true' />
-            添加标签
+            {t('Add tag')}
           </Button>
         ),
       }}

@@ -747,7 +747,7 @@ function PersonalizedAffiliateSettings() {
             <TableRow>
               <TableHead className='w-40'>{t('User')}</TableHead>
               <TableHead className='w-52'>{t('Email')}</TableHead>
-              <TableHead className='w-64'>子代理</TableHead>
+              <TableHead className='w-64'>{t('Subagent')}</TableHead>
               <TableHead className='w-56'>{t('Invite Info')}</TableHead>
               <TableHead className='w-40'>{t('Remark')}</TableHead>
               <TableHead className='w-64'>{t('Affiliate domain')}</TableHead>
@@ -885,11 +885,13 @@ function PersonalizedAffiliateSettings() {
                           setInviteKeyword('')
                         }}
                       >
-                        添加被邀请者
+                        {t('Add invitee')}
                       </Button>
                       {row.invitees.length > 0 ? (
                         <span className='text-muted-foreground text-xs'>
-                          待添加 {row.invitees.length} 人
+                          {t('Pending additions ({{amount}})', {
+                            amount: row.invitees.length,
+                          })}
                         </span>
                       ) : null}
                       <Button
@@ -899,7 +901,7 @@ function PersonalizedAffiliateSettings() {
                         disabled={disabled}
                         onClick={() => setSubAgentTarget(view)}
                       >
-                        管理子代理
+                        {t('Manage subagents')}
                       </Button>
                       <Button
                         type='button'
@@ -986,7 +988,7 @@ function PersonalizedAffiliateSettings() {
               id='affiliate-agent-search'
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
-              placeholder='用户 ID、名称或邮箱'
+              placeholder={t('User ID, name or email')}
             />
             <InputGroupAddon align='inline-end'>
               <InputGroupButton type='submit' aria-label={t('Search')}>
@@ -1014,9 +1016,13 @@ function PersonalizedAffiliateSettings() {
       >
         <DialogContent className='sm:max-w-xl'>
           <DialogHeader>
-            <DialogTitle>添加被邀请者 · {inviteTarget?.username}</DialogTitle>
+            <DialogTitle>
+              {t('Add invitee ·')} {inviteTarget?.username}
+            </DialogTitle>
             <DialogDescription>
-              选择尚未绑定邀请者的用户，最后通过页面右上角保存。历史充值不补发返现。
+              {t(
+                'Select users without an inviter, then save at the top right. Previous top-ups will not earn retroactive cashback.'
+              )}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -1028,17 +1034,20 @@ function PersonalizedAffiliateSettings() {
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor='affiliate-invitee-search'>
-                  被邀请者
+                  {t('Invitee')}
                 </FieldLabel>
                 <InputGroup>
                   <InputGroupInput
                     id='affiliate-invitee-search'
                     value={inviteSearch}
                     onChange={(event) => setInviteSearch(event.target.value)}
-                    placeholder='用户 ID、名称或邮箱'
+                    placeholder={t('User ID, name or email')}
                   />
                   <InputGroupAddon align='inline-end'>
-                    <InputGroupButton type='submit' aria-label='搜索被邀请者'>
+                    <InputGroupButton
+                      type='submit'
+                      aria-label={t('Search invitees')}
+                    >
                       <Search />
                     </InputGroupButton>
                   </InputGroupAddon>
@@ -1049,12 +1058,16 @@ function PersonalizedAffiliateSettings() {
           <div className='max-h-80 overflow-y-auto'>
             {inviteeQuery.isFetching ? <Spinner className='mx-auto' /> : null}
             {inviteeQuery.isError ? (
-              <p className='text-destructive text-sm'>搜索失败，请重试</p>
+              <p className='text-destructive text-sm'>
+                {t('Search failed. Please try again.')}
+              </p>
             ) : null}
             {inviteKeyword &&
             !inviteeQuery.isFetching &&
             inviteeQuery.data?.length === 0 ? (
-              <p className='text-muted-foreground text-sm'>未找到用户</p>
+              <p className='text-muted-foreground text-sm'>
+                {t('No Users Found')}
+              </p>
             ) : null}
             {inviteeQuery.data?.map((invitee) => {
               if (!inviteTarget) return null
@@ -1067,9 +1080,9 @@ function PersonalizedAffiliateSettings() {
               const bound = Boolean(invitee.invite_info?.inviter_user_id)
               const unavailable =
                 staged || bound || invitee.user_id === inviteTarget.user_id
-              let addLabel = '添加'
-              if (staged) addLabel = '已选择'
-              else if (bound) addLabel = '已绑定邀请者'
+              let addLabel = t('Add')
+              if (staged) addLabel = t('Selected')
+              else if (bound) addLabel = t('Already has an inviter')
               return (
                 <div
                   key={invitee.user_id}
@@ -1136,7 +1149,7 @@ function PersonalizedAffiliateSettings() {
                         })
                       }
                     >
-                      移除
+                      {t('Remove')}
                     </Button>
                   </div>
                 )
@@ -1158,7 +1171,9 @@ function PersonalizedAffiliateSettings() {
           if (!open && !removeMutation.isPending) setRemoveTarget(null)
         }}
         title={t('Remove agent')}
-        desc='移除代理配置会解除其上级和子代理关系，历史邀请及返现记录会保留。'
+        desc={t(
+          'Removing this agent configuration unlinks the parent and subagents. Previous invitations and cashback records are retained.'
+        )}
         destructive
         confirmText={t('Remove')}
         handleConfirm={confirmRemoveAgent}

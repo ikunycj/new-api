@@ -30,9 +30,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
-import { isPaymentRemarkWithinLineLimit } from './utils'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
+import { isPaymentRemarkWithinLineLimit } from './utils'
 
 export interface WaffoSettingsValues {
   WaffoEnabled: boolean
@@ -106,9 +106,12 @@ export function WaffoSettingsSection({
       return toast.error(t('Payment method name is required'))
     }
     if (!isPaymentRemarkWithinLineLimit(methodForm.remark ?? '')) {
-      return toast.error('备注最多两行')
+      return toast.error(t('Notes cannot exceed two lines'))
     }
-    const method = { ...methodForm, remark: methodForm.remark?.trim() || undefined }
+    const method = {
+      ...methodForm,
+      remark: methodForm.remark?.trim() || undefined,
+    }
     if (editingIdx === -1) {
       onPayMethodsChange((prev) => [...prev, method])
     } else {

@@ -46,7 +46,7 @@ const SECTION_META: Record<UsageLogsSectionId, { titleKey: string }> = {
     titleKey: 'Usage Logs',
   },
   call: {
-    titleKey: '调用日志',
+    titleKey: 'Call logs',
   },
   drawing: {
     titleKey: 'Drawing Logs',
@@ -110,8 +110,7 @@ function UsageLogsContent() {
   )
 
   const pageMeta = SECTION_META[activeCategory]
-  const pageTitle =
-    activeCategory === 'call' ? pageMeta.titleKey : t(pageMeta.titleKey)
+  const pageTitle = t(pageMeta.titleKey)
   const showTaskSwitcher =
     (activeCategory === 'drawing' || activeCategory === 'task') &&
     visibleSections.length > 1
