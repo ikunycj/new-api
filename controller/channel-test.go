@@ -370,7 +370,9 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 		tokenName = channelProbeTokenName
 	}
 	tik := time.Now()
-	recordSample := !service.IsCustomMonitorTest(ctx)
+	// Unlisted models must not replace the channel's configured health sample.
+	upstreamModelTest := ctx.Value(upstreamModelTestKey{}) == true
+	recordSample := !upstreamModelTest && !service.IsCustomMonitorTest(ctx)
 	if recordSample {
 		defer func() {
 			if err := model.RecordChannelTestSample(channel.Id, origin, time.Now().UnixMilli(), float64(outcome.ttftMs)); err != nil {
@@ -492,7 +494,15 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 		}
 	}
 
-	request := buildTestRequestWithIQEngine(testModel, endpointType, channel, isStream, prompt, iqEngine)
+	var request dto.Request
+	if upstreamModelTest && relayFormat == types.RelayFormatGemini {
+		request = &dto.GeminiChatRequest{
+			Contents:         []dto.GeminiChatContent{{Role: "user", Parts: []dto.GeminiPart{{Text: "Generate an image of a cute cat"}}}},
+			GenerationConfig: dto.GeminiChatGenerationConfig{ResponseModalities: []string{"TEXT", "IMAGE"}},
+		}
+	} else {
+		request = buildTestRequestWithIQEngine(testModel, endpointType, channel, isStream, prompt, iqEngine)
+	}
 
 	info, err := relaycommon.GenRelayInfo(c, relayFormat, request, nil)
 
@@ -506,6 +516,11 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 
 	info.IsChannelTest = true
 	info.InitChannelMeta(c)
+	if upstreamModelTest {
+		// New upstream models can precede local pricing. Only this system probe
+		// uses the existing unpriced-model estimate, never a customer request.
+		info.UserSetting.AcceptUnsetRatioModel = true
+	}
 
 	err = attachTestBillingRequestInput(info, request)
 	if err != nil {
@@ -642,7 +657,9 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 		}
 	default:
 		// Chat/Completion 等其他请求类型
-		if generalReq, ok := request.(*dto.GeneralOpenAIRequest); ok {
+		if geminiReq, ok := request.(*dto.GeminiChatRequest); ok {
+			convertedRequest, err = adaptor.ConvertGeminiRequest(c, info, geminiReq)
+		} else if generalReq, ok := request.(*dto.GeneralOpenAIRequest); ok {
 			convertedRequest, err = adaptor.ConvertOpenAIRequest(c, info, generalReq)
 		} else {
 			return testResult{
@@ -798,12 +815,14 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 			newAPIError: types.NewOpenAIError(usageErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError),
 		}
 	}
-	result := w.Result()
 	var respBody []byte
-	if prompt != "" {
-		respBody, err = readLimitedTestResponseBody(result.Body, channelIQTestMaxResponseBytes)
+	if upstreamModelTest {
+		// A terminal failure can come after the stream preview used for logging.
+		respBody = w.Body.Bytes()
+	} else if prompt != "" {
+		respBody, err = readLimitedTestResponseBody(w.Result().Body, channelIQTestMaxResponseBytes)
 	} else {
-		respBody, err = readTestResponseBody(result.Body, isStream)
+		respBody, err = readTestResponseBody(w.Result().Body, isStream)
 	}
 	if err != nil {
 		return testResult{
@@ -817,6 +836,14 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 			context:     c,
 			localErr:    bodyErr,
 			newAPIError: types.NewOpenAIError(bodyErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError),
+		}
+	}
+	if upstreamModelTest {
+		if isStream && (!info.StreamStatus.IsNormalEnd() || info.StreamStatus.HasErrors()) {
+			return testResult{context: c, localErr: errors.New("model test stream ended with errors")}
+		}
+		if err := validateUpstreamModelTestResponse(relayFormat, respBody, isStream); err != nil {
+			return testResult{context: c, localErr: err}
 		}
 	}
 	var generatedResponse string
@@ -884,7 +911,9 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 	if recordSample {
 		model.UpdateCachedChannelTestTTFT(channel.Id, float64(ttftMs))
 	}
-	if prompt == "" {
+	if upstreamModelTest {
+		common.SysLog(fmt.Sprintf("upstream model auto-sync test passed: channel_id=%d model=%q", channel.Id, testModel))
+	} else if prompt == "" {
 		common.SysLog(fmt.Sprintf("testing channel #%d, response: \n%s", channel.Id, string(respBody)))
 	} else {
 		common.SysLog(fmt.Sprintf(

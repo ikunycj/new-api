@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
@@ -928,6 +929,38 @@ func (channel *Channel) Update(fields ...string) error {
 		}
 		return channel.UpdateAbilities(tx)
 	})
+}
+
+// SaveUpstreamModelSync locks only for the write. Model tests can take minutes,
+// during which the administrator may edit the channel or turn off auto-sync.
+func (channel *Channel) SaveUpstreamModelSync(ctx context.Context, models string, settings dto.ChannelOtherSettings) error {
+	var current Channel
+	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockForUpdate(tx).First(&current, channel.Id).Error; err != nil {
+			return err
+		}
+		if current.Status != common.ChannelStatusEnabled || current.ProbeStreamEnabled != channel.ProbeStreamEnabled ||
+			current.Models != channel.Models || current.OtherSettings != channel.OtherSettings ||
+			current.Type != channel.Type || current.GetBaseURL() != channel.GetBaseURL() || current.Key != channel.Key ||
+			current.GetModelMapping() != channel.GetModelMapping() || lo.FromPtr(current.Setting) != lo.FromPtr(channel.Setting) ||
+			lo.FromPtr(current.ParamOverride) != lo.FromPtr(channel.ParamOverride) || lo.FromPtr(current.HeaderOverride) != lo.FromPtr(channel.HeaderOverride) ||
+			lo.FromPtr(current.OpenAIOrganization) != lo.FromPtr(channel.OpenAIOrganization) || current.Other != channel.Other {
+			return errors.New("channel configuration changed during upstream model tests")
+		}
+		current.SetOtherSettings(settings)
+		if current.Models == models {
+			return tx.Model(&current).Update("settings", current.OtherSettings).Error
+		}
+		current.Models = models
+		if err := tx.Select("models", "settings").Updates(&current).Error; err != nil {
+			return err
+		}
+		return current.UpdateAbilities(tx)
+	})
+	if err == nil {
+		*channel = current
+	}
+	return err
 }
 
 func (channel *Channel) UpdateResponseTime(responseTime int64) {

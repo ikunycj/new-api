@@ -1,6 +1,6 @@
 # 渠道设置
 
-渠道的 `setting` 保存格式化、思考内容转换、代理等通用设置；`other_settings` 保存厂商特定选项和可选请求字段的透传策略。两者是不同的 JSON 字段，不能混用。
+渠道的 `setting` 保存格式化、思考内容转换、代理等通用设置。`settings` 保存厂商特定选项、可选请求字段的透传策略和上游模型同步设置。两者是不同的 JSON 字段，不能混用。
 
 字段定义见 [ChannelSettings / ChannelOtherSettings](../../relaykit/dto/channel_settings.go)，持久化入口见 [渠道模型](../../model/channel.go)。
 
@@ -26,9 +26,15 @@
 
 ## 其他设置
 
-`other_settings` 中包括 `azure_responses_version`、`vertex_key_type`、`aws_key_type`、`allow_service_tier`、`disable_store` 和上游模型同步选项等。按对应渠道类型和管理界面填写，完整字段以 DTO 为准。
+`settings` 中包括 `azure_responses_version`、`vertex_key_type`、`aws_key_type`、`allow_service_tier`、`disable_store` 和上游模型同步选项等。按对应渠道类型和管理界面填写，完整字段以 DTO 为准。
 
 可选字段的过滤与透传见 [Relay 请求字段处理](../../relay/common/relay_info.go)。自动探测使用独立的路由策略设置，见 [自动探测](probes.md)。
+
+### 自动同步上游模型
+
+在「编辑渠道 → 高级设置 → 检测上游模型设置」中同时开启检测和自动同步后，定时任务会逐个测试待新增的模型。已在渠道中、已由模型映射覆盖或已忽略的模型会跳过。每个模型每轮先测试 1 次，失败后最多重试 3 次，成功即停止。只有通过的模型会加入渠道并启用路由。失败的模型留在待处理列表，下轮检测时仍符合条件就会重新测试。
+
+测试会调用上游接口，可能产生费用。识别为生图模型时会请求生成一张图片，收到图片链接或图片数据才算成功。未配置价格的新模型使用系统已有的估算规则记录测试用量。测试结果不更新渠道健康探测样本。手动检测仍只列出变更，手动应用和移除模型的流程保持不变。
 
 ## 协议转换与提示词缓存
 

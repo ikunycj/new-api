@@ -45,8 +45,9 @@ type OpenAIModel struct {
 		Group              string `json:"group"`
 		IsBlocking         bool   `json:"is_blocking"`
 	} `json:"permission"`
-	Root   string `json:"root"`
-	Parent string `json:"parent"`
+	Root                   string                  `json:"root"`
+	Parent                 string                  `json:"parent"`
+	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types,omitempty"`
 }
 
 type OpenAIModelsResponse struct {
@@ -346,7 +347,7 @@ func FetchUpstreamModels(c *gin.Context) {
 		return
 	}
 
-	ids, err := fetchChannelUpstreamModelIDs(channel)
+	models, err := fetchChannelUpstreamModels(channel)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -358,7 +359,7 @@ func FetchUpstreamModels(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    ids,
+		"data":    models.ids,
 	})
 }
 

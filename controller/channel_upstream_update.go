@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -16,15 +18,19 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/gemini"
 	"github.com/QuantumNous/new-api/relay/channel/ollama"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/model_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
+	"github.com/tidwall/gjson"
 )
 
 const (
 	channelUpstreamModelUpdateTaskDefaultIntervalMinutes  = 30
 	channelUpstreamModelUpdateTaskBatchSize               = 100
+	channelUpstreamModelTestMaxRetries                    = 3
 	channelUpstreamModelUpdateMinCheckIntervalSeconds     = 300
 	channelUpstreamModelUpdateNotifySuppressWindowSeconds = 86400
 	channelUpstreamModelUpdateNotifyMaxChannelDetails     = 8
@@ -38,14 +44,19 @@ var channelUpstreamModelUpdateSelectFields = []string{
 	"type",
 	"key",
 	"status",
+	"created_time",
 	"base_url",
+	"OpenAIOrganization",
+	"probe_stream_enabled",
 	"models",
 	"model_mapping",
+	"status_code_mapping",
 	"settings",
 	"setting",
 	"other",
 	"tag",
 	"channel_info",
+	"param_override",
 	"header_override",
 }
 
@@ -227,18 +238,9 @@ func collectPendingUpstreamModelChangesFromModels(
 	return normalizeModelNames(pendingAdd), normalizeModelNames(pendingRemove)
 }
 
-func collectPendingUpstreamModelChanges(channel *model.Channel, settings dto.ChannelOtherSettings) (pendingAddModels []string, pendingRemoveModels []string, err error) {
-	upstreamModels, err := fetchChannelUpstreamModelIDs(channel)
-	if err != nil {
-		return nil, nil, err
-	}
-	pendingAddModels, pendingRemoveModels = collectPendingUpstreamModelChangesFromModels(
-		channel.GetModels(),
-		upstreamModels,
-		settings.UpstreamModelUpdateIgnoredModels,
-		normalizeChannelModelMapping(channel),
-	)
-	return pendingAddModels, pendingRemoveModels, nil
+type upstreamModelList struct {
+	ids         []string
+	imageModels map[string]bool
 }
 
 func getUpstreamModelUpdateMinCheckIntervalSeconds() int64 {
@@ -252,7 +254,7 @@ func getUpstreamModelUpdateMinCheckIntervalSeconds() int64 {
 	return interval
 }
 
-func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
+func fetchChannelUpstreamModels(channel *model.Channel) (*upstreamModelList, error) {
 	baseURL := constant.ChannelBaseURLs[channel.Type]
 	if channel.GetBaseURL() != "" {
 		baseURL = channel.GetBaseURL()
@@ -264,9 +266,10 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		return normalizeModelNames(lo.Map(models, func(item ollama.OllamaModel, _ int) string {
+		ids := lo.Map(models, func(item ollama.OllamaModel, _ int) string {
 			return item.Name
-		})), nil
+		})
+		return &upstreamModelList{ids: normalizeModelNames(ids)}, nil
 	}
 
 	if channel.Type == constant.ChannelTypeGemini {
@@ -279,7 +282,7 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		return normalizeModelNames(models), nil
+		return &upstreamModelList{ids: normalizeModelNames(models)}, nil
 	}
 
 	var url string
@@ -329,14 +332,16 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 		return nil, err
 	}
 
-	ids := lo.Map(result.Data, func(item OpenAIModel, _ int) string {
-		if channel.Type == constant.ChannelTypeGemini {
-			return strings.TrimPrefix(item.ID, "models/")
+	list := &upstreamModelList{imageModels: make(map[string]bool)}
+	for _, item := range result.Data {
+		name := strings.TrimSpace(item.ID)
+		list.ids = append(list.ids, name)
+		if slices.Contains(item.SupportedEndpointTypes, constant.EndpointTypeImageGeneration) {
+			list.imageModels[name] = true
 		}
-		return item.ID
-	})
-
-	return normalizeModelNames(ids), nil
+	}
+	list.ids = normalizeModelNames(list.ids)
+	return list, nil
 }
 
 func updateChannelUpstreamModelSettings(channel *model.Channel, settings dto.ChannelOtherSettings, updateModels bool) error {
@@ -349,7 +354,142 @@ func updateChannelUpstreamModelSettings(channel *model.Channel, settings dto.Cha
 		Update("settings", channel.OtherSettings).Error
 }
 
+type upstreamModelTestKey struct{}
+
+func validateUpstreamModelTestResponse(format types.RelayFormat, body []byte, stream bool) error {
+	if stream {
+		completed := false
+		for line := range bytes.Lines(body) {
+			data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+			if !ok {
+				continue
+			}
+			event := gjson.ParseBytes(bytes.TrimSpace(data))
+			switch event.Get("type").String() {
+			case "error", "response.failed", "response.incomplete", "response.cancelled", "response.canceled":
+				return errors.New("model test stream reported failure")
+			case "response.completed", "response.done":
+				if status := event.Get("response.status").String(); status != "" && status != "completed" {
+					return fmt.Errorf("model test response status: %s", status)
+				}
+				completed = format == types.RelayFormatOpenAIResponses
+			}
+			if format == types.RelayFormatOpenAI {
+				switch event.Get("choices.0.finish_reason").String() {
+				case "error":
+					return errors.New("chat completion stream reported failure")
+				case "stop", "length", "tool_calls", "function_call":
+					completed = true
+				}
+			}
+		}
+		if !completed {
+			return errors.New("model test stream did not complete")
+		}
+		return nil
+	}
+	switch format {
+	case types.RelayFormatOpenAIImage:
+		for _, field := range gjson.GetManyBytes(body, "data.0.url", "data.0.b64_json") {
+			if field.Type == gjson.String && strings.TrimSpace(field.Str) != "" {
+				return nil
+			}
+		}
+		return errors.New("image generation returned no image")
+	case types.RelayFormatGemini:
+		var response dto.GeminiChatResponse
+		if err := common.Unmarshal(body, &response); err != nil {
+			return err
+		}
+		for _, candidate := range response.Candidates {
+			for _, part := range candidate.Content.Parts {
+				image := part.InlineData
+				if image != nil && strings.HasPrefix(image.MimeType, "image/") && strings.TrimSpace(image.Data) != "" {
+					return nil
+				}
+			}
+		}
+		return errors.New("Gemini returned no image")
+	case types.RelayFormatOpenAI:
+		choice := gjson.GetBytes(body, "choices.0")
+		if choice.Get("finish_reason").String() == "error" || !choice.Get("message").IsObject() {
+			return errors.New("chat completion returned no successful message")
+		}
+	case types.RelayFormatOpenAIResponses, types.RelayFormatOpenAIResponsesCompaction:
+		if status := gjson.GetBytes(body, "status").String(); status != "" && status != "completed" {
+			return fmt.Errorf("model test response status: %s", status)
+		}
+		if !gjson.GetBytes(body, "output.0").IsObject() {
+			return errors.New("model test returned no output")
+		}
+	case types.RelayFormatEmbedding:
+		if gjson.GetBytes(body, "data.0.embedding.0").Type != gjson.Number {
+			return errors.New("model test returned no embedding")
+		}
+	case types.RelayFormatRerank:
+		if !gjson.GetBytes(body, "results.0").IsObject() {
+			return errors.New("model test returned no rerank results")
+		}
+	}
+	return nil
+}
+
+func (list *upstreamModelList) testEndpoint(channel *model.Channel, name string) (string, bool) {
+	lower := strings.ToLower(name)
+	geminiImage := (strings.Contains(lower, "gemini-") && strings.Contains(lower, "-image")) || strings.Contains(lower, "nano-banana")
+	// Gemini image models use generateContent with IMAGE output. Imagen uses predict.
+	if (channel.Type == constant.ChannelTypeGemini || channel.Type == constant.ChannelTypeVertexAi) &&
+		(geminiImage || model_setting.IsGeminiModelSupportImagine(name)) {
+		return string(constant.EndpointTypeGemini), false
+	}
+	if list.imageModels[name] || slices.Contains(model.GetModelSupportEndpointTypes(name), constant.EndpointTypeImageGeneration) ||
+		common.IsImageGenerationModel(name) || geminiImage || strings.Contains(lower, "gpt-image-") ||
+		strings.Contains(lower, "seedream") || strings.Contains(lower, "grok-imagine-image") ||
+		strings.Contains(lower, "grok-2-image") || strings.HasPrefix(lower, "image-01") ||
+		strings.Contains(lower, "qwen-image") || (channel.Type == constant.ChannelTypeAli && model_setting.IsSyncImageModel(lower)) {
+		return string(constant.EndpointTypeImageGeneration), false
+	}
+	endpoint, path := channelTestEndpoint(channel, name, "")
+	switch path {
+	case "/v1/embeddings":
+		return string(constant.EndpointTypeEmbeddings), false
+	case "/v1/rerank":
+		return string(constant.EndpointTypeJinaRerank), false
+	case "/v1/responses/compact":
+		return endpoint, false
+	}
+	if common.IsOpenAIResponseOnlyModel(name) {
+		endpoint = string(constant.EndpointTypeOpenAIResponse)
+	}
+	return endpoint, shouldUseStreamForAutomaticChannelTest(channel)
+}
+
+func (list *upstreamModelList) testModel(ctx context.Context, channel *model.Channel, userID int, name string) error {
+	// A comma would turn one tested ID into several untested channel models.
+	if strings.Contains(name, ",") {
+		return errors.New("invalid model ID containing a comma")
+	}
+	endpoint, stream := list.testEndpoint(channel, name)
+	ctx, cancel := context.WithTimeout(ctx, channelProbeTimeout)
+	defer cancel()
+	var result testResult
+	for attempt := 0; attempt <= channelUpstreamModelTestMaxRetries; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		result = testChannelWithOrigin(ctx, channel, userID, name, endpoint, stream, model.UsageProbe, "")
+		if result.localErr == nil && result.newAPIError == nil {
+			return ctx.Err()
+		}
+	}
+	if result.localErr != nil {
+		return result.localErr
+	}
+	return result.newAPIError
+}
+
 func checkAndPersistChannelUpstreamModelUpdates(
+	ctx context.Context,
 	channel *model.Channel,
 	settings *dto.ChannelOtherSettings,
 	force bool,
@@ -364,7 +504,7 @@ func checkAndPersistChannelUpstreamModelUpdates(
 		}
 	}
 
-	pendingAddModels, pendingRemoveModels, fetchErr := collectPendingUpstreamModelChanges(channel, *settings)
+	upstream, fetchErr := fetchChannelUpstreamModels(channel)
 	settings.UpstreamModelUpdateLastCheckTime = now
 	if fetchErr != nil {
 		if err = updateChannelUpstreamModelSettings(channel, *settings, false); err != nil {
@@ -373,24 +513,47 @@ func checkAndPersistChannelUpstreamModelUpdates(
 		return false, 0, fetchErr
 	}
 
-	if allowAutoApply && settings.UpstreamModelUpdateAutoSyncEnabled && len(pendingAddModels) > 0 {
-		originModels := normalizeModelNames(channel.GetModels())
-		mergedModels := mergeModelNames(originModels, pendingAddModels)
-		if len(mergedModels) > len(originModels) {
-			channel.Models = strings.Join(mergedModels, ",")
-			autoAdded = len(mergedModels) - len(originModels)
-			modelsChanged = true
-		}
-		settings.UpstreamModelUpdateLastDetectedModels = []string{}
-	} else {
-		settings.UpstreamModelUpdateLastDetectedModels = pendingAddModels
-	}
+	pendingAddModels, pendingRemoveModels := collectPendingUpstreamModelChangesFromModels(
+		channel.GetModels(), upstream.ids, settings.UpstreamModelUpdateIgnoredModels, normalizeChannelModelMapping(channel),
+	)
+	settings.UpstreamModelUpdateLastDetectedModels = pendingAddModels
 	settings.UpstreamModelUpdateLastRemovedModels = pendingRemoveModels
-
-	if err = updateChannelUpstreamModelSettings(channel, *settings, modelsChanged); err != nil {
-		return false, autoAdded, err
+	if !allowAutoApply || !settings.UpstreamModelUpdateAutoSyncEnabled || len(pendingAddModels) == 0 {
+		return false, 0, updateChannelUpstreamModelSettings(channel, *settings, false)
 	}
-	return modelsChanged, autoAdded, nil
+
+	userID, err := resolveChannelTestUserID(nil)
+	if err != nil {
+		return false, 0, err
+	}
+	testCtx := context.WithValue(ctx, upstreamModelTestKey{}, true)
+	var passed []string
+	for _, name := range pendingAddModels {
+		if channel.Type == constant.ChannelTypeAdvancedCustom {
+			routes := settings.AdvancedCustom.SupportedEndpointTypesForModel(name)
+			if len(routes) == 1 && routes[0] == constant.EndpointTypeImageGeneration {
+				upstream.imageModels[name] = true
+			}
+		}
+		testErr := upstream.testModel(testCtx, channel, userID, name)
+		if err := ctx.Err(); err != nil {
+			return false, 0, err
+		}
+		if testErr != nil {
+			common.SysLog(fmt.Sprintf("upstream model auto-sync test failed: channel_id=%d model=%q err=%v", channel.Id, name, testErr))
+			continue
+		}
+		passed = append(passed, name)
+	}
+	nextModels := channel.Models
+	if len(passed) > 0 {
+		nextModels = strings.Join(mergeModelNames(channel.GetModels(), passed), ",")
+		settings.UpstreamModelUpdateLastDetectedModels = subtractModelNames(pendingAddModels, passed)
+	}
+	if err := channel.SaveUpstreamModelSync(ctx, nextModels, *settings); err != nil {
+		return false, 0, err
+	}
+	return len(passed) > 0, len(passed), nil
 }
 
 func refreshChannelRuntimeCache() {
@@ -524,6 +687,9 @@ type upstreamModelUpdateSummary struct {
 // all" trigger calls (force=true, allowAutoApply=false) so it always re-checks
 // and only stages changes for explicit review.
 func runChannelUpstreamModelUpdateTaskOnce(ctx context.Context, force bool, allowAutoApply bool, report func(processed, total int)) upstreamModelUpdateSummary {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	checkedChannels := 0
 	failedChannels := 0
 	failedChannelIDs := make([]int, 0)
@@ -547,19 +713,10 @@ func runChannelUpstreamModelUpdateTaskOnce(ctx context.Context, force bool, allo
 	lastID := 0
 scanLoop:
 	for {
-		if ctx != nil && ctx.Err() != nil {
+		if ctx.Err() != nil {
 			break
 		}
-		var channels []*model.Channel
-		query := model.DB.
-			Select(channelUpstreamModelUpdateSelectFields).
-			Where("status = ?", common.ChannelStatusEnabled).
-			Order("id asc").
-			Limit(channelUpstreamModelUpdateTaskBatchSize)
-		if lastID > 0 {
-			query = query.Where("id > ?", lastID)
-		}
-		err := query.Find(&channels).Error
+		channels, err := findEnabledChannelsAfterID(lastID, channelUpstreamModelUpdateTaskBatchSize)
 		if err != nil {
 			common.SysLog(fmt.Sprintf("upstream model update task query failed: %v", err))
 			break
@@ -573,7 +730,7 @@ scanLoop:
 			if channel == nil {
 				continue
 			}
-			if ctx != nil && ctx.Err() != nil {
+			if ctx.Err() != nil {
 				break scanLoop
 			}
 
@@ -588,8 +745,11 @@ scanLoop:
 			}
 
 			checkedChannels++
-			modelsChanged, autoAdded, err := checkAndPersistChannelUpstreamModelUpdates(channel, &settings, force, allowAutoApply)
+			modelsChanged, autoAdded, err := checkAndPersistChannelUpstreamModelUpdates(ctx, channel, &settings, force, allowAutoApply)
 			if err != nil {
+				if ctx.Err() != nil {
+					break scanLoop
+				}
 				failedChannels++
 				failedChannelIDs = append(failedChannelIDs, channel.Id)
 				common.SysLog(fmt.Sprintf("upstream model update check failed: channel_id=%d channel_name=%s err=%v", channel.Id, channel.Name, err))
@@ -617,14 +777,10 @@ scanLoop:
 			autoAddedModels += autoAdded
 
 			if common.RequestInterval > 0 {
-				if ctx == nil {
-					time.Sleep(common.RequestInterval)
-				} else {
-					select {
-					case <-ctx.Done():
-						break scanLoop
-					case <-time.After(common.RequestInterval):
-					}
+				select {
+				case <-ctx.Done():
+					break scanLoop
+				case <-time.After(common.RequestInterval):
 				}
 			}
 		}
@@ -634,7 +790,7 @@ scanLoop:
 		}
 	}
 
-	if report != nil && (ctx == nil || ctx.Err() == nil) {
+	if report != nil && ctx.Err() == nil {
 		report(int(totalChannels), int(totalChannels)) // mark complete only when the full scan finished
 	}
 
@@ -767,7 +923,7 @@ func DetectChannelUpstreamModelUpdates(c *gin.Context) {
 	}
 
 	settings := channel.GetOtherSettings()
-	modelsChanged, autoAdded, err := checkAndPersistChannelUpstreamModelUpdates(channel, &settings, true, false)
+	modelsChanged, autoAdded, err := checkAndPersistChannelUpstreamModelUpdates(c.Request.Context(), channel, &settings, true, false)
 	if err != nil {
 		common.ApiError(c, err)
 		return

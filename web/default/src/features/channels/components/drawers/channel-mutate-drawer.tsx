@@ -5161,9 +5161,9 @@ export function ChannelMutateDrawer({
                                           {t('Auto Sync Upstream Models')}
                                         </FormLabel>
                                         <FormDescription>
-                                          {t(
-                                            'Automatically sync model list when upstream changes are detected'
-                                          )}
+                                          定时检测时只添加测试通过的新模型。每个模型每轮最多重试
+                                          3
+                                          次。测试会调用上游接口（含生图），可能产生费用。
                                         </FormDescription>
                                       </div>
                                       <FormControl>
