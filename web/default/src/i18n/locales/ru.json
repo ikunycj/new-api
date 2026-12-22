@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Associate an enabled channel and check the group model allowlist to run a test.": "Привяжите активный канал и проверьте список разрешённых моделей группы, чтобы запустить тест.",
+    "Could not load the default IQ test": "Не удалось загрузить тест IQ по умолчанию",
+    "Could not run the default IQ test": "Не удалось запустить тест IQ по умолчанию",
+    "Could not save the IQ test result in this browser": "Не удалось сохранить результат IQ-теста в этом браузере",
+    "Default IQ test": "Тест IQ по умолчанию",
+    "Default IQ test result": "Результат теста IQ по умолчанию",
+    "Enable scheduled tests to show this group and its default IQ test in the console.": "Включите запланированные тесты, чтобы эта группа и её тест IQ по умолчанию отображались в консоли.",
+    "No default IQ test selected": "Тест IQ по умолчанию не выбран",
+    "Run a test and save the group to publish its result. Turning this off keeps the selected result.": "Запустите тест и сохраните группу, чтобы опубликовать результат. При отключении этого параметра выбранный результат сохранится.",
+    "Save the group and associate a channel before running a default IQ test.": "Перед запуском теста IQ по умолчанию сохраните группу и привяжите канал.",
+    "Save the group to publish this result.": "Сохраните группу, чтобы опубликовать этот результат.",
+    "Show default IQ test in the console": "Показывать тест IQ по умолчанию в консоли",
+    "Your latest result is saved only in this browser for 30 days and takes priority over the group default.": "Последний результат хранится только в этом браузере в течение 30 дней и имеет приоритет над результатом группы по умолчанию.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

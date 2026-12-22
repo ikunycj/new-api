@@ -733,6 +733,7 @@ export async function getPricingGroups(): Promise<{
   message?: string
   data?: string[]
   display_names?: Record<string, string>
+  group_remarks?: Record<string, string>
   group_tags?: Record<string, PricingGroupTag[]>
 }> {
   const res = await api.get('/api/group/pricing-groups')

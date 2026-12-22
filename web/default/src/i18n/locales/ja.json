@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Associate an enabled channel and check the group model allowlist to run a test.": "有効なチャネルを関連付け、グループのモデル許可リストを確認してからテストを実行してください。",
+    "Could not load the default IQ test": "デフォルトのIQテストを読み込めませんでした",
+    "Could not run the default IQ test": "デフォルトのIQテストを実行できませんでした",
+    "Could not save the IQ test result in this browser": "このブラウザーにIQテスト結果を保存できませんでした",
+    "Default IQ test": "デフォルトのIQテスト",
+    "Default IQ test result": "デフォルトのIQテスト結果",
+    "Enable scheduled tests to show this group and its default IQ test in the console.": "スケジュールテストを有効にすると、このグループとデフォルトのIQテストがコンソールに表示されます。",
+    "No default IQ test selected": "デフォルトのIQテストが選択されていません",
+    "Run a test and save the group to publish its result. Turning this off keeps the selected result.": "テストを実行してグループを保存すると、結果が公開されます。オフにすると選択した結果が保持されます。",
+    "Save the group and associate a channel before running a default IQ test.": "デフォルトのIQテストを実行する前に、グループを保存してチャネルを関連付けてください。",
+    "Save the group to publish this result.": "この結果を公開するにはグループを保存してください。",
+    "Show default IQ test in the console": "デフォルトのIQテストをコンソールに表示",
+    "Your latest result is saved only in this browser for 30 days and takes priority over the group default.": "最新の結果はこのブラウザーにのみ30日間保存され、グループのデフォルト結果より優先されます。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

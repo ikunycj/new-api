@@ -57,6 +57,8 @@ export type PricingGroupCatalog = {
     retry_times: number
     strategy_id: string
     model_allowlist: string[] | null
+    show_default_iq_test: boolean
+    default_iq_test_id: number | null
   }[]
   strategies: Record<string, PricingGroupRoutingStrategy>
 }

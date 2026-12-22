@@ -49,6 +49,7 @@ export function GroupTag(props: {
 type GroupTagsProps = {
   tags?: PricingGroupTag[]
   selectedIds?: number[]
+  inlineLimit?: number
   className?: string
 }
 
@@ -62,7 +63,8 @@ export function GroupTags(props: GroupTagsProps) {
 
 function GroupTagStrip(props: GroupTagsProps & { tags: PricingGroupTag[] }) {
   const { t } = useTranslation()
-  const [visible, setVisible] = useState(props.tags.length)
+  const [capacity, setCapacity] = useState(props.tags.length)
+  const [expanded, setExpanded] = useState(false)
   const tags = useMemo(() => {
     const selected = new Set(props.selectedIds)
     const ordered = selected.size
@@ -103,7 +105,7 @@ function GroupTagStrip(props: GroupTagsProps & { tags: PricingGroupTag[] }) {
             count++
           }
         }
-        setVisible(count)
+        setCapacity(count)
       }
       const observer = new ResizeObserver(update)
       observer.observe(container)
@@ -115,8 +117,49 @@ function GroupTagStrip(props: GroupTagsProps & { tags: PricingGroupTag[] }) {
     [tags]
   )
 
+  const visible = Math.min(capacity, props.inlineLimit ?? tags.length)
   const hidden = tags.length - visible
   const title = t('All group tags · {{total}}', { total: tags.length })
+  const measurement = (
+    <span
+      aria-hidden='true'
+      className='invisible relative inline-flex shrink-0 gap-1'
+    >
+      {tags}
+      <span className={cn(counterClass, 'absolute start-0')}>
+        +{Math.max(1, hidden)}
+      </span>
+    </span>
+  )
+  if (props.inlineLimit !== undefined) {
+    return (
+      <span
+        className={cn('relative flex min-w-0 flex-wrap gap-1', props.className)}
+      >
+        <span
+          ref={measure}
+          className='pointer-events-none absolute inset-x-0 flex overflow-hidden'
+        >
+          {measurement}
+        </span>
+        {expanded ? tags : tags.slice(0, visible)}
+        {hidden > 0 && (
+          <button
+            type='button'
+            className={cn(
+              counterClass,
+              'hover:text-foreground focus-visible:ring-ring focus-visible:ring-2'
+            )}
+            aria-label={expanded ? t('Collapse') : title}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? t('Collapse') : `+${hidden}`}
+          </button>
+        )}
+      </span>
+    )
+  }
   return (
     <span
       ref={measure}
@@ -125,15 +168,7 @@ function GroupTagStrip(props: GroupTagsProps & { tags: PricingGroupTag[] }) {
         props.className
       )}
     >
-      <span
-        aria-hidden='true'
-        className='invisible relative inline-flex shrink-0 gap-1'
-      >
-        {tags}
-        <span className={cn(counterClass, 'absolute start-0')}>
-          +{Math.max(1, hidden)}
-        </span>
-      </span>
+      {measurement}
       {hidden > 0 ? (
         <Popover>
           <PopoverTrigger

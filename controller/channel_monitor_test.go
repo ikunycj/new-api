@@ -86,7 +86,10 @@ func TestGroupStatusCustomModelPostgres(t *testing.T) {
 	require.NoError(t, common.Unmarshal(iq.Body.Bytes(), &result))
 	require.True(t, result.Success, iq.Body.String())
 	require.Equal(t, model.IQTestSucceeded, result.Data.Result.Status)
-	require.Positive(t, result.Data.Result.ID)
+	require.Zero(t, result.Data.Result.ID)
+	var runCount int64
+	require.NoError(t, db.Model(&model.ChannelIQTestRun{}).Count(&runCount).Error)
+	assert.Zero(t, runCount)
 	assert.Equal(t, "gpt-4o", result.Data.Result.TestModel)
 	assert.Equal(t, "pelican", result.Data.Result.Engine)
 	require.Len(t, transport.snapshot(), 2)
@@ -103,11 +106,32 @@ func TestGroupStatusCustomModelPostgres(t *testing.T) {
 	require.Len(t, catalog.Data.Items, 1)
 	item := catalog.Data.Items[0]
 	assert.Equal(t, "gpt-default", item.TestModel)
-	require.NotNil(t, item.LatestIQTest)
-	assert.Equal(t, result.Data.Result.ID, item.LatestIQTest.ID)
-	assert.Equal(t, "gpt-4o", item.LatestIQTest.TestModel)
+	assert.Nil(t, item.LatestIQTest)
 	assert.NotContains(t, status.Body.String(), `"html"`)
 
+	// The administrator runs a separate preview. Only saving its ID publishes it.
+	groupID := strconv.Itoa(monitor.PricingGroupID)
+	adminPath := "/api/option/pricing-groups/" + groupID + "/iq-test"
+	admin := httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(admin)
+	c.Set("id", userID)
+	c.Params = gin.Params{{Key: "id", Value: groupID}}
+	c.Request = httptest.NewRequest(http.MethodPost, adminPath, strings.NewReader(body))
+	RunPricingGroupIQTest(c)
+	var adminResult struct {
+		Success bool
+		Data    struct{ Result groupStatusIQTestRunResponse }
+	}
+	require.NoError(t, common.Unmarshal(admin.Body.Bytes(), &adminResult))
+	require.True(t, adminResult.Success, admin.Body.String())
+	require.Positive(t, adminResult.Data.Result.ID)
+	assert.Equal(t, result.Data.Result.HTML, adminResult.Data.Result.HTML)
+	var savedRun model.ChannelIQTestRun
+	require.NoError(t, db.First(&savedRun, adminResult.Data.Result.ID).Error)
+	assert.Equal(t, model.IQTestSourceGroupDefault, savedRun.Source)
+	assert.Nil(t, savedRun.MonitorID)
+	require.NotNil(t, savedRun.PricingGroupID)
+	assert.Equal(t, monitor.PricingGroupID, *savedRun.PricingGroupID)
 	detail := httptest.NewRecorder()
 	c, _ = gin.CreateTestContext(detail)
 	c.Set("id", viewer.Id)
@@ -117,13 +141,53 @@ func TestGroupStatusCustomModelPostgres(t *testing.T) {
 	GetLatestGroupStatusIQTest(c)
 	var latest struct {
 		Success bool
-		Data    struct{ Result groupStatusIQTestRunResponse }
+		Data    struct{ Result *groupStatusIQTestRunResponse }
 	}
 	require.NoError(t, common.Unmarshal(detail.Body.Bytes(), &latest))
 	require.True(t, latest.Success, detail.Body.String())
-	assert.Equal(t, result.Data.Result.ID, latest.Data.Result.ID)
+	assert.Nil(t, latest.Data.Result)
+	require.NoError(t, db.Table("pricing_groups").Where("id = ?", monitor.PricingGroupID).
+		Updates(map[string]any{"default_iq_test_id": adminResult.Data.Result.ID, "show_default_iq_test": true}).Error)
+	require.NoError(t, db.Create(&model.Ability{Group: channel.Group, Model: "embedding", ChannelId: channel.Id, Enabled: true}).Error)
+	adminGet := httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(adminGet)
+	c.Set("id", userID)
+	c.Params = gin.Params{{Key: "id", Value: groupID}}
+	c.Request = httptest.NewRequest(http.MethodGet, adminPath, nil)
+	GetPricingGroupIQTest(c)
+	var adminCatalog struct {
+		Success bool
+		Data    struct {
+			Result     *groupStatusIQTestRunResponse
+			TestModels []string `json:"test_models"`
+		}
+	}
+	require.NoError(t, common.Unmarshal(adminGet.Body.Bytes(), &adminCatalog))
+	require.True(t, adminCatalog.Success, adminGet.Body.String())
+	require.NotNil(t, adminCatalog.Data.Result)
+	assert.Equal(t, adminResult.Data.Result.ID, adminCatalog.Data.Result.ID)
+	assert.Equal(t, []string{"gpt-4o", "gpt-default"}, adminCatalog.Data.TestModels)
+	detail = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(detail)
+	c.Set("id", viewer.Id)
+	c.Params = gin.Params{{Key: "id", Value: id}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/group-status/"+id+"/iq-test/latest", nil)
+	GetLatestGroupStatusIQTest(c)
+	require.NoError(t, common.Unmarshal(detail.Body.Bytes(), &latest))
+	require.NotNil(t, latest.Data.Result)
+	assert.Equal(t, adminResult.Data.Result.ID, latest.Data.Result.ID)
 	assert.Equal(t, "gpt-4o", latest.Data.Result.TestModel)
 	assert.Equal(t, transport.reply, latest.Data.Result.HTML)
+	status = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(status)
+	c.Set("id", viewer.Id)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/group-status/", nil)
+	GetGroupStatus(c)
+	require.NoError(t, common.Unmarshal(status.Body.Bytes(), &catalog))
+	require.Len(t, catalog.Data.Items, 1)
+	require.NotNil(t, catalog.Data.Items[0].LatestIQTest)
+	assert.Equal(t, adminResult.Data.Result.ID, catalog.Data.Items[0].LatestIQTest.ID)
+	assert.NotContains(t, status.Body.String(), `"html"`)
 
 	for _, table := range []any{&model.ChannelMonitorHistory{}, &model.ChannelProbeState{}} {
 		var count int64

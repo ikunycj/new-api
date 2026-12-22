@@ -110,6 +110,7 @@ type groupReferenceFixture struct {
 	ID        int
 	Name      string
 	DeletedAt gorm.DeletedAt
+	ratio_setting.PricingGroupIQTestDefault
 }
 
 func (groupReferenceFixture) TableName() string { return "pricing_groups" }

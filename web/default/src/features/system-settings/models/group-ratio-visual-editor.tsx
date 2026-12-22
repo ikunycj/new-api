@@ -29,7 +29,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import i18next from 'i18next'
 import { GripVertical } from 'lucide-react'
 import { useState, useRef, useMemo, memo } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -91,6 +91,8 @@ import {
 } from '@/features/channel-monitors/lib/schema'
 import type {
   ChannelMonitor,
+  GroupIQTestEngine,
+  GroupIQTestResult,
   PricingGroupMetrics,
 } from '@/features/channel-monitors/types'
 import { CHANNEL_TYPE_OPTIONS } from '@/features/channels/constants'
@@ -105,9 +107,14 @@ import type { PricingGroupTag } from '@/lib/group-tags'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
-import { getPricingGroupAvailableModels } from '../api'
+import {
+  getPricingGroupAvailableModels,
+  getPricingGroupIQTest,
+  runPricingGroupIQTest,
+} from '../api'
 import { usePricingGroupChange } from '../hooks/use-pricing-group-catalog'
 import type { PricingGroupCatalog } from '../types'
+import { DefaultIQTestSection } from './default-iq-test-section'
 import { PricingGroupModelAllowlistField } from './pricing-group-model-allowlist-field'
 import { PricingGroupTagField } from './pricing-group-tag-field'
 import {
@@ -128,6 +135,8 @@ type GroupPricingRow = {
   retryMode: PricingGroupRetryMode
   retryTimes: string
   strategyId: string
+  showDefaultIQTest: boolean
+  defaultIQTestId: number | null
 }
 
 type PricingGroupType = 'normal' | 'subscription'
@@ -202,6 +211,8 @@ function editorStateFromCatalog(
       retryTimes: String(group.retry_times),
       strategyId: group.strategy_id,
       modelAllowlist: group.model_allowlist,
+      showDefaultIQTest: group.show_default_iq_test,
+      defaultIQTestId: group.default_iq_test_id,
     })),
     strategies: strategyDraftsFromConfiguration(catalog),
   }
@@ -224,6 +235,8 @@ function serializeGroup(
       row.retryMode === 'fixed' ? normalizeRetryTimes(row.retryTimes) : 0,
     strategy_id: row.strategyId,
     model_allowlist: row.modelAllowlist,
+    show_default_iq_test: row.showDefaultIQTest,
+    default_iq_test_id: row.defaultIQTestId,
   }
 }
 
@@ -347,6 +360,8 @@ export function GroupRatioVisualEditor({
       retryMode: 'follow_channels',
       retryTimes: '0',
       strategyId: currentStrategies[0]?.id ?? '',
+      showDefaultIQTest: false,
+      defaultIQTestId: null,
     })
   }
 
@@ -796,10 +811,10 @@ export function GroupRatioVisualEditor({
           isSaving={isSaving}
           isSaveDisabled={isSaving || !!groupError}
           saveError={groupError || saveError}
-          onSave={(monitor) => {
+          onSave={(defaultIQTestId, monitor) => {
             save.mutate({
               kind: 'group',
-              group: serializeGroup(detailRow),
+              group: serializeGroup({ ...detailRow, defaultIQTestId }),
               monitor,
             })
           }}
@@ -1113,7 +1128,8 @@ type GroupDetailSheetProps = {
       | 'ratio'
       | 'retryMode'
       | 'strategyId'
-      | 'retryTimes',
+      | 'retryTimes'
+      | 'showDefaultIQTest',
     value: string | boolean | number
   ) => void
   onModelAllowlistChange: (models: string[] | null) => void
@@ -1123,7 +1139,10 @@ type GroupDetailSheetProps = {
   isSaving: boolean
   isSaveDisabled: boolean
   saveError?: string
-  onSave: (monitor?: ChannelMonitorFormValues) => void
+  onSave: (
+    defaultIQTestId: number | null,
+    monitor?: ChannelMonitorFormValues
+  ) => void
 }
 
 function GroupDetailSheet(props: GroupDetailSheetProps) {
@@ -1147,12 +1166,32 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
       : channelMonitorFormDefaults,
   })
   const { isDirty } = monitorForm.formState
+  const scheduled = useWatch({ control: monitorForm.control, name: 'enabled' })
+  const [draft, setDraft] = useState<GroupIQTestResult | null>(null)
+  const savedIQ = useQuery({
+    queryKey: [
+      'pricing-group-iq-test',
+      props.row.id,
+      props.row.defaultIQTestId,
+    ],
+    queryFn: () => getPricingGroupIQTest(props.row.id),
+    enabled: props.isPersisted,
+    retry: false,
+  })
+  const iqTest = useMutation({
+    mutationFn: (input: { engine: GroupIQTestEngine; model: string }) =>
+      runPricingGroupIQTest(props.row.id, input.engine, input.model),
+    onSuccess: setDraft,
+    onError: (error) =>
+      toast.error(error.message || t('Could not run the default IQ test')),
+  })
   function submit() {
+    const resultId = draft?.id ?? props.row.defaultIQTestId
     if (!isDirty) {
-      props.onSave()
+      props.onSave(resultId)
       return
     }
-    void monitorForm.handleSubmit((values) => props.onSave(values))()
+    void monitorForm.handleSubmit((values) => props.onSave(resultId, values))()
   }
 
   return (
@@ -1334,6 +1373,27 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
               allowlist={props.row.modelAllowlist}
             />
           )}
+          <Separator />
+          <DefaultIQTestSection
+            groupId={props.row.id}
+            groupName={displayName}
+            enabled={props.row.showDefaultIQTest}
+            onEnabledChange={(enabled) =>
+              props.onChange('showDefaultIQTest', enabled)
+            }
+            saved={savedIQ.data?.result}
+            scheduled={scheduled}
+            defaultModel={monitor?.test_model}
+            models={(savedIQ.data?.test_models ?? []).filter(
+              (name) =>
+                !props.row.modelAllowlist ||
+                props.row.modelAllowlist.includes(name)
+            )}
+            modelsStatus={savedIQ.status}
+            draft={draft}
+            running={iqTest.isPending ? iqTest.variables.engine : null}
+            onRun={iqTest.mutate}
+          />
         </div>
         {props.saveError && (
           <p
@@ -1355,7 +1415,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
           <Button
             type='button'
             onClick={submit}
-            disabled={props.isSaveDisabled}
+            disabled={props.isSaveDisabled || iqTest.isPending}
           >
             {props.isSaving ? t('Saving…') : t('Save group')}
           </Button>

@@ -35,6 +35,7 @@ type PricingGroupEntry struct {
 	StrategyID     string                  `json:"strategy_id"`
 	ModelAllowlist []string                `json:"model_allowlist"`
 	Monitor        *ChannelMonitorSettings `json:"monitor,omitempty"`
+	ratio_setting.PricingGroupIQTestDefault
 }
 
 func LoadPricingGroupCatalog() (*PricingGroupCatalog, error) {
@@ -63,7 +64,8 @@ func pricingGroupCatalog(cfg *ratio_setting.PricingGroupConfiguration) *PricingG
 			TagIDs:    tagIDs,
 			GroupType: cfg.GroupTypes[key], LogoType: cfg.GroupLogoTypes[key], Ratio: &ratio, Enabled: &enabled,
 			RetryMode: policy.Mode, RetryTimes: policy.RetryTimes, StrategyID: cfg.RoutingStrategyBindings[key],
-			ModelAllowlist: cfg.GroupModelAllowlist[key],
+			ModelAllowlist:            cfg.GroupModelAllowlist[key],
+			PricingGroupIQTestDefault: cfg.GroupIQTestDefaults[key],
 		})
 	}
 	return catalog
@@ -95,7 +97,8 @@ func SavePricingGroup(entry PricingGroupEntry) (*PricingGroupCatalog, error) {
 		return nil, errors.New("重试模式无效")
 	}
 	row := PricingGroup{
-		Name: name, Description: description, GroupType: entry.GroupType, LogoType: entry.LogoType,
+		PricingGroupIQTestDefault: entry.PricingGroupIQTestDefault,
+		Name:                      name, Description: description, GroupType: entry.GroupType, LogoType: entry.LogoType,
 		Enabled: *entry.Enabled, Ratio: *entry.Ratio, RetryMode: entry.RetryMode, RetryTimes: entry.RetryTimes,
 		StrategyID: strings.TrimSpace(entry.StrategyID),
 	}
@@ -111,6 +114,17 @@ func SavePricingGroup(entry PricingGroupEntry) (*PricingGroupCatalog, error) {
 		row.ModelAllowlist = &value
 	}
 	return persistPricingGroups(func(tx *gorm.DB) error {
+		if entry.DefaultIQTestID != nil {
+			var count int64
+			if err := tx.Model(&ChannelIQTestRun{}).
+				Where("id = ? AND pricing_group_id = ? AND source = ?", *entry.DefaultIQTestID, entry.ID, IQTestSourceGroupDefault).
+				Count(&count).Error; err != nil {
+				return err
+			}
+			if count == 0 {
+				return errors.New("默认智商记录必须是本分组的管理员测试结果")
+			}
+		}
 		if entry.ID != 0 {
 			if err := checkPricingGroupBinding(tx, entry.ID, row.GroupType); err != nil {
 				return err
@@ -133,7 +147,7 @@ func SavePricingGroup(entry PricingGroupEntry) (*PricingGroupCatalog, error) {
 		} else {
 			row.Id = entry.ID
 			if err := tx.Model(&PricingGroup{}).Where("id = ?", entry.ID).
-				Select("name", "description", "group_type", "logo_type", "enabled", "ratio", "retry_mode", "retry_times", "strategy_id", "model_allowlist").Updates(&row).Error; err != nil {
+				Select("name", "description", "group_type", "logo_type", "enabled", "ratio", "retry_mode", "retry_times", "strategy_id", "model_allowlist", "show_default_iq_test", "default_iq_test_id").Updates(&row).Error; err != nil {
 				return err
 			}
 		}

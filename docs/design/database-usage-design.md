@@ -81,6 +81,18 @@ PostgreSQL 测试使用单独的 `TEST_POSTGRES_DSN`，缺少该变量时相关�
 
 新库通过 `CreateMainSchema` 初始化，使用 `channel_monitors.enabled` 同时控制定时测试和用户控制台展示。旧主库如有 `channel_monitors.visible`，请先停止写入、验证备份可恢复，并核对原本启用但隐藏的监控。执行 [移除监控展示开关](../../scripts/remove-channel-monitor-visible.sql) 后，这些监控会对有权访问相应分组的用户显示。原本停用的监控不再展示，配置和历史保留。日志库无需执行此脚本。
 
+### 默认智商记录与个人结果
+
+分组创建和编辑提供“默认智商记录”开关，初始关闭。管理员在抽屉中选择本组可用模型进行鹈鹕或指纹测试，最后一次返回的结果成为待保存记录。保存分组后发布，取消编辑不改变已发布记录。关闭展示保留选择。新组须先保存并关联启用渠道，才能发起真实路由测试。控制台仍要求该组启用定时测试并有访问权限。
+
+`pricing_groups.show_default_iq_test` 控制共享默认结果的展示，`default_iq_test_id` 指向管理员保存的测试。管理员测试使用 `channel_iq_test_runs.source=group_default`，并通过 `pricing_group_id` 绑定分组。保存分组时校验来源与所属组，用户记录和其他组的结果不能成为默认值。渠道及其结果删除时，默认结果引用通过外键置空。
+
+管理端 `GET /api/option/pricing-groups/:id/iq-test` 返回本组可用于智商测试的模型 `test_models` 和已保存的默认记录 `result`，关闭展示仍可读取。相同路径的 `POST` 接收 `engine` 和 `test_model`，执行并返回尚未发布的记录。两个接口沿用分组配置的超级管理员权限。用户端 `GET /api/group-status/` 的 `latest_iq_test` 和 `GET /api/group-status/:id/iq-test/latest` 只返回开启展示的已发布管理员记录。
+
+用户端 `POST /api/group-status/:id/iq-test` 仍由服务器执行真实测试，结果仅通过响应返回，`id=0`，不写入智商测试历史，也不更新渠道共享健康样本。浏览器按当前登录用户和监控 ID 保存最后一次完整结果，包括动画和分析，自完成时间起保留 30 天。有效个人记录优先于默认结果，到期、清除或损坏后回退默认值。关闭默认展示不影响有效个人记录。浏览器存储失败会提示，并在当前页面保留结果。用量与计费日志、共享测试冷却继续沿用现有机制。
+
+新库初始化和已有库增量升级共用模型定义。主节点启动时由 `MigrateMainSchema` 增加以上字段和外键，现有分组初始关闭默认展示。仅有运行权限的数据库账号需要所有者先完成结构升级。升级不会把历史 `source=group_status` 用户记录提升为默认值，也不删除已有记录或日志。
+
 ## 定价分组 ID 升级
 
 新库由 `CreateMainSchema` 和 `SeedMainDatabase` 初始化。已有独立分组表的主库须先停止所有写入、验证备份可恢复，再用 `psql -v ON_ERROR_STOP=1` 执行 [分组 ID 迁移](../../scripts/migrate-pricing-group-identities.sql)，再执行[移除分组编码](../../scripts/migrate-pricing-group-selectors.sql)。已经有 `code` 和 `deleted_at` 的中间版本只执行第二个脚本。仍使用 options 的旧库先完成上面的独立表迁移。不要在日志库单独执行主库脚本。启动前核对分组数、令牌固定分组与候选顺序、渠道成员、能力、监控和路由。失败时回滚事务。提交后如需回退，停写并从备份恢复主库，再启用原版本。

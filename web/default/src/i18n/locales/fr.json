@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Associate an enabled channel and check the group model allowlist to run a test.": "Associez un canal activé et vérifiez la liste des modèles autorisés du groupe pour lancer un test.",
+    "Could not load the default IQ test": "Impossible de charger le test de QI par défaut",
+    "Could not run the default IQ test": "Impossible d’exécuter le test de QI par défaut",
+    "Could not save the IQ test result in this browser": "Impossible d’enregistrer le résultat du test de QI dans ce navigateur",
+    "Default IQ test": "Test de QI par défaut",
+    "Default IQ test result": "Résultat du test de QI par défaut",
+    "Enable scheduled tests to show this group and its default IQ test in the console.": "Activez les tests planifiés pour afficher ce groupe et son test de QI par défaut dans la console.",
+    "No default IQ test selected": "Aucun test de QI par défaut sélectionné",
+    "Run a test and save the group to publish its result. Turning this off keeps the selected result.": "Exécutez un test et enregistrez le groupe pour publier son résultat. Désactiver cette option conserve le résultat sélectionné.",
+    "Save the group and associate a channel before running a default IQ test.": "Enregistrez le groupe et associez un canal avant d’exécuter un test de QI par défaut.",
+    "Save the group to publish this result.": "Enregistrez le groupe pour publier ce résultat.",
+    "Show default IQ test in the console": "Afficher le test de QI par défaut dans la console",
+    "Your latest result is saved only in this browser for 30 days and takes priority over the group default.": "Votre dernier résultat est enregistré uniquement dans ce navigateur pendant 30 jours et reste prioritaire sur le résultat par défaut du groupe.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

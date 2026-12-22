@@ -359,6 +359,11 @@ func GetGroupStatus(c *gin.Context) {
 		respondChannelMonitorError(c, err)
 		return
 	}
+	defaults, err := model.PublishedGroupIQTestSummaries(c.Request.Context(), groups)
+	if err != nil {
+		respondChannelMonitorError(c, err)
+		return
+	}
 	c.Header("Cache-Control", "private, no-store")
 	items := make([]groupStatusResponse, 0, len(views))
 	for _, view := range views {
@@ -370,16 +375,9 @@ func GetGroupStatus(c *gin.Context) {
 		if item.TestModels == nil {
 			item.TestModels = []string{}
 		}
-		latestIQTest, err := model.LatestGroupStatusChannelIQTestRun(c.Request.Context(), view.Monitor.Id, false)
-		if err != nil {
-			respondChannelMonitorError(c, err)
-			return
-		}
-		if latestIQTest != nil {
-			item.LatestIQTest = &model.ChannelIQTestSummary{
-				ID: latestIQTest.ID, Engine: latestIQTest.Engine, TestModel: latestIQTest.TestModel,
-				CompletedAt: latestIQTest.CompletedAt, Status: latestIQTest.Status, Analysis: latestIQTest.Analysis, ErrorMessage: groupStatusIQTestErrorMessage(latestIQTest.Status),
-			}
+		item.LatestIQTest = defaults[view.Monitor.PricingGroupID]
+		if item.LatestIQTest != nil {
+			item.LatestIQTest.ErrorMessage = groupStatusIQTestErrorMessage(item.LatestIQTest.Status)
 		}
 		items = append(items, item)
 	}
@@ -474,27 +472,19 @@ func groupStatusIQTestRunToResponse(run *model.ChannelIQTestRun) groupStatusIQTe
 	}
 }
 
-func RunGroupStatusIQTest(c *gin.Context) {
-	id, ok := parseChannelMonitorId(c)
-	if !ok {
-		return
-	}
+func parseGroupIQTest(c *gin.Context) (*string, service.ChannelMonitorIQTestRunner) {
 	var request groupStatusIQTestRequest
 	if err := common.DecodeJson(c.Request.Body, &request); err != nil {
-		common.ApiError(c, err)
-		return
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return nil, nil
 	}
 	engine := normalizeChannelIQTestEngine(request.Engine)
 	if engine == "" {
 		common.ApiErrorMsg(c, "无效的智商测试引擎")
-		return
+		return nil, nil
 	}
-	userID := c.GetInt("id")
-	result, err := service.RunUserChannelMonitorIQTest(c.Request.Context(), userID, id, request.TestModel, func(ctx context.Context, channel *model.Channel, monitor *model.ChannelMonitor) (*model.ChannelIQTestRun, error) {
-		testUserID, err := resolveChannelTestUserID(c)
-		if err != nil {
-			return nil, err
-		}
+	testUserID := c.GetInt("id")
+	return request.TestModel, func(ctx context.Context, channel *model.Channel, monitor *model.ChannelMonitor) (*model.ChannelIQTestRun, error) {
 		startedAt := time.Now()
 		var test testResult
 		if engine == channelIQTestEngineFingerprint {
@@ -503,7 +493,51 @@ func RunGroupStatusIQTest(c *gin.Context) {
 			test = testChannelWithPromptEngine(ctx, channel, testUserID, monitor.TestModel, "", false, model.UsageProbe, monitor.PricingGroup, channelIQTestPrompt, engine, common.GetPointer(channelProbeLogGroupRatio))
 		}
 		return test.iqTestRun(channel.Id, monitor.TestModel, engine, time.Since(startedAt))
-	})
+	}
+}
+
+func RunPricingGroupIQTest(c *gin.Context) {
+	groupID, err := strconv.Atoi(c.Param("id"))
+	if err != nil || groupID <= 0 {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	testModel, runner := parseGroupIQTest(c)
+	if runner == nil {
+		return
+	}
+	if testModel == nil {
+		common.ApiErrorI18n(c, i18n.MsgChannelTestModelUnavailable)
+		return
+	}
+	ctx := c.Request.Context()
+	run, err := service.RunAdminPricingGroupIQTest(ctx, groupID, *testModel, runner)
+	if errors.Is(err, service.ErrChannelMonitorTestModelUnavailable) {
+		common.ApiErrorI18n(c, i18n.MsgChannelTestModelUnavailable)
+		return
+	}
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgOperationFailed)
+		return
+	}
+	if err := model.SavePricingGroupIQTest(ctx, groupID, run); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	common.ApiSuccess(c, gin.H{"result": groupStatusIQTestRunToResponse(run)})
+}
+
+func RunGroupStatusIQTest(c *gin.Context) {
+	id, ok := parseChannelMonitorId(c)
+	if !ok {
+		return
+	}
+	testModel, runner := parseGroupIQTest(c)
+	if runner == nil {
+		return
+	}
+	result, err := service.RunUserChannelMonitorIQTest(c.Request.Context(), c.GetInt("id"), id, testModel, runner)
 	if err != nil {
 		if errors.Is(err, service.ErrChannelMonitorTestModelUnavailable) {
 			common.ApiErrorI18n(c, i18n.MsgChannelTestModelUnavailable)
@@ -560,21 +594,36 @@ func GetLatestGroupStatusIQTest(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "monitor not found"})
 		return
 	}
-	run, err := model.LatestGroupStatusChannelIQTestRun(c.Request.Context(), monitor.Id, true)
+	respondPricingGroupIQTest(c, monitor.PricingGroupID, true)
+}
+
+func GetPricingGroupIQTest(c *gin.Context) {
+	groupID, err := strconv.Atoi(c.Param("id"))
+	if err != nil || groupID <= 0 {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	respondPricingGroupIQTest(c, groupID, false)
+}
+
+func respondPricingGroupIQTest(c *gin.Context, groupID int, publishedOnly bool) {
+	run, err := model.GetPricingGroupDefaultIQTest(c.Request.Context(), groupID, publishedOnly)
 	if err != nil {
 		respondChannelMonitorError(c, err)
 		return
 	}
-	if run != nil && ((run.Engine != channelIQTestEnginePelican && run.Engine != channelIQTestEngineFingerprint) ||
-		(run.Status != model.IQTestSucceeded && run.Status != model.IQTestFailed && run.Status != model.IQTestInconclusive)) {
-		common.ApiSuccess(c, gin.H{"result": nil})
-		return
+	data := gin.H{"result": nil}
+	if run != nil {
+		data["result"] = groupStatusIQTestRunToResponse(run)
+	}
+	if !publishedOnly {
+		models, err := service.PricingGroupIQTestModels(groupID)
+		if err != nil {
+			respondChannelMonitorError(c, err)
+			return
+		}
+		data["test_models"] = models
 	}
 	c.Header("Cache-Control", "private, no-store")
-	var response *groupStatusIQTestRunResponse
-	if run != nil {
-		result := groupStatusIQTestRunToResponse(run)
-		response = &result
-	}
-	common.ApiSuccess(c, gin.H{"result": response})
+	common.ApiSuccess(c, data)
 }

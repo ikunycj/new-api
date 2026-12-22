@@ -27,6 +27,8 @@ type PricingGroup struct {
 	RetryTimes     int            `json:"retry_times" gorm:"not null"`
 	StrategyID     string         `json:"strategy_id" gorm:"not null"`
 	ModelAllowlist *string        `json:"-" gorm:"type:jsonb"`
+	ratio_setting.PricingGroupIQTestDefault
+	DefaultIQTest *ChannelIQTestRun `json:"-" gorm:"foreignKey:DefaultIQTestID;constraint:OnDelete:SET NULL"`
 }
 
 // Strategies can be shared or unassigned. Their group bindings live only on
@@ -91,7 +93,8 @@ func loadPricingGroupConfiguration(db *gorm.DB) (*ratio_setting.PricingGroupConf
 		return nil, err
 	}
 	cfg := &ratio_setting.PricingGroupConfiguration{
-		GroupIDs: map[string]int{}, GroupTypes: map[string]string{}, GroupLogoTypes: map[string]int{},
+		GroupIQTestDefaults: make(map[string]ratio_setting.PricingGroupIQTestDefault, len(rows)),
+		GroupIDs:            map[string]int{}, GroupTypes: map[string]string{}, GroupLogoTypes: map[string]int{},
 		GroupRatios: map[string]float64{}, GroupEnabled: map[string]bool{},
 		GroupDisplayNames: map[string]string{}, GroupRemarks: map[string]string{},
 		Tags: tags, GroupTags: map[string][]ratio_setting.PricingGroupTag{},
@@ -103,6 +106,7 @@ func loadPricingGroupConfiguration(db *gorm.DB) (*ratio_setting.PricingGroupConf
 		cfg.GroupOrder = append(cfg.GroupOrder, key)
 		cfg.GroupIDs[key], cfg.GroupTypes[key] = row.Id, row.GroupType
 		cfg.GroupLogoTypes[key] = row.LogoType
+		cfg.GroupIQTestDefaults[key] = row.PricingGroupIQTestDefault
 		cfg.GroupRatios[key], cfg.GroupEnabled[key] = row.Ratio, row.Enabled
 		if row.Name != "" {
 			cfg.GroupDisplayNames[key] = row.Name

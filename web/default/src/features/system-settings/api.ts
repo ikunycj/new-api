@@ -20,6 +20,7 @@ import { isAxiosError } from 'axios'
 import i18next from 'i18next'
 
 import type { ChannelMonitorFormValues } from '@/features/channel-monitors/lib/schema'
+import type { GroupIQTestResult } from '@/features/channel-monitors/types'
 import { api, type ApiRequestConfig } from '@/lib/api'
 import type { PricingGroupTag } from '@/lib/group-tags'
 
@@ -47,6 +48,45 @@ import type {
   UpstreamChannelsResponse,
   UpstreamRatiosResponse,
 } from './types'
+
+export async function getPricingGroupIQTest(id: number) {
+  const res = await api.get<{
+    success: boolean
+    message?: string
+    data: { result: GroupIQTestResult | null; test_models: string[] }
+  }>(`/api/option/pricing-groups/${id}/iq-test`, {
+    skipErrorHandler: true,
+    skipBusinessError: true,
+  })
+  if (!res.data.success) {
+    throw new Error(
+      res.data.message || i18next.t('Could not load the default IQ test')
+    )
+  }
+  return res.data.data
+}
+
+export async function runPricingGroupIQTest(
+  id: number,
+  engine: GroupIQTestResult['engine'],
+  testModel: string
+) {
+  const res = await api.post<{
+    success: boolean
+    message?: string
+    data: { result: GroupIQTestResult }
+  }>(
+    `/api/option/pricing-groups/${id}/iq-test`,
+    { engine, test_model: testModel },
+    { skipErrorHandler: true, skipBusinessError: true }
+  )
+  if (!res.data.success) {
+    throw new Error(
+      res.data.message || i18next.t('Could not run the default IQ test')
+    )
+  }
+  return res.data.data.result
+}
 
 export async function getAffiliateSettings() {
   const res = await api.get<AffiliateSettingsResponse>(

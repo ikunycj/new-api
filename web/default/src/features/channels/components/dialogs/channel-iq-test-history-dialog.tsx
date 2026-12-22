@@ -37,6 +37,7 @@ const sourceLabels = {
   automatic: 'Automatic probe',
   snapshot: 'Historical snapshot',
   group_status: 'Group test',
+  group_default: 'Default IQ test result',
 }
 
 export function ChannelIQTestHistoryDialog({

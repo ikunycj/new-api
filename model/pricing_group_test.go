@@ -68,7 +68,7 @@ func TestPricingGroupMigrationPostgres(t *testing.T) {
 	selectors, err := os.ReadFile("../scripts/migrate-pricing-group-selectors.sql")
 	require.NoError(t, err)
 	require.NoError(t, upgrade.Exec(string(selectors)).Error)
-	require.NoError(t, upgrade.AutoMigrate(&PricingGroupTag{}, &PricingGroupTagBinding{}))
+	require.NoError(t, upgrade.AutoMigrate(&PricingGroup{}, &PricingGroupTag{}, &PricingGroupTagBinding{}))
 	var codes []string
 	require.NoError(t, upgrade.Raw(`SELECT p.name FROM tokens t CROSS JOIN LATERAL jsonb_array_elements_text(t.pricing_group_candidates::jsonb) WITH ORDINALITY v(id,ord) JOIN pricing_groups p ON p.id=v.id::bigint WHERE t.id=1 ORDER BY ord`).Scan(&codes).Error)
 	assert.Equal(t, []string{"legacy", "黄金", "old"}, codes)

@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bird,
+  Box,
   ChevronDown,
   ChevronRight,
   CircleDashed,
@@ -38,6 +39,7 @@ import { getLatestGroupIQTest } from '@/features/channel-monitors/api'
 import { GroupIQTestButton } from '@/features/channel-monitors/components/group-iq-test-button'
 import { GroupTestButton } from '@/features/channel-monitors/components/group-test-button'
 import { MonitorHistoryBars } from '@/features/channel-monitors/components/monitor-status'
+import { usePersonalGroupIQResult } from '@/features/channel-monitors/hooks/use-personal-group-iq-result'
 import type {
   GroupStatusMonitor,
   GroupIQTestResult,
@@ -57,13 +59,14 @@ import { useAuthStore } from '@/stores/auth-store'
 
 type PerformanceHealthGroupsProps = {
   monitors: GroupStatusMonitor[]
-  groupLabels: Record<string, { desc: string; tags?: PricingGroupTag[] }>
+  groupLabels: Record<
+    string,
+    { desc: string; remark?: string; tags?: PricingGroupTag[] }
+  >
   layout: 'cards' | 'list'
   periodHours: number
 }
 
-const rowGrid =
-  'grid grid-cols-[minmax(10rem,1.2fr)_minmax(7rem,1fr)_5rem_4.5rem_minmax(11.5rem,1.15fr)_14rem] items-center gap-3 px-4'
 const cardLimit = 6
 
 export function PerformanceHealthGroups(props: PerformanceHealthGroupsProps) {
@@ -83,46 +86,28 @@ export function PerformanceHealthGroups(props: PerformanceHealthGroupsProps) {
   const remaining = props.monitors.length - cardLimit
   return (
     <div className='space-y-3'>
-      <div className={cn(list && 'bg-card overflow-x-auto rounded-xl border')}>
-        <div
-          className={cn(
-            list
-              ? 'min-w-[960px] divide-y'
-              : 'grid gap-3.5 @[696px]/health:grid-cols-2 @[1021px]/health:grid-cols-3'
-          )}
-        >
-          {list && (
-            <div
-              className={cn(
-                rowGrid,
-                'text-muted-foreground py-3 text-xs font-medium'
-              )}
-            >
-              <span>
-                {t('Group')} / {t('Model')}
-              </span>
-              <span>{t('Latest 30 test results')}</span>
-              <span className='text-right'>{t('Availability rate')}</span>
-              <span className='text-right'>{t('Latency')}</span>
-              <span>{t('IQ test result')}</span>
-              <span className='text-center'>{t('Actions')}</span>
-            </div>
-          )}
-          {visible.map((monitor) => (
+      <div
+        className={cn(
+          list
+            ? 'bg-card divide-y rounded-xl border'
+            : 'grid gap-3.5 @[696px]/health:grid-cols-2 @[1021px]/health:grid-cols-3'
+        )}
+      >
+        {visible.map((monitor) => {
+          const group = props.groupLabels[monitor.pricing_group]
+          return (
             <PerformanceHealthRow
               key={monitor.id}
               monitor={monitor}
-              tags={props.groupLabels[monitor.pricing_group]?.tags}
-              groupName={
-                props.groupLabels[monitor.pricing_group]?.desc ||
-                monitor.pricing_group
-              }
+              tags={group?.tags}
+              remark={group?.remark}
+              groupName={group?.desc || monitor.pricing_group}
               now={now}
               periodHours={props.periodHours}
               list={list}
             />
-          ))}
-        </div>
+          )
+        })}
       </div>
       <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs @[696px]/health:grid @[696px]/health:grid-cols-[1fr_auto_1fr]'>
         <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
@@ -130,23 +115,11 @@ export function PerformanceHealthGroups(props: PerformanceHealthGroupsProps) {
             {t('Last 30 checks')}
           </span>
           <span className='inline-flex items-center gap-1.5'>
-            <i
-              className={cn(
-                'rounded-[2px]',
-                list
-                  ? 'h-[11px] w-[7px] bg-[#4bb689]'
-                  : 'h-1.5 w-2.5 bg-[#54ad93]'
-              )}
-            />
+            <i className='h-[7px] w-2.5 rounded-[2px] bg-[#54ad93]' />
             {t('Success')}
           </span>
           <span className='inline-flex items-center gap-1.5'>
-            <i
-              className={cn(
-                'rounded-[2px]',
-                list ? 'size-[7px] bg-[#e36a63]' : 'h-3.5 w-2 bg-[#dc594e]'
-              )}
-            />
+            <i className='h-3.5 w-2 rounded-[2px] bg-[#dc594e]' />
             {t('Failed')}
           </span>
           <span>{t('Latest on the right')}</span>
@@ -174,9 +147,49 @@ export function PerformanceHealthGroups(props: PerformanceHealthGroupsProps) {
   )
 }
 
+function GroupDescription({ remark }: { remark: string }) {
+  const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
+  const [truncated, setTruncated] = useState(false)
+  const measure = useCallback((text: HTMLSpanElement | null) => {
+    if (!text || !text.parentElement) return
+    const row = text.parentElement
+    const observer = new ResizeObserver(() => {
+      setTruncated(text.scrollWidth > row.clientWidth)
+    })
+    observer.observe(row)
+    observer.observe(text)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div className='text-foreground/80 mt-2.5 flex min-w-0 items-end gap-1.5 text-[13px] leading-5'>
+      <span
+        ref={expanded ? undefined : measure}
+        className={
+          expanded ? 'min-w-0 wrap-anywhere whitespace-pre-wrap' : 'truncate'
+        }
+      >
+        {remark}
+      </span>
+      {(truncated || expanded) && (
+        <button
+          type='button'
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className='text-primary ms-auto shrink-0 rounded text-xs leading-5 hover:underline'
+        >
+          {expanded ? t('Collapse') : t('Expand')}
+        </button>
+      )}
+    </div>
+  )
+}
+
 function PerformanceHealthRow(props: {
   monitor: GroupStatusMonitor
   tags?: PricingGroupTag[]
+  remark?: string
   groupName: string
   periodHours: number
   now: number
@@ -193,189 +206,157 @@ function PerformanceHealthRow(props: {
   if (monitor.status === 'success') status = t('Operational')
   const seconds =
     monitor.next_check_at == null ? null : monitor.next_check_at - props.now
-  const latency = (
-    <strong
-      className={cn(
-        'text-foreground shrink-0 font-semibold tabular-nums',
-        list ? 'text-right text-sm' : 'text-base @max-[348px]/card:text-sm',
-        list && failed && 'text-red-700 dark:text-red-400'
-      )}
-    >
-      {monitor.latest_latency_ms == null ||
-      (failed && monitor.latest_latency_ms === 0)
-        ? '—'
-        : `${monitor.latest_latency_ms} ms`}
-    </strong>
-  )
-  const countdown = (
-    <span
-      className='inline-flex items-center gap-1 tabular-nums'
-      title={`${t('Test interval')} ${monitor.interval_seconds} ${t('seconds')}`}
-    >
-      <Clock3 aria-hidden='true' className='size-[13px] shrink-0' />
-      {seconds == null && '--'}
-      {seconds != null &&
-        seconds > 0 &&
-        t('Next check in {{seconds}}s', { seconds })}
-      {seconds != null && seconds <= 0 && t('Waiting')}
-    </span>
-  )
+  const latency = monitor.latest_latency_ms
   const testButton = list
-    ? 'h-[35px] min-w-0 gap-1 rounded-[7px] bg-card px-1 text-xs shadow-xs pointer-coarse:h-11'
+    ? 'h-[34px] min-w-0 gap-1 rounded-[7px] bg-card px-2 text-xs shadow-xs pointer-coarse:h-11'
     : 'h-auto min-h-11 min-w-0 gap-1.5 rounded-none border-0 bg-transparent px-1 text-[13px] leading-4 whitespace-normal text-foreground/80 focus-visible:ring-inset dark:bg-transparent'
+
   return (
     <article
       aria-label={props.groupName}
       className={cn(
-        'bg-card min-w-0',
+        '@container/card min-w-0',
         list
-          ? cn(rowGrid, 'py-2.5')
-          : '@container/card flex flex-col overflow-hidden rounded-[8px] border pt-3.5',
+          ? 'grid grid-cols-1 items-center gap-x-6 gap-y-2.5 p-3.5 @[616px]/health:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] @[1021px]/health:grid-cols-[minmax(0,1.24fr)_minmax(0,1fr)_minmax(0,0.88fr)]'
+          : 'bg-card flex flex-col overflow-hidden rounded-xl border pt-3.5',
         !list && failed && 'border-red-300 dark:border-red-800'
       )}
     >
       <div
         className={cn(
-          'flex min-w-0 items-center',
-          list ? 'gap-2' : 'gap-2.5 px-4 @max-[348px]/card:px-3'
+          'min-w-0',
+          !list && 'mb-auto px-4 pb-3 @max-[320px]/card:px-3'
         )}
       >
-        <span
-          aria-hidden='true'
-          className={cn(
-            'grid shrink-0 place-items-center',
-            !list &&
-              'w-8 @max-[300px]/card:w-6 @max-[300px]/card:[&_svg]:size-6'
-          )}
-        >
-          {getLobeIcon(
-            `${getChannelTypeIcon(monitor.logo_type)}.Color`,
-            list ? 25 : 31
-          )}
-        </span>
-        <div className='min-w-0 flex-1'>
-          <div
-            className={cn(
-              'flex items-center gap-2',
-              !list && 'justify-between'
-            )}
-          >
-            <h4
-              className={cn(
-                'truncate font-semibold',
-                list ? 'text-sm' : 'text-base leading-5'
-              )}
-              title={props.groupName}
-            >
-              {props.groupName}
-            </h4>
-            {!list && <GroupTags tags={props.tags} className='flex-1' />}
-            <span
-              className={cn(
-                'text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs font-medium',
-                monitor.status === 'success' &&
-                  'text-emerald-700 dark:text-emerald-400',
-                failed && 'text-red-700 dark:text-red-400'
-              )}
-            >
-              {failed && !list ? (
-                <TriangleAlert aria-hidden='true' className='size-3.5' />
-              ) : (
-                <i
-                  className={cn(
-                    'size-1.5 rounded-full bg-current',
-                    failed && 'bg-[#e15c5a]',
-                    monitor.status === 'success' && 'bg-[#24a168]',
-                    !list &&
-                      monitor.status === 'success' &&
-                      'size-[7px] bg-[#40ac8b]'
-                  )}
-                />
-              )}
-              {status}
-            </span>
-          </div>
+        <div className='flex min-w-0 items-start gap-2.5'>
           <span
-            className='text-muted-foreground mt-0.5 block truncate text-[12.5px] leading-[18px]'
-            title={monitor.test_model}
-          >
-            {monitor.test_model}
-          </span>
-          {list && <GroupTags tags={props.tags} className='mt-1 flex' />}
-        </div>
-      </div>
-      {list ? (
-        <>
-          <div className='col-start-2 row-start-1 min-w-0'>
-            <MonitorHistoryBars results={monitor.recent_results} size='row' />
-            <div className='text-muted-foreground mt-1 flex text-xs leading-[18px]'>
-              {countdown}
-            </div>
-          </div>
-          <strong className='ms-1.5 text-right text-base font-semibold tabular-nums'>
-            {availability == null ? (
-              '--'
-            ) : (
-              <>
-                {availability.toFixed(2)}
-                <small className='ms-px text-[13px]'>%</small>
-              </>
+            aria-hidden='true'
+            className={cn(
+              'grid w-8 shrink-0 place-items-center @max-[320px]/card:w-7 @max-[320px]/card:[&_svg]:size-7',
+              props.tags?.length && 'mt-1.5'
             )}
-          </strong>
-          {latency}
-        </>
-      ) : (
-        <div className='mt-1.5 px-4 @max-[348px]/card:px-3'>
-          <div className='text-muted-foreground mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs'>
-            <span className='inline-flex items-baseline gap-2 @max-[380px]/card:gap-1'>
-              <strong
+          >
+            {getLobeIcon(`${getChannelTypeIcon(monitor.logo_type)}.Color`, 31)}
+          </span>
+          <div className='min-w-0 flex-1 self-center'>
+            <div className='flex items-center justify-between gap-2'>
+              <h4
+                className='truncate text-base leading-[21px] font-semibold @max-[320px]/card:text-[15px]'
+                title={props.groupName}
+              >
+                {props.groupName}
+              </h4>
+              <span
                 className={cn(
-                  'text-foreground text-[23px] leading-7 font-semibold tabular-nums @max-[356px]/card:text-xl',
+                  'text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs font-medium',
+                  monitor.status === 'success' &&
+                    'text-emerald-700 dark:text-emerald-400',
                   failed && 'text-red-700 dark:text-red-400'
                 )}
               >
-                {availability == null ? '--' : `${availability.toFixed(2)}%`}
-              </strong>
-              {t('Availability rate')}
-            </span>
-            <span className='inline-flex items-baseline gap-2 @max-[380px]/card:gap-1'>
-              {latency}
-              {t('Latency')}
-            </span>
-            {countdown}
+                {failed ? (
+                  <TriangleAlert aria-hidden='true' className='size-3.5' />
+                ) : (
+                  <i className='size-[7px] rounded-full bg-current' />
+                )}
+                {status}
+              </span>
+            </div>
+            <GroupTags tags={props.tags} inlineLimit={3} className='mt-1' />
           </div>
-          <MonitorHistoryBars results={monitor.recent_results} size='health' />
         </div>
-      )}
-      <LatestIQResult
-        monitor={monitor}
-        groupName={props.groupName}
-        list={list}
-      />
+        {props.remark && (
+          <GroupDescription key={props.remark} remark={props.remark} />
+        )}
+      </div>
       <div
         className={cn(
-          'grid min-w-0 grid-cols-2',
-          list
-            ? 'gap-2'
-            : 'relative mt-auto border-t before:pointer-events-none before:absolute before:inset-y-[11px] before:start-1/2 before:z-10 before:w-px before:bg-border'
+          'text-muted-foreground min-w-0 space-y-1.5 text-xs',
+          !list && 'mx-4 border-t pt-2.5 @max-[320px]/card:mx-3'
         )}
       >
-        <GroupTestButton
+        <div className='flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1'>
+          <span className='inline-flex items-baseline gap-1.5'>
+            <strong
+              className={cn(
+                'text-foreground text-[22px] leading-7 font-semibold tabular-nums @max-[320px]/card:text-xl',
+                failed && 'text-red-700 dark:text-red-400'
+              )}
+            >
+              {availability == null ? '--' : `${availability.toFixed(2)}%`}
+            </strong>
+            {t('Availability rate')}
+          </span>
+          <span className='inline-flex items-baseline gap-1.5'>
+            <strong className='text-foreground text-[17px] leading-6 font-semibold tabular-nums'>
+              {latency == null || (failed && latency === 0)
+                ? '—'
+                : `${latency} ms`}
+            </strong>
+            {t('Latency')}
+          </span>
+        </div>
+        <MonitorHistoryBars results={monitor.recent_results} size='health' />
+        <div className='flex min-w-0 items-center justify-between gap-2 leading-[18px]'>
+          <span
+            className='inline-flex min-w-0 items-center gap-1.5'
+            title={`${t('Test model')} · ${monitor.test_model}`}
+          >
+            <Box aria-hidden='true' className='size-[13px] shrink-0' />
+            <span className='truncate'>{monitor.test_model}</span>
+          </span>
+          <span
+            className='inline-flex shrink-0 items-center gap-1 tabular-nums'
+            title={`${t('Test interval')} ${monitor.interval_seconds} ${t('seconds')}`}
+          >
+            <Clock3 aria-hidden='true' className='size-[13px] shrink-0' />
+            {seconds == null && '--'}
+            {seconds != null &&
+              seconds > 0 &&
+              t('Next check in {{seconds}}s', { seconds })}
+            {seconds != null && seconds <= 0 && t('Waiting')}
+          </span>
+        </div>
+      </div>
+      <div
+        className={cn(
+          'min-w-0',
+          list
+            ? 'grid gap-1.5 @[616px]/health:col-span-full @[616px]/health:grid-cols-[minmax(0,1fr)_auto] @[616px]/health:items-center @[1021px]/health:col-span-1 @[1021px]/health:grid-cols-1'
+            : 'pt-1'
+        )}
+      >
+        <LatestIQResult
           monitor={monitor}
-          label={t('Availability test')}
-          className={testButton}
-          size='sm'
+          groupName={props.groupName}
+          list={list}
+          now={props.now}
         />
-        <GroupIQTestButton
-          monitor={monitor}
+        <div
           className={cn(
-            testButton,
+            'grid min-w-0 grid-cols-2',
             list
-              ? 'border-[#f3dace] bg-[#fff5ef] text-[#aa3e1d] hover:border-[#e6b7a2] hover:bg-[#ffeade] hover:text-[#aa3e1d] aria-expanded:bg-[#ffeade] dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-300 dark:hover:bg-orange-900/60'
-              : 'text-orange-700 hover:bg-orange-50 hover:text-orange-800 aria-expanded:bg-orange-50 aria-expanded:text-orange-800 dark:text-orange-300 dark:hover:bg-orange-950/50 dark:hover:text-orange-200 dark:aria-expanded:bg-orange-950/50 dark:aria-expanded:text-orange-200'
+              ? 'gap-2'
+              : 'relative border-t before:pointer-events-none before:absolute before:inset-y-[11px] before:start-1/2 before:z-10 before:w-px before:bg-border'
           )}
-          size='sm'
-        />
+        >
+          <GroupTestButton
+            monitor={monitor}
+            label={t('Availability test')}
+            className={testButton}
+            size='sm'
+          />
+          <GroupIQTestButton
+            monitor={monitor}
+            className={cn(
+              testButton,
+              list
+                ? 'border-[#f3dace] bg-[#fff5ef] text-[#aa3e1d] hover:border-[#e6b7a2] hover:bg-[#ffeade] hover:text-[#aa3e1d] aria-expanded:bg-[#ffeade] dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-300 dark:hover:bg-orange-900/60'
+                : 'text-orange-700 hover:bg-orange-50 hover:text-orange-800 aria-expanded:bg-orange-50 aria-expanded:text-orange-800 dark:text-orange-300 dark:hover:bg-orange-950/50 dark:hover:text-orange-200 dark:aria-expanded:bg-orange-950/50 dark:aria-expanded:text-orange-200'
+            )}
+            size='sm'
+          />
+        </div>
       </div>
     </article>
   )
@@ -385,6 +366,7 @@ function LatestIQResult(props: {
   monitor: GroupStatusMonitor
   groupName: string
   list: boolean
+  now: number
 }) {
   const { t, i18n } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
@@ -403,7 +385,8 @@ function LatestIQResult(props: {
     return () => observer.disconnect()
   }, [])
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
-  const latest = props.monitor.latest_iq_test
+  const personal = usePersonalGroupIQResult(userId, props.monitor.id, props.now)
+  const latest = personal ?? props.monitor.latest_iq_test
   const showThumbnail =
     latest?.engine === 'pelican' &&
     latest.status === 'success' &&
@@ -424,15 +407,14 @@ function LatestIQResult(props: {
       }
       return run
     },
-    enabled: playInline,
+    enabled: !personal && playInline,
     staleTime: Infinity,
     retry: false,
   })
-  const detail = detailQuery.data
-  const { list } = props
+  const detail = personal ?? detailQuery.data
   const baseClass = cn(
-    'text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs',
-    list ? 'min-h-[46px]' : 'mx-4 min-h-[47px] flex-1 @max-[348px]/card:mx-3'
+    'text-muted-foreground @container/iq flex min-w-0 items-center gap-1.5 text-xs',
+    props.list ? 'min-h-8' : 'mx-4 min-h-[42px] @max-[320px]/card:mx-3'
   )
   if (!latest) {
     return (
@@ -463,7 +445,8 @@ function LatestIQResult(props: {
   const percentage =
     probability != null ? `${(probability * 100).toFixed(1)}%` : null
   const confidence = percentage && `${t('Confidence')} ${percentage}`
-  const label = [engine, latest.model, age, summary, confidence]
+  const source = personal ? t('Personal') : t('Default')
+  const label = [source, engine, latest.model, age, summary, confidence]
     .filter(Boolean)
     .join(' · ')
   const openResult = async () => {
@@ -488,26 +471,20 @@ function LatestIQResult(props: {
       <div
         className={cn(
           baseClass,
-          'group/result hover:bg-primary/5 relative rounded-md',
-          list
-            ? 'flex-col items-start justify-center gap-0.5'
-            : 'justify-between gap-2',
-          list &&
-            showThumbnail &&
-            'grid grid-cols-[auto_minmax(0,1fr)] content-center gap-x-2'
+          'group/result hover:bg-primary/5 relative justify-between rounded-md'
         )}
       >
         <span
           className={cn(
             'inline-flex min-w-0 items-center gap-1.5',
-            !list && showThumbnail && 'me-auto'
+            showThumbnail && 'me-auto'
           )}
         >
-          {!list && !showThumbnail && (
+          {!showThumbnail && (
             <EngineIcon
               aria-hidden='true'
               className={cn(
-                'size-[18px] shrink-0',
+                'size-4 shrink-0',
                 fingerprint &&
                   latest.status === 'success' &&
                   'text-blue-700 dark:text-blue-400'
@@ -517,8 +494,10 @@ function LatestIQResult(props: {
           <span className='text-foreground/80 group-hover/result:text-primary truncate font-medium'>
             {engine}
           </span>
-          <span className='truncate'>
-            {list && '· '}
+          <span className='bg-muted shrink-0 rounded px-1 text-[11px]'>
+            {source}
+          </span>
+          <span className='truncate @max-[320px]/iq:hidden'>
             {latest.model === props.monitor.test_model ? age : latest.model}
           </span>
         </span>
@@ -526,12 +505,7 @@ function LatestIQResult(props: {
           <span
             ref={hasBeenVisible ? undefined : observeThumbnail}
             aria-hidden='true'
-            className={cn(
-              'relative grid h-8 shrink-0 place-items-center overflow-hidden rounded-[5px] border bg-white text-neutral-600',
-              list
-                ? 'col-start-1 row-span-2 row-start-1 w-[46px] self-center'
-                : 'order-first w-14'
-            )}
+            className='relative order-first grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded-[5px] border bg-white text-neutral-600'
           >
             {playInline && detail?.html ? (
               <PelicanFrame html={detail.html} size='compact' />
@@ -548,21 +522,15 @@ function LatestIQResult(props: {
             className={cn(
               'text-foreground group-hover/result:text-primary truncate text-[13px] font-semibold',
               latest.status === 'error' && 'text-destructive',
-              !list &&
-                latest.status === 'inconclusive' &&
+              latest.status === 'inconclusive' &&
                 'text-amber-700 dark:text-amber-400'
             )}
           >
             {summary}
           </span>
-          {confidence && (
-            <span
-              className={cn(
-                'shrink-0 tabular-nums',
-                !list && 'font-medium text-blue-700 dark:text-blue-400'
-              )}
-            >
-              {list ? confidence : percentage}
+          {percentage && (
+            <span className='shrink-0 font-medium text-blue-700 tabular-nums dark:text-blue-400'>
+              {percentage}
             </span>
           )}
           {detailQuery.isFetching ? (
@@ -570,7 +538,7 @@ function LatestIQResult(props: {
           ) : (
             <ChevronRight
               aria-hidden='true'
-              className='size-3.5 shrink-0 @max-[338px]/card:hidden'
+              className='size-3.5 shrink-0 @max-[245px]/iq:hidden'
             />
           )}
         </span>
@@ -583,7 +551,7 @@ function LatestIQResult(props: {
           className='focus-visible:ring-ring absolute inset-0 rounded-md focus-visible:ring-2 focus-visible:outline-none'
         />
       </div>
-      {preview && (
+      {preview && preview === detail && (
         <ChannelIQTestPreview
           channelName={props.groupName}
           run={preview}

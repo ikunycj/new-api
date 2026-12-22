@@ -36,12 +36,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/ui/spinner'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { GroupStatusTestCooldownError, runGroupIQTest } from '../api'
 import {
   getGroupTestKey,
   getGroupIQTestKey,
 } from '../hooks/use-group-test-result'
+import { savePersonalGroupIQResult } from '../hooks/use-personal-group-iq-result'
 import type {
   GroupIQTestEngine,
   GroupIQTestResponse,
@@ -61,6 +63,7 @@ type GroupIQTestButtonProps = Pick<
 export function GroupIQTestButton(props: GroupIQTestButtonProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const userId = useAuthStore((state) => state.auth.user?.id)
   const { monitor } = props
   const mutationKey = getGroupIQTestKey(monitor.id)
   const sharedMutationKey = getGroupTestKey(monitor.id)
@@ -68,10 +71,27 @@ export function GroupIQTestButton(props: GroupIQTestButtonProps) {
   const [engine, setEngine] = useState<GroupIQTestEngine | null>(null)
   const testMutation = useMutation({
     mutationKey,
-    mutationFn: (input: { engine: GroupIQTestEngine; testModel?: string }) =>
-      runGroupIQTest(monitor.id, input.engine, input.testModel),
-    onSuccess: async (response) => {
-      await queryClient.invalidateQueries({ queryKey: ['group-status'] })
+    mutationFn: (input: {
+      userId: number
+      monitorId: number
+      engine: GroupIQTestEngine
+      testModel?: string
+    }) => runGroupIQTest(input.monitorId, input.engine, input.testModel),
+    onSuccess: async (response, input) => {
+      try {
+        savePersonalGroupIQResult(
+          queryClient,
+          input.userId,
+          input.monitorId,
+          response.result
+        )
+      } catch {
+        toast.warning(t('Could not save the IQ test result in this browser'))
+      }
+      await queryClient.invalidateQueries({
+        queryKey: ['group-status', input.userId],
+        exact: true,
+      })
       if (response.result.status === 'success') {
         toast.success(t('IQ test completed: {{count}} succeeded', { count: 1 }))
       } else if (response.result.status === 'inconclusive') {
@@ -121,7 +141,8 @@ export function GroupIQTestButton(props: GroupIQTestButtonProps) {
     return () => window.clearTimeout(timer)
   }, [now, retrySeconds])
 
-  const disabled = !monitor.can_test || isPending || retrySeconds > 0
+  const disabled =
+    userId == null || !monitor.can_test || isPending || retrySeconds > 0
   const run = (testModel?: string) => {
     if (!engine || disabled) return
     if (
@@ -129,7 +150,7 @@ export function GroupIQTestButton(props: GroupIQTestButtonProps) {
     ) {
       return
     }
-    testMutation.mutate({ engine, testModel })
+    testMutation.mutate({ userId, monitorId: monitor.id, engine, testModel })
   }
 
   return (
@@ -184,6 +205,9 @@ export function GroupIQTestButton(props: GroupIQTestButtonProps) {
           title={
             engine === 'pelican' ? t('Pelican test') : t('Fingerprint test')
           }
+          description={t(
+            'Your latest result is saved only in this browser for 30 days and takes priority over the group default.'
+          )}
           disabled={disabled}
           onClose={() => setEngine(null)}
           onStart={run}

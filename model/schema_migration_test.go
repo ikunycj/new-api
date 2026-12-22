@@ -101,19 +101,24 @@ func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	require.NoError(t, CreateMainSchema(db))
 	require.NoError(t, seedPricingGroups(db))
 	require.NoError(t, db.Migrator().DropTable(&PricingGroupTagBinding{}, &PricingGroupTag{}))
-	require.NoError(t, db.Exec("ALTER TABLE pricing_groups DROP COLUMN logo_type").Error)
+	require.NoError(t, db.Exec("ALTER TABLE pricing_groups DROP COLUMN logo_type, DROP COLUMN show_default_iq_test, DROP COLUMN default_iq_test_id").Error)
 	require.NoError(t, db.Exec("DROP INDEX IF EXISTS idx_group_iq_latest").Error)
-	require.NoError(t, db.Exec("ALTER TABLE channel_iq_test_runs DROP COLUMN monitor_id").Error)
+	require.NoError(t, db.Exec("ALTER TABLE channel_iq_test_runs DROP COLUMN monitor_id, DROP COLUMN pricing_group_id").Error)
 
 	require.NoError(t, MigrateMainSchema(db))
 	require.NoError(t, MigrateMainSchema(db))
 	assert.True(t, db.Migrator().HasColumn(&ChannelIQTestRun{}, "monitor_id"))
+	assert.True(t, db.Migrator().HasColumn(&ChannelIQTestRun{}, "pricing_group_id"))
 	assert.True(t, db.Migrator().HasIndex(&ChannelIQTestRun{}, "idx_group_iq_latest"))
 	groups, err := loadPricingGroupConfiguration(db)
 	require.NoError(t, err)
 	assert.Empty(t, groups.Tags)
 	assert.Empty(t, groups.GroupTags)
 	assert.Equal(t, map[string]int{"1": 58, "2": 58, "3": 58}, groups.GroupLogoTypes)
+	for _, entry := range pricingGroupCatalog(groups).Groups {
+		assert.False(t, entry.ShowDefaultIQTest)
+		assert.Nil(t, entry.DefaultIQTestID)
+	}
 }
 
 func TestRemoveChannelRouteWeightPostgres(t *testing.T) {

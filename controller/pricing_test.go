@@ -124,11 +124,13 @@ func TestGetPricingUsesDefaultGroupCatalogAndEffectiveModelMemberships(t *testin
 	ctx, recorder := newAuthenticatedContext(t, http.MethodGet, "/api/group/pricing-groups", nil, 9201)
 	GetPricingGroups(ctx)
 	var admin struct {
-		Success   bool                                       `json:"success"`
-		GroupTags map[string][]ratio_setting.PricingGroupTag `json:"group_tags"`
+		Success      bool                                       `json:"success"`
+		GroupRemarks map[string]string                          `json:"group_remarks"`
+		GroupTags    map[string][]ratio_setting.PricingGroupTag `json:"group_tags"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &admin))
 	require.True(t, admin.Success)
+	assert.Equal(t, map[string]string{"1": "常规定价", "3": "私有备注"}, admin.GroupRemarks)
 	assert.Equal(t, map[string][]ratio_setting.PricingGroupTag{"1": {publicTag}, "2": {}, "3": {privateTag}}, admin.GroupTags)
 
 	ctx, recorder = newAuthenticatedContext(t, http.MethodGet, "/api/user/self/groups", nil, 9201)
@@ -136,12 +138,14 @@ func TestGetPricingUsesDefaultGroupCatalogAndEffectiveModelMemberships(t *testin
 	var user struct {
 		Success bool `json:"success"`
 		Data    map[string]struct {
-			Tags []ratio_setting.PricingGroupTag `json:"tags"`
+			Remark string                          `json:"remark"`
+			Tags   []ratio_setting.PricingGroupTag `json:"tags"`
 		} `json:"data"`
 	}
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &user))
 	require.True(t, user.Success)
 	require.Len(t, user.Data, 1)
+	assert.Equal(t, "私有备注", user.Data["3"].Remark)
 	assert.Equal(t, []ratio_setting.PricingGroupTag{privateTag}, user.Data["3"].Tags)
 
 	getModelGroups := func() map[string][]string {

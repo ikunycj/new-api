@@ -80,7 +80,11 @@ export function PerformanceHealthPanel() {
         Object.entries(pricingGroupsQuery.data?.display_names ?? {}).map(
           ([group, desc]) => [
             group,
-            { desc, tags: pricingGroupsQuery.data?.group_tags?.[group] },
+            {
+              desc,
+              tags: pricingGroupsQuery.data?.group_tags?.[group],
+              remark: pricingGroupsQuery.data?.group_remarks?.[group],
+            },
           ]
         )
       )
@@ -185,7 +189,7 @@ export function PerformanceHealthPanel() {
       {statusQuery.isLoading && (
         <div className='grid gap-3.5 @[696px]/health:grid-cols-2 @[1021px]/health:grid-cols-3'>
           {[0, 1, 2].map((index) => (
-            <Skeleton key={index} className='h-[200px] w-full rounded-[8px]' />
+            <Skeleton key={index} className='h-[260px] w-full rounded-xl' />
           ))}
         </div>
       )}

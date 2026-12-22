@@ -69,11 +69,15 @@ func GetPricingGroups(c *gin.Context) {
 		return
 	}
 	displayNames := make(map[string]string, len(groups))
+	groupRemarks := make(map[string]string, len(groups))
 	groupTags := make(map[string][]ratio_setting.PricingGroupTag, len(groups))
 
 	availableToNewUsers := make([]string, 0, len(groups))
 	for _, group := range groups {
 		displayNames[group] = ratio_setting.GetPricingGroupDisplayNameOrName(group)
+		if remark := ratio_setting.GetPricingGroupRemark(group); remark != "" {
+			groupRemarks[group] = remark
+		}
 		groupTags[group] = ratio_setting.GetPricingGroupTags(group)
 		if service.SubscriptionAccess(nil).ValidateTokenGroup(defaultUserGroup, group) == nil {
 			availableToNewUsers = append(availableToNewUsers, group)
@@ -85,6 +89,7 @@ func GetPricingGroups(c *gin.Context) {
 		"data":                   groups,
 		"group_types":            ratio_setting.GetPricingGroupTypesCopy(),
 		"group_logo_types":       ratio_setting.GetPricingGroupLogoTypesCopy(),
+		"group_remarks":          groupRemarks,
 		"group_tags":             groupTags,
 		"display_names":          displayNames,
 		"available_to_new_users": availableToNewUsers,

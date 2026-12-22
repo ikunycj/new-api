@@ -239,10 +239,9 @@ func TestRunUserChannelMonitorTestPersistsProbeResultAndEnforcesCooldown(t *test
 	assert.Equal(t, 1, probeCalls)
 }
 
-func TestRunUserChannelMonitorIQTestUsesSharedCooldownWithoutAvailabilityHistory(t *testing.T) {
+func TestRunUserChannelMonitorIQTestUsesSharedCooldownWithoutSavingResults(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.ChannelIQTestRun{}))
-	t.Cleanup(func() { assert.NoError(t, model.DB.Exec("DELETE FROM channel_iq_test_runs").Error) })
 	channel := seedChannelMonitorCandidate(t)
 	monitor, err := CreateChannelMonitor(channelMonitorTestPricingGroup, validChannelMonitorInput())
 	require.NoError(t, err)
@@ -254,6 +253,7 @@ func TestRunUserChannelMonitorIQTestUsesSharedCooldownWithoutAvailabilityHistory
 	runnerCalls := 0
 	runner := func(ctx context.Context, selected *model.Channel, selectedMonitor *model.ChannelMonitor) (*model.ChannelIQTestRun, error) {
 		runnerCalls++
+		assert.True(t, IsCustomMonitorTest(ctx))
 		assert.Equal(t, channel.Id, selected.Id)
 		assert.Equal(t, monitor.PricingGroup, selectedMonitor.PricingGroup)
 		return run, nil
@@ -268,11 +268,9 @@ func TestRunUserChannelMonitorIQTestUsesSharedCooldownWithoutAvailabilityHistory
 	var historyCount int64
 	require.NoError(t, model.DB.Model(&model.ChannelMonitorHistory{}).Where("monitor_id = ?", monitor.Id).Count(&historyCount).Error)
 	assert.Zero(t, historyCount)
-	latest, err := model.LatestGroupStatusChannelIQTestRun(context.Background(), monitor.Id, false)
-	require.NoError(t, err)
-	require.NotNil(t, latest)
-	assert.Equal(t, run.ID, latest.ID)
-	assert.Empty(t, latest.HTML)
+	var runCount int64
+	require.NoError(t, model.DB.Model(&model.ChannelIQTestRun{}).Where("channel_id = ?", channel.Id).Count(&runCount).Error)
+	assert.Zero(t, runCount)
 
 	_, err = RunUserChannelMonitorIQTest(context.Background(), 1, monitor.Id, nil, runner)
 	var cooldownErr *ChannelMonitorUserTestCooldownError
@@ -297,7 +295,7 @@ func TestRunUserChannelMonitorIQTestUsesSharedCooldownWithoutAvailabilityHistory
 	assert.Zero(t, historyCount)
 }
 
-func TestRunUserChannelMonitorIQTestPersistsCustomModelResults(t *testing.T) {
+func TestRunUserChannelMonitorIQTestReturnsCustomModelResultsWithoutSaving(t *testing.T) {
 	setupChannelMonitorServiceTest(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.ChannelIQTestRun{}))
 	channel := seedChannelMonitorCandidate(t)
@@ -310,7 +308,6 @@ func TestRunUserChannelMonitorIQTestPersistsCustomModelResults(t *testing.T) {
 	previousAccess := setting.UserGroupPricingGroups2JSONString()
 	previousAllowlist := ratio_setting.PricingGroupModelAllowlist2JSONString()
 	t.Cleanup(func() {
-		assert.NoError(t, model.DB.Where("monitor_id = ?", monitor.Id).Delete(&model.ChannelIQTestRun{}).Error)
 		assert.NoError(t, model.DB.Unscoped().Delete(&model.User{}, userID).Error)
 		assert.NoError(t, setting.UpdateUserGroupPricingGroupsByJSONString(previousAccess))
 		assert.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
@@ -340,21 +337,16 @@ func TestRunUserChannelMonitorIQTestPersistsCustomModelResults(t *testing.T) {
 			}, nil
 		})
 		require.NoError(t, err)
-		require.Positive(t, result.Run.ID)
+		require.NotNil(t, result.Run)
+		assert.Equal(t, customModel, result.Run.TestModel)
+		assert.Equal(t, test.engine, result.Run.Engine)
+		assert.Equal(t, test.html, result.Run.HTML)
+		assert.Equal(t, test.analysis, result.Run.Analysis)
 	}
 
-	runs, total, err := model.ListChannelIQTestRuns(t.Context(), channel.Id, customModel, 0, 10)
-	require.NoError(t, err)
-	require.Equal(t, int64(2), total)
-	require.Len(t, runs, 2)
-	for _, run := range runs {
-		assert.Equal(t, &monitor.Id, run.MonitorID)
-		assert.Equal(t, "group_status", run.Source)
-	}
-	assert.Equal(t, "fingerprint", runs[0].Engine)
-	assert.JSONEq(t, analysis, string(runs[0].Analysis))
-	assert.Equal(t, "pelican", runs[1].Engine)
-	assert.Equal(t, html, runs[1].HTML)
+	var runCount int64
+	require.NoError(t, model.DB.Model(&model.ChannelIQTestRun{}).Where("channel_id = ?", channel.Id).Count(&runCount).Error)
+	assert.Zero(t, runCount)
 
 	saved, err := model.GetChannelMonitorByID(monitor.Id)
 	require.NoError(t, err)
@@ -363,6 +355,53 @@ func TestRunUserChannelMonitorIQTestPersistsCustomModelResults(t *testing.T) {
 	history, err := model.ListChannelMonitorHistory(monitor.Id, 10)
 	require.NoError(t, err)
 	assert.Empty(t, history)
+}
+
+func TestRunAdminPricingGroupIQTestRequiresEligibleGroupModelWithoutMonitor(t *testing.T) {
+	setupChannelMonitorServiceTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.ChannelIQTestRun{}))
+	channel := seedChannelMonitorCandidate(t)
+	previousAllowlist := ratio_setting.PricingGroupModelAllowlist2JSONString()
+	t.Cleanup(func() {
+		assert.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
+	})
+	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":false}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(
+		`{"1":["gpt-test","embedding","other","disabled"]}`,
+	))
+	require.NoError(t, model.DB.Create(&[]model.Ability{
+		{Group: "1", Model: "embedding", ChannelId: channel.Id, Enabled: true},
+		{Group: "1", Model: "forbidden", ChannelId: channel.Id, Enabled: true},
+		{Group: "1", Model: "disabled", ChannelId: channel.Id},
+		{Group: "2", Model: "other", ChannelId: channel.Id, Enabled: true},
+	}).Error)
+	models, err := PricingGroupIQTestModels(1)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gpt-test"}, models)
+	runner := func(ctx context.Context, selected *model.Channel, target *model.ChannelMonitor) (*model.ChannelIQTestRun, error) {
+		assert.True(t, IsCustomMonitorTest(ctx))
+		assert.Equal(t, channel.Id, selected.Id)
+		assert.Equal(t, channelMonitorTestPricingGroup, target.PricingGroup)
+		assert.Equal(t, "gpt-test", target.TestModel)
+		assert.Equal(t, 1, CurrentChannelConcurrency(channel.Id))
+		return &model.ChannelIQTestRun{ChannelID: selected.Id, TestModel: target.TestModel, Status: model.IQTestSucceeded}, nil
+	}
+	for _, name := range []string{"embedding", "forbidden", "disabled", "other"} {
+		_, err := RunAdminPricingGroupIQTest(t.Context(), 1, name, runner)
+		require.ErrorIs(t, err, ErrChannelMonitorTestModelUnavailable, name)
+	}
+	run, err := RunAdminPricingGroupIQTest(t.Context(), 1, "gpt-test", runner)
+	require.NoError(t, err)
+	require.NotNil(t, run)
+	assert.Equal(t, model.IQTestSucceeded, run.Status)
+	assert.Zero(t, CurrentChannelConcurrency(channel.Id))
+	var count int64
+	require.NoError(t, model.DB.Model(&model.ChannelIQTestRun{}).Where("channel_id = ?", channel.Id).Count(&count).Error)
+	assert.Zero(t, count)
+	require.NoError(t, model.DB.Model(&model.ChannelMonitor{}).Count(&count).Error)
+	assert.Zero(t, count)
+	require.NoError(t, model.DB.Model(&model.ChannelMonitorHistory{}).Count(&count).Error)
+	assert.Zero(t, count)
 }
 
 func TestUserMonitorTestModelsRespectAccessBeforeClaimingCooldown(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -247,19 +248,9 @@ func RunUserChannelMonitorIQTest(ctx context.Context, userID, id int, testModel 
 	if err != nil {
 		return nil, err
 	}
-	if runner == nil {
-		return nil, channelMonitorIQTestError(errors.New("channel monitor IQ test runner is not configured"))
-	}
-
-	requestPath := "/v1/chat/completions"
-	modelName := strings.ToLower(monitor.TestModel)
-	switch {
-	case strings.Contains(modelName, "embed"), strings.HasPrefix(modelName, "m3e"),
-		strings.Contains(modelName, "bge-"), strings.Contains(modelName, "rerank"),
-		common.IsImageGenerationModel(modelName), strings.HasSuffix(modelName, ratio_setting.CompactModelSuffix):
-		return nil, ErrChannelMonitorTestModelUnavailable
-	case strings.Contains(modelName, "codex"):
-		requestPath = "/v1/responses"
+	route, err := channelMonitorIQTestRoute(monitor, runner)
+	if err != nil {
+		return nil, err
 	}
 
 	now := common.GetTimestamp()
@@ -268,42 +259,88 @@ func RunUserChannelMonitorIQTest(ctx context.Context, userID, id int, testModel 
 		return nil, err
 	}
 
-	requestContext, _ := gin.CreateTestContext(httptest.NewRecorder())
-	retryParam := &RetryParam{
-		Ctx:         requestContext,
-		TokenGroup:  monitor.PricingGroup,
-		ModelName:   monitor.TestModel,
-		RequestPath: requestPath,
-	}
-	defer retryParam.CancelRoutingSelection()
-	channel, _, err := CacheGetRandomSatisfiedChannel(retryParam)
-	if err != nil {
-		cause := channelMonitorIQTestError(err)
-		return nil, completeChannelMonitorIQTest(monitor.Id, now+ChannelMonitorUserTestCooldownSeconds, cause)
-	}
-	if channel == nil || !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
-		cause := ErrChannelMonitorUserTestUnavailable
-		if releaseErr := completeChannelMonitorIQTest(monitor.Id, now+ChannelMonitorUserTestCooldownSeconds, cause); releaseErr != nil {
-			return nil, releaseErr
-		}
-		return nil, cause
-	}
-	defer ReleaseChannelConcurrency(channel.Id)
-
-	run, runErr := runner(ctx, channel, monitor)
-	if runErr == nil {
-		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		runErr = model.SaveGroupStatusChannelIQTestRun(saveCtx, monitor.Id, run)
-		cancel()
-	}
+	run, runErr := runChannelMonitorIQTest(ctx, monitor, route, runner)
 	nextTestAt := common.GetTimestamp() + ChannelMonitorUserTestCooldownSeconds
-	if runErr != nil {
-		runErr = channelMonitorIQTestError(runErr)
-	}
 	if err := completeChannelMonitorIQTest(monitor.Id, nextTestAt, runErr); err != nil {
 		return nil, err
 	}
 	return &ChannelMonitorUserIQTestResult{Run: run, NextTestAt: nextTestAt}, nil
+}
+
+func PricingGroupIQTestModels(groupID int) ([]string, error) {
+	group := strconv.Itoa(groupID)
+	models, err := model.GetPricingGroupModels([]string{group})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(models[group], unsupportedMonitorIQTestModel), nil
+}
+
+func RunAdminPricingGroupIQTest(ctx context.Context, groupID int, testModel string, runner ChannelMonitorIQTestRunner) (*model.ChannelIQTestRun, error) {
+	group := strconv.Itoa(groupID)
+	models, err := model.GetPricingGroupModels([]string{group})
+	if err != nil {
+		return nil, err
+	}
+	testModel = strings.TrimSpace(testModel)
+	if !slices.Contains(models[group], testModel) {
+		return nil, ErrChannelMonitorTestModelUnavailable
+	}
+	monitor := &model.ChannelMonitor{PricingGroupID: groupID, PricingGroup: group, TestModel: testModel}
+	route, err := channelMonitorIQTestRoute(monitor, runner)
+	if err != nil {
+		return nil, err
+	}
+	route.AllowDisabledPricingGroups = true
+	return runChannelMonitorIQTest(ctx, monitor, route, runner)
+}
+
+func unsupportedMonitorIQTestModel(modelName string) bool {
+	modelName = strings.ToLower(modelName)
+	return strings.Contains(modelName, "embed") || strings.HasPrefix(modelName, "m3e") ||
+		strings.Contains(modelName, "bge-") || strings.Contains(modelName, "rerank") ||
+		common.IsImageGenerationModel(modelName) || strings.HasSuffix(modelName, ratio_setting.CompactModelSuffix)
+}
+
+func channelMonitorIQTestRoute(monitor *model.ChannelMonitor, runner ChannelMonitorIQTestRunner) (*RetryParam, error) {
+	if runner == nil {
+		return nil, channelMonitorIQTestError(errors.New("channel monitor IQ test runner is not configured"))
+	}
+
+	requestPath := "/v1/chat/completions"
+	if unsupportedMonitorIQTestModel(monitor.TestModel) {
+		return nil, ErrChannelMonitorTestModelUnavailable
+	}
+	if strings.Contains(strings.ToLower(monitor.TestModel), "codex") {
+		requestPath = "/v1/responses"
+	}
+
+	requestContext, _ := gin.CreateTestContext(httptest.NewRecorder())
+	return &RetryParam{
+		Ctx:         requestContext,
+		TokenGroup:  monitor.PricingGroup,
+		ModelName:   monitor.TestModel,
+		RequestPath: requestPath,
+	}, nil
+}
+
+func runChannelMonitorIQTest(ctx context.Context, monitor *model.ChannelMonitor, route *RetryParam, runner ChannelMonitorIQTestRunner) (*model.ChannelIQTestRun, error) {
+	defer route.CancelRoutingSelection()
+	channel, _, err := CacheGetRandomSatisfiedChannel(route)
+	if err != nil {
+		return nil, channelMonitorIQTestError(err)
+	}
+	if channel == nil || !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
+		return nil, ErrChannelMonitorUserTestUnavailable
+	}
+	defer ReleaseChannelConcurrency(channel.Id)
+
+	// Neither a personal test nor a group preview is a shared health sample.
+	run, err := runner(context.WithValue(ctx, customMonitorTestKey{}, true), channel, monitor)
+	if err != nil {
+		return nil, channelMonitorIQTestError(err)
+	}
+	return run, nil
 }
 
 func completeChannelMonitorIQTest(monitorID int, nextTestAt int64, cause error) error {

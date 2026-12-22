@@ -251,6 +251,8 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.POST("/pricing-groups", controller.SavePricingGroup)
 			optionRoute.PUT("/pricing-groups/order", controller.ReorderPricingGroups)
 			optionRoute.PUT("/pricing-groups/:id", controller.SavePricingGroup)
+			optionRoute.GET("/pricing-groups/:id/iq-test", controller.GetPricingGroupIQTest)
+			optionRoute.POST("/pricing-groups/:id/iq-test", controller.RunPricingGroupIQTest)
 			optionRoute.DELETE("/pricing-groups/:id", controller.DeletePricingGroup)
 			optionRoute.POST("/pricing-groups/tags", controller.SavePricingGroupTag)
 			optionRoute.PUT("/pricing-groups/tags/:tagId", controller.SavePricingGroupTag)

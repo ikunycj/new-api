@@ -53,6 +53,7 @@ import type { GroupStatusMonitor } from '../types'
 type GroupTestModelDialogProps = {
   monitor: GroupStatusMonitor
   title: string
+  description?: string
   disabled: boolean
   onClose: () => void
   onStart: (testModel?: string) => void
@@ -105,6 +106,9 @@ export function GroupTestModelDialog(props: GroupTestModelDialogProps) {
           <DialogTitle className='leading-6'>{props.title}</DialogTitle>
           <DialogDescription className='text-xs leading-5'>
             {t('This test will use your own balance.')}
+            {props.description && (
+              <span className='block'>{props.description}</span>
+            )}
           </DialogDescription>
         </DialogHeader>
         <div className='flex min-w-0 items-center gap-2'>

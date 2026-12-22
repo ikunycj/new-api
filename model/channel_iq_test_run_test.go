@@ -20,42 +20,89 @@ func TestUsageChannelIQResultsKeepLatestPerModel(t *testing.T) {
 	assert.Equal(t, map[string]int64{"a": 2, "b": 3}, ids)
 }
 
-func TestGroupStatusIQTestRunsAreScopedToMonitor(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &ChannelIQTestRun{})
-	firstMonitorID, secondMonitorID := 41, 42
-	firstRun := &ChannelIQTestRun{
+func TestPricingGroupDefaultIQTestPublicationPostgres(t *testing.T) {
+	setupPricingGroupDB(t)
+	ctx := t.Context()
+	catalog, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	first, second := catalog.Groups[0], catalog.Groups[1]
+	assert.False(t, first.ShowDefaultIQTest)
+	assert.Nil(t, first.DefaultIQTestID)
+
+	run := &ChannelIQTestRun{
 		ChannelID: 7, TestModel: "shared-model", Engine: "pelican", Status: IQTestSucceeded,
-		CompletedAt: 100, HTML: "first-monitor-result",
+		CompletedAt: 100, HTML: "first-group-result",
 	}
-	secondRun := &ChannelIQTestRun{
-		ChannelID: 7, TestModel: "shared-model", Engine: "fingerprint", Status: IQTestInconclusive,
-		CompletedAt: 200, Analysis: JSONValue("{\"decision\":\"unscorable\"}"), HTML: "second-monitor-result",
+	require.NoError(t, SavePricingGroupIQTest(ctx, first.ID, run))
+	first.ShowDefaultIQTest = true
+	first.DefaultIQTestID = &run.ID
+	saved, err := SavePricingGroup(first)
+	require.NoError(t, err)
+	assert.Equal(t, first.PricingGroupIQTestDefault, saved.Groups[0].PricingGroupIQTestDefault)
+
+	// A newer preview is not public until the administrator saves the group.
+	preview := &ChannelIQTestRun{
+		ChannelID: 7, TestModel: "other-model", Engine: "fingerprint", Status: IQTestInconclusive,
+		CompletedAt: 200, Analysis: JSONValue(`{"decision":"unscorable"}`),
 	}
-	require.NoError(t, SaveGroupStatusChannelIQTestRun(t.Context(), firstMonitorID, firstRun))
-	require.NoError(t, SaveGroupStatusChannelIQTestRun(t.Context(), secondMonitorID, secondRun))
-
-	firstLatest, err := LatestGroupStatusChannelIQTestRun(t.Context(), firstMonitorID, true)
+	require.NoError(t, SavePricingGroupIQTest(ctx, first.ID, preview))
+	published, err := GetPricingGroupDefaultIQTest(ctx, first.ID, true)
 	require.NoError(t, err)
-	require.NotNil(t, firstLatest)
-	assert.Equal(t, firstRun.ID, firstLatest.ID)
-	assert.Equal(t, "first-monitor-result", firstLatest.HTML)
-
-	secondSummary, err := LatestGroupStatusChannelIQTestRun(t.Context(), secondMonitorID, false)
+	require.NotNil(t, published)
+	assert.Equal(t, run.HTML, published.HTML)
+	summaries, err := PublishedGroupIQTestSummaries(ctx, []string{"2"})
 	require.NoError(t, err)
-	require.NotNil(t, secondSummary)
-	assert.Equal(t, secondRun.ID, secondSummary.ID)
-	assert.Equal(t, IQTestInconclusive, secondSummary.Status)
-	assert.Empty(t, secondSummary.HTML)
+	assert.Empty(t, summaries)
 
-	custom := &ChannelIQTestRun{
-		ChannelID: 7, TestModel: "other-model", Engine: "pelican", Status: IQTestSucceeded,
-		CompletedAt: secondRun.CompletedAt, HTML: "custom-model-result",
-	}
-	require.NoError(t, SaveGroupStatusChannelIQTestRun(t.Context(), secondMonitorID, custom))
-	latest, err := LatestGroupStatusChannelIQTestRun(t.Context(), secondMonitorID, true)
+	second.DefaultIQTestID = &run.ID
+	_, err = SavePricingGroup(second)
+	require.ErrorContains(t, err, "本分组")
+	legacy := &ChannelIQTestRun{ChannelID: 7, Source: "group_status", TestModel: run.TestModel, Engine: run.Engine, Status: IQTestSucceeded}
+	require.NoError(t, DB.Create(legacy).Error)
+	first.DefaultIQTestID = &legacy.ID
+	_, err = SavePricingGroup(first)
+	require.ErrorContains(t, err, "本分组")
+
+	first.DefaultIQTestID = &preview.ID
+	_, err = SavePricingGroup(first)
 	require.NoError(t, err)
-	require.NotNil(t, latest)
-	assert.Equal(t, custom.ID, latest.ID)
-	assert.Equal(t, custom.TestModel, latest.TestModel)
-	assert.Equal(t, custom.HTML, latest.HTML)
+	summaries, err = PublishedGroupIQTestSummaries(ctx, []string{"1", "2"})
+	require.NoError(t, err)
+	require.Len(t, summaries, 1)
+	require.NotNil(t, summaries[first.ID])
+	assert.Equal(t, preview.ID, summaries[first.ID].ID)
+	assert.JSONEq(t, string(preview.Analysis), string(summaries[first.ID].Analysis))
+
+	first.ShowDefaultIQTest = false
+	_, err = SavePricingGroup(first)
+	require.NoError(t, err)
+	summaries, err = PublishedGroupIQTestSummaries(ctx, []string{"1"})
+	require.NoError(t, err)
+	assert.Empty(t, summaries)
+	hidden, err := GetPricingGroupDefaultIQTest(ctx, first.ID, true)
+	require.NoError(t, err)
+	assert.Nil(t, hidden)
+	retained, err := GetPricingGroupDefaultIQTest(ctx, first.ID, false)
+	require.NoError(t, err)
+	require.NotNil(t, retained)
+	assert.Equal(t, preview.ID, retained.ID)
+
+	// Deleting a channel removes its runs. The remaining group stays editable.
+	require.NoError(t, DB.Delete(preview).Error)
+	catalog, err = LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	assert.Nil(t, catalog.Groups[0].DefaultIQTestID)
+}
+
+func TestNewPricingGroupCanEnableDefaultIQBeforeConnectingChannels(t *testing.T) {
+	setupPricingGroupDB(t)
+	catalog, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	draft := catalog.Groups[0]
+	draft.ID, draft.Name, draft.ShowDefaultIQTest = 0, "new", true
+	saved, err := SavePricingGroup(draft)
+	require.NoError(t, err)
+	created := saved.Groups[len(saved.Groups)-1]
+	assert.True(t, created.ShowDefaultIQTest)
+	assert.Nil(t, created.DefaultIQTestID)
 }

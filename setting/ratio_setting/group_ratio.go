@@ -189,10 +189,16 @@ type PricingGroupTag struct {
 	Color string `json:"color"`
 }
 
+type PricingGroupIQTestDefault struct {
+	ShowDefaultIQTest bool   `json:"show_default_iq_test" gorm:"not null;default:false"`
+	DefaultIQTestID   *int64 `json:"default_iq_test_id"`
+}
+
 type PricingGroupConfiguration struct {
 	GroupIDs                map[string]int
 	GroupTypes              map[string]string
 	GroupLogoTypes          map[string]int
+	GroupIQTestDefaults     map[string]PricingGroupIQTestDefault
 	GroupRatios             map[string]float64
 	GroupEnabled            map[string]bool
 	GroupDisplayNames       map[string]string

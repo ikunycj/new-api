@@ -59,8 +59,8 @@ export default defineConfig(({ envMode }) => {
         'vendor-tanstack': {
           test: /node_modules[\\/]@tanstack[\\/]/,
           name: 'vendor-tanstack',
-          // In dev, lazy-compiled devtools must not join an already loaded vendor chunk.
-          chunks: isProd ? 'all' : 'initial',
+          // Keep route-only dependencies such as the group editor's table out of the public entry.
+          chunks: 'initial',
           priority: 0,
           enforce: true,
         },

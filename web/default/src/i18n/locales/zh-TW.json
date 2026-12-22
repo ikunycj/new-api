@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Associate an enabled channel and check the group model allowlist to run a test.": "關聯已啟用的渠道，並檢查群組模型允許清單後再執行測試。",
+    "Could not load the default IQ test": "無法載入預設智商測試",
+    "Could not run the default IQ test": "無法執行預設智商測試",
+    "Could not save the IQ test result in this browser": "無法在此瀏覽器中儲存智商測試結果",
+    "Default IQ test": "預設智商紀錄",
+    "Default IQ test result": "預設智商測試結果",
+    "Enable scheduled tests to show this group and its default IQ test in the console.": "啟用排程測試後，此群組及其預設智商測試會顯示在主控台中。",
+    "No default IQ test selected": "未選取預設智商測試",
+    "Run a test and save the group to publish its result. Turning this off keeps the selected result.": "執行測試並儲存群組以發布結果。關閉此選項會保留已選取的結果。",
+    "Save the group and associate a channel before running a default IQ test.": "執行預設智商測試前，請先儲存群組並關聯渠道。",
+    "Save the group to publish this result.": "儲存群組以發布此結果。",
+    "Show default IQ test in the console": "在主控台顯示預設智商測試",
+    "Your latest result is saved only in this browser for 30 days and takes priority over the group default.": "最新結果僅會儲存在此瀏覽器中 30 天，並優先於群組預設結果。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -11,22 +11,25 @@ const (
 	IQTestSucceeded    = "success"
 	IQTestFailed       = "error"
 	IQTestInconclusive = "inconclusive"
+
+	IQTestSourceGroupDefault = "group_default"
 )
 
 // ChannelIQTestRun belongs to the requested model, including models other than the routing probe model.
 type ChannelIQTestRun struct {
-	ID           int64     `json:"id" gorm:"primaryKey;index:idx_channel_iq_latest,priority:4,sort:desc;index:idx_group_iq_latest,priority:4,sort:desc"`
-	MonitorID    *int      `json:"-" gorm:"index:idx_group_iq_latest,priority:1"`
-	ChannelID    int       `json:"channel_id" gorm:"not null;index:idx_channel_iq_latest,priority:1"`
-	TestModel    string    `json:"model" gorm:"not null;index:idx_channel_iq_latest,priority:2;index:idx_group_iq_latest,priority:2"`
-	Engine       string    `json:"engine" gorm:"not null"`
-	Source       string    `json:"source" gorm:"not null"`
-	CompletedAt  int64     `json:"completed_at" gorm:"not null;index:idx_channel_iq_latest,priority:3,sort:desc;index:idx_group_iq_latest,priority:3,sort:desc"`
-	DurationMs   *int64    `json:"duration_ms,omitempty"`
-	Status       string    `json:"status" gorm:"not null"`
-	ErrorMessage string    `json:"error_message,omitempty" gorm:"type:text"`
-	Analysis     JSONValue `json:"analysis,omitempty" gorm:"type:jsonb"`
-	HTML         string    `json:"html,omitempty" gorm:"type:text"`
+	ID             int64     `json:"id" gorm:"primaryKey;index:idx_channel_iq_latest,priority:4,sort:desc;index:idx_group_iq_latest,priority:4,sort:desc"`
+	MonitorID      *int      `json:"-" gorm:"index:idx_group_iq_latest,priority:1"`
+	PricingGroupID *int      `json:"-"`
+	ChannelID      int       `json:"channel_id" gorm:"not null;index:idx_channel_iq_latest,priority:1"`
+	TestModel      string    `json:"model" gorm:"not null;index:idx_channel_iq_latest,priority:2;index:idx_group_iq_latest,priority:2"`
+	Engine         string    `json:"engine" gorm:"not null"`
+	Source         string    `json:"source" gorm:"not null"`
+	CompletedAt    int64     `json:"completed_at" gorm:"not null;index:idx_channel_iq_latest,priority:3,sort:desc;index:idx_group_iq_latest,priority:3,sort:desc"`
+	DurationMs     *int64    `json:"duration_ms,omitempty"`
+	Status         string    `json:"status" gorm:"not null"`
+	ErrorMessage   string    `json:"error_message,omitempty" gorm:"type:text"`
+	Analysis       JSONValue `json:"analysis,omitempty" gorm:"type:jsonb"`
+	HTML           string    `json:"html,omitempty" gorm:"type:text"`
 }
 
 type ChannelIQTestSummary struct {
@@ -39,22 +42,44 @@ type ChannelIQTestSummary struct {
 	ErrorMessage string    `json:"error_message,omitempty"`
 }
 
-func SaveGroupStatusChannelIQTestRun(ctx context.Context, monitorID int, run *ChannelIQTestRun) error {
-	run.MonitorID = &monitorID
-	run.Source = "group_status"
+func SavePricingGroupIQTest(ctx context.Context, groupID int, run *ChannelIQTestRun) error {
+	run.PricingGroupID = &groupID
+	run.Source = IQTestSourceGroupDefault
 	return DB.WithContext(ctx).Create(run).Error
 }
 
-func LatestGroupStatusChannelIQTestRun(ctx context.Context, monitorID int, includeHTML bool) (*ChannelIQTestRun, error) {
-	var run ChannelIQTestRun
-	query := DB.WithContext(ctx).Model(&ChannelIQTestRun{}).
-		Where("channel_iq_test_runs.monitor_id = ? AND channel_iq_test_runs.source = ?", monitorID, "group_status").
-		Where("channel_iq_test_runs.engine IN ? AND channel_iq_test_runs.status IN ?", []string{"pelican", "fingerprint"}, []string{IQTestSucceeded, IQTestFailed, IQTestInconclusive}).
-		Order("channel_iq_test_runs.completed_at DESC, channel_iq_test_runs.id DESC")
-	if !includeHTML {
-		query = query.Select("channel_iq_test_runs.id, channel_iq_test_runs.test_model, channel_iq_test_runs.engine, channel_iq_test_runs.completed_at, channel_iq_test_runs.status, channel_iq_test_runs.analysis")
+// Only a saved group edit publishes an administrator's test. A more recent
+// preview or a historical user test must never change the published result.
+func pricingGroupDefaultIQTests(ctx context.Context) *gorm.DB {
+	return DB.WithContext(ctx).Model(&ChannelIQTestRun{}).
+		Joins("JOIN pricing_groups pg ON pg.default_iq_test_id = channel_iq_test_runs.id AND pg.id = channel_iq_test_runs.pricing_group_id").
+		Where("pg.deleted_at IS NULL AND channel_iq_test_runs.source = ?", IQTestSourceGroupDefault)
+}
+
+func PublishedGroupIQTestSummaries(ctx context.Context, groups []string) (map[int]*ChannelIQTestSummary, error) {
+	var runs []ChannelIQTestRun
+	if err := pricingGroupDefaultIQTests(ctx).
+		Select("channel_iq_test_runs.id, pricing_group_id, test_model, engine, completed_at, status, analysis").
+		Where("pg.show_default_iq_test AND pg.id IN ?", groups).Find(&runs).Error; err != nil {
+		return nil, err
 	}
-	if err := query.First(&run).Error; err != nil {
+	summaries := make(map[int]*ChannelIQTestSummary, len(runs))
+	for _, run := range runs {
+		summaries[*run.PricingGroupID] = &ChannelIQTestSummary{
+			ID: run.ID, TestModel: run.TestModel, Engine: run.Engine, CompletedAt: run.CompletedAt,
+			Status: run.Status, Analysis: run.Analysis,
+		}
+	}
+	return summaries, nil
+}
+
+func GetPricingGroupDefaultIQTest(ctx context.Context, groupID int, publishedOnly bool) (*ChannelIQTestRun, error) {
+	query := pricingGroupDefaultIQTests(ctx).Where("pg.id = ?", groupID)
+	if publishedOnly {
+		query = query.Where("pg.show_default_iq_test")
+	}
+	var run ChannelIQTestRun
+	if err := query.Take(&run).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
