@@ -160,9 +160,9 @@ func Distribute() func(c *gin.Context) {
 				// earlier candidate with the same model name.
 				if preferredChannelID, found := service.GetPreferredChannelByAffinity(c, modelRequest.Model, usingGroup); found {
 					affinityUsable := false
-					preferred, preferredErr := model.CacheGetChannel(preferredChannelID)
 					strategy, _ := ratio_setting.GetPricingGroupRoutingStrategy(selectGroup)
-					if preferredErr == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && strategy.AllowsPriceMultiplier(preferred.GetPriceMultiplier()) &&
+					preferred, preferredErr := model.GetChannelForRoutingLimits(preferredChannelID, strategy)
+					if preferredErr == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && service.ChannelMeetsRoutingLimits(preferred, strategy) &&
 						channelSupportsRequestPath(preferred, c.Request.URL.Path, modelRequest.Model) &&
 						model.IsChannelEnabledForGroupModel(selectGroup, modelRequest.Model, preferred.Id) {
 						// Affinity is a stability hint, not a hard routing rule. It

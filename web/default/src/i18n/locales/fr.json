@@ -371,6 +371,7 @@
     "All conditions must match before this tier is used.": "Toutes les conditions doivent correspondre avant que ce palier soit utilisé.",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "Toutes les modifications sont des opérations d'écrasement. Laissez les champs vides pour conserver les valeurs actuelles inchangées.",
     "All files exceed the maximum size.": "Tous les fichiers dépassent la taille maximale.",
+    "All group tags · {{total}}": "Toutes les étiquettes du groupe · {{total}}",
     "All Groups": "Tous les groupes",
     "All Model Types": "Tous les types de modèles",
     "All Models": "Tous les modèles",

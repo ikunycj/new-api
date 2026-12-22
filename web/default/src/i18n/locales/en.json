@@ -371,6 +371,7 @@
     "All conditions must match before this tier is used.": "All conditions must match before this tier is used.",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "All edits are overwrite operations. Leave fields empty to keep current values unchanged.",
     "All files exceed the maximum size.": "All files exceed the maximum size.",
+    "All group tags · {{total}}": "All group tags · {{total}}",
     "All Groups": "All Groups",
     "All Model Types": "All Model Types",
     "All Models": "All Models",

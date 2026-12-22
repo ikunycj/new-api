@@ -1,3 +1,4 @@
+import type { InviteInfo } from '@/components/invite-info-cell'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { InviteInfo } from '@/components/invite-info-cell'
+import type { PricingGroupTag } from '@/lib/group-tags'
 
 export type SystemOption = {
   key: string
@@ -42,10 +43,12 @@ export type UpdateOptionResponse = {
 }
 
 export type PricingGroupCatalog = {
+  tags: PricingGroupTag[]
   groups: {
     id: number
     name: string
     description: string
+    tag_ids: number[]
     group_type: 'normal' | 'subscription'
     logo_type: number
     enabled: boolean
@@ -62,12 +65,15 @@ export type PricingGroupRoutingStrategy = {
   name: string
   min_price_multiplier: number | null
   max_price_multiplier: number | null
+  min_daily_cache_hit_rate: number | null
+  max_recent_test_ttft_ms: number | null
   price_weight: number
   availability_weight: number
   load_weight: number
   ttft_weight: number
   recent_test_ttft_weight: number
   iq_test_confidence_weight: number
+  daily_cache_hit_rate_weight: number
 }
 
 export type ConfirmPaymentComplianceResponse = {

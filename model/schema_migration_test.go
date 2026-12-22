@@ -59,6 +59,27 @@ func TestMigrateSchemaWithRestrictedRuntimeRole(t *testing.T) {
 	require.ErrorContains(t, MigrateLogSchema(tx), "usage_events.idx_usage_span")
 }
 
+func TestMigrateMainSchemaPricingGroupTagColorsPostgres(t *testing.T) {
+	setupUsageDatabases(t, false)
+	require.NoError(t, CreateMainSchema(DB))
+	require.NoError(t, seedPricingGroups(DB))
+	require.NoError(t, DB.Exec(`ALTER TABLE pricing_group_tags
+		DROP CONSTRAINT chk_pricing_group_tags_color_format,
+		ADD CONSTRAINT chk_pricing_group_tags_color CHECK (color IN ('violet','blue','ochre','slate'))`).Error)
+	tag := PricingGroupTag{Name: "低延迟", Color: "blue"}
+	require.NoError(t, DB.Create(&tag).Error)
+	require.NoError(t, DB.Create(&PricingGroupTagBinding{PricingGroupID: 1, TagID: tag.ID}).Error)
+
+	require.NoError(t, MigrateMainSchema(DB))
+	require.NoError(t, MigrateMainSchema(DB))
+	groups, err := loadPricingGroupConfiguration(DB)
+	require.NoError(t, err)
+	require.Len(t, groups.GroupTags["1"], 1)
+	assert.Equal(t, "blue", groups.GroupTags["1"][0].Color)
+	require.NoError(t, DB.Model(&tag).Update("color", "#12ABF0").Error)
+	assert.ErrorContains(t, DB.Model(&tag).Update("color", "#BAD").Error, "chk_pricing_group_tags_color_format")
+}
+
 func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -79,6 +100,7 @@ func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 
 	require.NoError(t, CreateMainSchema(db))
 	require.NoError(t, seedPricingGroups(db))
+	require.NoError(t, db.Migrator().DropTable(&PricingGroupTagBinding{}, &PricingGroupTag{}))
 	require.NoError(t, db.Exec("ALTER TABLE pricing_groups DROP COLUMN logo_type").Error)
 	require.NoError(t, db.Exec("DROP INDEX IF EXISTS idx_group_iq_latest").Error)
 	require.NoError(t, db.Exec("ALTER TABLE channel_iq_test_runs DROP COLUMN monitor_id").Error)
@@ -89,6 +111,8 @@ func TestMigrateMainSchemaRestoresGroupIQOwnership(t *testing.T) {
 	assert.True(t, db.Migrator().HasIndex(&ChannelIQTestRun{}, "idx_group_iq_latest"))
 	groups, err := loadPricingGroupConfiguration(db)
 	require.NoError(t, err)
+	assert.Empty(t, groups.Tags)
+	assert.Empty(t, groups.GroupTags)
 	assert.Equal(t, map[string]int{"1": 58, "2": 58, "3": 58}, groups.GroupLogoTypes)
 }
 

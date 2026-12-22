@@ -16,20 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { SettingsPageFrame } from '../components/settings-page'
-import { useSystemOptions, getOptionValue } from '../hooks/use-system-options'
-import { RatioSettingsCard } from '../models/ratio-settings-card'
-import type { BillingSettings } from '../types'
-import { defaultBillingSettings, getModelDefaults } from './settings-defaults'
+import { GroupRatioForm } from '../models/group-ratio-form'
+import { GroupTagManagementSection } from './group-tag-management-section'
+import { RoutingStrategyManagementSection } from './routing-strategy-management-section'
 import { UserGroupManagementSection } from './user-group-management-section'
 
-export type GroupManagementTab = 'user-groups' | 'pricing-groups'
+export type GroupManagementTab =
+  | 'pricing-groups'
+  | 'user-groups'
+  | 'group-tags'
+  | 'routing-strategies'
 
 type GroupManagementSettingsProps = {
   activeTab: GroupManagementTab
@@ -41,65 +42,31 @@ export function GroupManagementSettings({
   onTabChange,
 }: GroupManagementSettingsProps) {
   const { t } = useTranslation()
-  const { data, isLoading, isError, error, refetch } = useSystemOptions({
-    skipErrorHandler: true,
-  })
-  const settings = useMemo(
-    () => getOptionValue(data?.data, defaultBillingSettings) as BillingSettings,
-    [data?.data]
-  )
-
-  if (isLoading) {
-    return (
-      <SettingsPageFrame title={t('Group Management')}>
-        <div className='text-muted-foreground flex min-h-40 items-center justify-center text-sm'>
-          {t('Loading settings...')}
-        </div>
-      </SettingsPageFrame>
-    )
-  }
-
-  if (isError) {
-    return (
-      <SettingsPageFrame title={t('Group Management')}>
-        <div className='flex min-h-40 flex-col items-center justify-center gap-3 text-center'>
-          <p className='text-destructive text-sm'>
-            分组设置加载失败：{error.message}
-          </p>
-          <Button
-            type='button'
-            variant='outline'
-            size='sm'
-            onClick={() => void refetch()}
-          >
-            重试
-          </Button>
-        </div>
-      </SettingsPageFrame>
-    )
-  }
 
   return (
-    <SettingsPageFrame title={t('Group Management')}>
+    <SettingsPageFrame title={t('Group Management')} fixedContent>
       <Tabs
         value={activeTab}
         onValueChange={(value) => onTabChange(value as GroupManagementTab)}
-        className='min-h-0 gap-4'
+        className='h-full min-h-0 gap-4'
       >
-        <TabsList className='grid w-full max-w-md grid-cols-2'>
+        <TabsList className='grid w-full max-w-xl grid-cols-4'>
           <TabsTrigger value='pricing-groups'>定价分组</TabsTrigger>
           <TabsTrigger value='user-groups'>用户分组</TabsTrigger>
+          <TabsTrigger value='group-tags'>分组标签</TabsTrigger>
+          <TabsTrigger value='routing-strategies'>调度策略</TabsTrigger>
         </TabsList>
-        <TabsContent value='pricing-groups' className='min-h-0'>
-          <RatioSettingsCard
-            titleKey='定价分组'
-            modelDefaults={getModelDefaults(settings)}
-            toolPricesDefault={settings['tool_price_setting.prices']}
-            visibleTabs={['groups']}
-          />
+        <TabsContent value='pricing-groups' className='min-h-0 min-w-0'>
+          <GroupRatioForm />
         </TabsContent>
-        <TabsContent value='user-groups' className='min-h-0'>
+        <TabsContent value='user-groups' className='min-h-0 min-w-0'>
           <UserGroupManagementSection />
+        </TabsContent>
+        <TabsContent value='group-tags' className='min-h-0 min-w-0'>
+          <GroupTagManagementSection />
+        </TabsContent>
+        <TabsContent value='routing-strategies' className='min-h-0 min-w-0'>
+          <RoutingStrategyManagementSection />
         </TabsContent>
       </Tabs>
     </SettingsPageFrame>

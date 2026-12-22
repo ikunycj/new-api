@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,6 +52,56 @@ func TestEligibleChannelsLoadProbeRatesWithoutMemoryCache(t *testing.T) {
 	assert.Equal(t, float64(100), eligible[1].Last24hProbeSuccessRate)
 	assert.InDelta(t, 120.5, eligible[1].Last24hAverageTTFTMs, 0.000001)
 	assert.Zero(t, eligible[0].Last24hAverageTTFTMs)
+}
+
+func TestChannelRoutingMetricsLoadDailyCacheWithAndWithoutMemoryCache(t *testing.T) {
+	setupConsoleSources(t, true)
+	preservePricingGroupConfiguration(t)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(`{
+		"strategies":{"cache":{"name":"缓存","price_weight":1,"availability_weight":0,"load_weight":0,"min_daily_cache_hit_rate":50,"max_recent_test_ttft_ms":1000}},
+		"group_bindings":{"1":"cache"}
+	}`))
+	strategy, ok := ratio_setting.GetPricingGroupRoutingStrategy("1")
+	require.True(t, ok)
+	require.NoError(t, DB.AutoMigrate(&Ability{}))
+	require.NoError(t, DB.Create(&PricingGroup{Id: 1, Name: "cache", GroupType: "normal", Enabled: true}).Error)
+	channel := &Channel{Id: 94006, Name: "cache", Key: "fixture", Group: "1", Models: "test", Status: common.ChannelStatusEnabled}
+	require.NoError(t, DB.Create(channel).Error)
+	require.NoError(t, channel.UpdateAbilities(DB))
+	now := time.Now()
+	require.NoError(t, RecordChannelTestSample(channel.Id, UsageProbe, now.UnixMilli(), 980.5))
+	require.NoError(t, LOG_DB.Create(&[]usageChannelDay{
+		{BucketStart: localDayStart(now.AddDate(0, 0, -1)), ChannelID: channel.Id, CacheInput: 100, CacheRead: 99},
+		{BucketStart: localDayStart(now), ChannelID: channel.Id, CacheInput: 8, CacheRead: 3},
+	}).Error)
+	previous := common.MemoryCacheEnabled
+	t.Cleanup(func() {
+		require.NoError(t, DB.Delete(channel).Error)
+		InitChannelCache()
+		common.MemoryCacheEnabled = previous
+	})
+	for _, enabled := range []bool{false, true} {
+		common.MemoryCacheEnabled = enabled
+		InitChannelCache()
+		eligible, err := GetEligibleChannels("1", "test", "", nil)
+		require.NoError(t, err)
+		require.Len(t, eligible, 1)
+		if enabled {
+			// Replacing a channel from the database must preserve runtime samples.
+			fresh, err := GetChannelById(channel.Id, true)
+			require.NoError(t, err)
+			SyncChannelCacheEntry(fresh)
+		}
+		pinned, err := GetChannelForRoutingLimits(channel.Id, strategy)
+		require.NoError(t, err)
+		for _, ch := range []*Channel{eligible[0], pinned} {
+			rate, available := ch.DailyCacheHitRate()
+			require.True(t, available)
+			assert.Equal(t, 37.5, rate)
+			assert.Equal(t, 980.5, ch.LastTestTTFTMs)
+		}
+	}
 }
 
 func TestMemoryChannelCacheLoadsRollingHealthMetrics(t *testing.T) {

@@ -71,7 +71,12 @@ func InitChannelCache() {
 			}
 		}
 	}
-	enrichChannelRoutingMetrics(channels, time.Now())
+	now := time.Now()
+	enrichChannelRoutingMetrics(channels, now)
+	// The shared cache serves every group, including newly edited strategies.
+	if err := loadChannelDailyCacheStats(newChannelId2channel, channelIDs, now); err != nil {
+		common.SysLog("failed to load daily channel cache statistics: " + err.Error())
+	}
 	var abilities []*Ability
 	if err := DB.Where("pricing_group_id IN (?)", DB.Model(&PricingGroup{}).Select("id")).Find(&abilities).Error; err != nil {
 		common.SysLog("failed to load channel abilities while syncing cache: " + err.Error())
@@ -245,7 +250,13 @@ func getEligibleChannelsFromDB(group string, modelName string, requestPath strin
 			result = append(result, channel)
 		}
 	}
-	enrichChannelRoutingMetrics(result, time.Now())
+	now := time.Now()
+	enrichChannelRoutingMetrics(result, now)
+	if strategy, _ := ratio_setting.GetPricingGroupRoutingStrategy(group); strategy.UsesDailyCacheHitRate() {
+		if err := loadChannelDailyCacheStats(byID, ids, now); err != nil {
+			return nil, err
+		}
+	}
 	sort.SliceStable(result, func(i, j int) bool { return result[i].Id < result[j].Id })
 	return result, nil
 }
@@ -267,7 +278,6 @@ func enrichChannelRoutingMetrics(channels []*Channel, now time.Time) {
 	if len(channelIDs) == 0 {
 		return
 	}
-	// Routing needs health samples only. Daily usage belongs to the admin page.
 	if rates, samples, err := last24hChannelProbeStats(channelIDs, now); err == nil {
 		for _, channel := range channels {
 			if channel != nil {
@@ -407,6 +417,28 @@ func CacheGetChannel(id int) (*Channel, error) {
 	return c, nil
 }
 
+// Pinned and affinity selections bypass GetEligibleChannels. With the cache
+// disabled, fetch just the samples needed to check the strategy limits.
+func GetChannelForRoutingLimits(id int, strategy ratio_setting.PricingGroupRoutingStrategy) (*Channel, error) {
+	channel, err := CacheGetChannel(id)
+	if err != nil || common.MemoryCacheEnabled {
+		return channel, err
+	}
+	if strategy.MinDailyCacheHitRate != nil {
+		if err := loadChannelDailyCacheStats(map[int]*Channel{id: channel}, []int{id}, time.Now()); err != nil {
+			return nil, err
+		}
+	}
+	if strategy.MaxRecentTestTTFTMs != nil {
+		ttfts, err := GetLatestChannelTestTTFTs([]int{id})
+		if err != nil {
+			return nil, err
+		}
+		channel.LastTestTTFTMs = ttfts[id]
+	}
+	return channel, nil
+}
+
 func CacheGetChannelInfo(id int) (*ChannelInfo, error) {
 	if !common.MemoryCacheEnabled {
 		channel, err := GetChannelById(id, true)
@@ -447,6 +479,8 @@ func CacheUpdateChannel(channel *Channel) {
 		channel.Last24hProbeSampleCount = oldChannel.Last24hProbeSampleCount
 		channel.Last24hAverageTTFTMs = oldChannel.Last24hAverageTTFTMs
 		channel.LastTestTTFTMs = oldChannel.LastTestTTFTMs
+		channel.DailyCacheInputTokens = oldChannel.DailyCacheInputTokens
+		channel.DailyCacheReadTokens = oldChannel.DailyCacheReadTokens
 	}
 	channelsIDM[channel.Id] = channel
 	if channel2advancedCustomConfig == nil {
@@ -495,6 +529,8 @@ func SyncChannelCacheEntry(channel *Channel) {
 		channel.Last24hProbeSampleCount = oldChannel.Last24hProbeSampleCount
 		channel.Last24hAverageTTFTMs = oldChannel.Last24hAverageTTFTMs
 		channel.LastTestTTFTMs = oldChannel.LastTestTTFTMs
+		channel.DailyCacheInputTokens = oldChannel.DailyCacheInputTokens
+		channel.DailyCacheReadTokens = oldChannel.DailyCacheReadTokens
 	}
 	if channel.ChannelInfo.IsMultiKey {
 		channel.Keys = channel.GetKeys()

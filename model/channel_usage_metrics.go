@@ -27,6 +27,40 @@ type ChannelUsage struct {
 	DailyCostIncomplete   bool
 }
 
+// DailyCacheHitRate returns the token-weighted percentage before display rounding.
+func (channel *Channel) DailyCacheHitRate() (float64, bool) {
+	if channel.DailyCacheInputTokens == nil || *channel.DailyCacheInputTokens <= 0 || channel.DailyCacheReadTokens == nil {
+		return 0, false
+	}
+	return float64(*channel.DailyCacheReadTokens) * 100 / float64(*channel.DailyCacheInputTokens), true
+}
+
+// Daily rows and the publication cursor are committed together. Routing only
+// needs the published token counts, without cost or incident data.
+func loadChannelDailyCacheStats(byID map[int]*Channel, ids []int, now time.Time) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []struct {
+		ChannelID  int
+		CacheInput int64
+		CacheRead  int64
+	}
+	if err := LOG_DB.Model(&usageChannelDay{}).Select("channel_id, cache_input, cache_read").
+		Where("bucket_start = ? AND channel_id IN ? AND cache_input > 0", localDayStart(now), ids).
+		Find(&rows).Error; err != nil {
+		return err
+	}
+	for i := range rows {
+		row := &rows[i]
+		if channel := byID[row.ChannelID]; channel != nil {
+			channel.DailyCacheInputTokens = &row.CacheInput
+			channel.DailyCacheReadTokens = &row.CacheRead
+		}
+	}
+	return nil
+}
+
 func GetChannelUsageAt(channelIDs []int, now time.Time) (map[int]ChannelUsage, error) {
 	result := make(map[int]ChannelUsage, len(channelIDs))
 	if len(channelIDs) == 0 {

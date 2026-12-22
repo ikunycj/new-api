@@ -25,6 +25,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import type { ColumnDef } from '@tanstack/react-table'
 import { GripVertical } from 'lucide-react'
 import { useState, useRef, useMemo, memo } from 'react'
 import { useForm } from 'react-hook-form'
@@ -32,16 +33,19 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { TruncatedCell } from '@/components/data-table/core/truncated-cell'
-import { StaticDataTable } from '@/components/data-table/static/static-data-table'
+import {
+  DataTablePage,
+  TruncatedCell,
+  useDataTable,
+} from '@/components/data-table'
 import {
   sideDrawerContentClassName,
   sideDrawerFooterClassName,
   sideDrawerFormClassName,
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
+import { GroupTags } from '@/components/group-tags'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -63,13 +67,7 @@ import {
 } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import {
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { TableCell, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Tooltip,
@@ -100,19 +98,21 @@ import {
   getChannelTypeIcon,
   getChannelTypeLabel,
 } from '@/features/channels/lib/channel-utils'
+import { useMediaQuery } from '@/hooks'
 import { formatQuota } from '@/lib/format'
+import type { PricingGroupTag } from '@/lib/group-tags'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
-import { applyPricingGroupChange, getPricingGroupAvailableModels } from '../api'
-import type { PricingGroupCatalog, PricingGroupRoutingStrategy } from '../types'
+import { getPricingGroupAvailableModels } from '../api'
+import { usePricingGroupChange } from '../hooks/use-pricing-group-catalog'
+import type { PricingGroupCatalog } from '../types'
 import { PricingGroupModelAllowlistField } from './pricing-group-model-allowlist-field'
+import { PricingGroupTagField } from './pricing-group-tag-field'
 import {
-  STRATEGY_WEIGHT_FIELDS,
-  strategyWeightPercentages,
-  validMultiplierBounds,
-  type StrategyWeightDraft,
-} from './routing-strategy-weights'
+  strategyDraftsFromConfiguration,
+  type StrategyDraft,
+} from './routing-strategy-utils'
 
 type GroupPricingRow = {
   id: number
@@ -120,6 +120,7 @@ type GroupPricingRow = {
   logoType: number
   name: string
   description: string
+  tagIds: number[]
   modelAllowlist: string[] | null
   enabled: boolean
   ratio: string
@@ -137,21 +138,11 @@ const GROUP_TYPE_ITEMS = [
 
 type PricingGroupRetryMode = 'fixed' | 'follow_channels'
 
-type StrategyDraft = StrategyWeightDraft & {
-  minMultiplier: string
-  maxMultiplier: string
-  id: string
-  name: string
-}
-
 type GroupPricingEditorState = {
   rows: GroupPricingRow[]
   strategies: StrategyDraft[]
 }
 
-const sectionCardClassName =
-  'relative shadow-sm ring-0 before:pointer-events-none before:absolute before:inset-0 before:rounded-xl before:border before:border-border/90'
-const sectionHeaderClassName = 'border-b bg-muted/20'
 const EMPTY_CHANNEL_MONITORS: ChannelMonitor[] = []
 const EMPTY_PRICING_GROUP_METRICS: PricingGroupMetrics[] = []
 const DEFAULT_GROUP_RETRY_TIMES = 3
@@ -160,23 +151,6 @@ const RETRY_MODE_ITEMS = [
   { value: 'fixed', label: '固定次数' },
   { value: 'follow_channels', label: '跟随渠道' },
 ] as const
-function strategyDraftsFromConfiguration(
-  configuration: PricingGroupCatalog
-): StrategyDraft[] {
-  return Object.entries(configuration.strategies).map(([id, strategy]) => ({
-    id,
-    name: strategy.name,
-    minMultiplier: String(strategy.min_price_multiplier ?? ''),
-    maxMultiplier: String(strategy.max_price_multiplier ?? ''),
-    priceWeight: String(strategy.price_weight),
-    availabilityWeight: String(strategy.availability_weight),
-    loadWeight: String(strategy.load_weight),
-    ttftWeight: String(strategy.ttft_weight),
-    recentTestTTFTWeight: String(strategy.recent_test_ttft_weight),
-    iqTestConfidenceWeight: String(strategy.iq_test_confidence_weight),
-  }))
-}
-
 function normalizeRetryTimes(value: string): number {
   if (value.trim() === '') return DEFAULT_GROUP_RETRY_TIMES
   const parsed = Number(value)
@@ -225,6 +199,7 @@ function editorStateFromCatalog(
       id: group.id,
       name: group.name,
       description: group.description,
+      tagIds: group.tag_ids,
       groupType: group.group_type,
       logoType: group.logo_type,
       ratio: String(group.ratio),
@@ -238,24 +213,6 @@ function editorStateFromCatalog(
   }
 }
 
-function serializeStrategy(
-  strategy: StrategyDraft
-): PricingGroupRoutingStrategy {
-  return {
-    name: strategy.name,
-    min_price_multiplier:
-      strategy.minMultiplier === '' ? null : Number(strategy.minMultiplier),
-    max_price_multiplier:
-      strategy.maxMultiplier === '' ? null : Number(strategy.maxMultiplier),
-    price_weight: Number(strategy.priceWeight),
-    availability_weight: Number(strategy.availabilityWeight),
-    load_weight: Number(strategy.loadWeight),
-    ttft_weight: Number(strategy.ttftWeight),
-    recent_test_ttft_weight: Number(strategy.recentTestTTFTWeight),
-    iq_test_confidence_weight: Number(strategy.iqTestConfidenceWeight),
-  }
-}
-
 function serializeGroup(
   row: GroupPricingRow
 ): PricingGroupCatalog['groups'][number] {
@@ -263,6 +220,7 @@ function serializeGroup(
     id: row.id,
     name: row.name.trim(),
     description: row.description.trim(),
+    tag_ids: row.tagIds,
     group_type: row.groupType,
     logo_type: row.logoType,
     ratio: Number(row.ratio),
@@ -288,6 +246,7 @@ export function GroupRatioVisualEditor({
   catalog: PricingGroupCatalog
 }) {
   const { t } = useTranslation()
+  const compact = useMediaQuery('(max-width: 639px)')
   const queryClient = useQueryClient()
   const { rows, strategies: currentStrategies } = useMemo(
     () => editorStateFromCatalog(catalog),
@@ -309,49 +268,13 @@ export function GroupRatioVisualEditor({
     height: number
   } | null>(null)
   const [detailRow, setDetailRow] = useState<GroupPricingRow | null>(null)
-  const [strategyDraft, setStrategyDraft] = useState<StrategyDraft | null>(null)
-  const [deletion, setDeletion] = useState<
-    | { kind: 'deleteGroup'; id: number; name: string }
-    | { kind: 'deleteStrategy'; id: string; name: string }
-    | null
-  >(null)
-  const save = useMutation({
-    mutationFn: applyPricingGroupChange,
-    onSuccess: async (result, change) => {
-      if (change.kind === 'group' && change.monitor) {
-        await queryClient.invalidateQueries({ queryKey: ['channel-monitors'] })
-      }
-      queryClient.setQueryData(['pricing-group-catalog'], result)
+  const [deletion, setDeletion] = useState<{ id: number; name: string } | null>(
+    null
+  )
+  const save = usePricingGroupChange({
+    onSuccess: () => {
       setDetailRow(null)
-      setStrategyDraft(null)
       setDeletion(null)
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'user-groups'] })
-      for (const key of [
-        'system-options',
-        ...(change.kind === 'deleteGroup' ? ['channel-monitors'] : []),
-        'group-status',
-        'pricing',
-        'pricing-groups',
-        'pricing-group-metrics',
-        'user-groups',
-        'user-models',
-        'api-key-model-catalog',
-      ]) {
-        void queryClient.invalidateQueries({ queryKey: [key] })
-      }
-      const messages = {
-        group: '分组已保存',
-        deleteGroup: '分组已删除',
-        order: '分组顺序已保存',
-        strategy: '策略已保存',
-        deleteStrategy: '策略已删除',
-      }
-      toast.success(messages[change.kind])
-    },
-    onError: (error, change) => {
-      if (change.kind === 'order') {
-        toast.error(`排序保存失败，已恢复原顺序。${error.message}`)
-      }
     },
     onSettled: () => setPendingRows(null),
   })
@@ -422,37 +345,13 @@ export function GroupRatioVisualEditor({
       logoType: CHANNEL_TYPE_ADVANCED_CUSTOM,
       name,
       description: '',
+      tagIds: [],
       modelAllowlist: null,
       enabled: true,
       ratio: '1',
       retryMode: 'follow_channels',
       retryTimes: '0',
       strategyId: currentStrategies[0]?.id ?? '',
-    })
-  }
-
-  function addStrategy() {
-    save.reset()
-    const existingNames = new Set(
-      currentStrategies.map((strategy) => strategy.name)
-    )
-    let name = '新策略'
-    let nameIndex = 2
-    while (existingNames.has(name)) {
-      name = `新策略 ${nameIndex}`
-      nameIndex += 1
-    }
-    setStrategyDraft({
-      id: '',
-      name,
-      minMultiplier: '',
-      maxMultiplier: '',
-      priceWeight: '40',
-      availabilityWeight: '40',
-      loadWeight: '20',
-      ttftWeight: '0',
-      recentTestTTFTWeight: '0',
-      iqTestConfidenceWeight: '0',
     })
   }
 
@@ -473,484 +372,84 @@ export function GroupRatioVisualEditor({
     save.mutate({ kind: 'order', ids: nextRows.map((row) => row.id) })
   }
 
+  const columns: ColumnDef<GroupPricingRow>[] = [
+    { id: 'id', header: 'ID', size: compact ? 64 : 88 },
+    { id: 'name', header: compact ? '分组 / 标签' : '分组名称', size: 160 },
+    ...(compact ? [] : [{ id: 'tags', header: '标签', size: 192 }]),
+    { id: 'groupType', header: '分组类型', size: 88 },
+    { id: 'description', header: '分组描述', size: 196 },
+    { id: 'models', header: '模型', size: 176 },
+    { id: 'ratio', header: t('Ratio'), size: 64 },
+    { id: 'usage', header: '用量', size: 160 },
+    { id: 'channels', header: '渠道数', size: 104 },
+    {
+      id: 'activity',
+      size: 88,
+      header: () => (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span className='inline-flex cursor-default items-center gap-1' />
+              }
+            >
+              活跃
+              <HugeiconsIcon
+                icon={InformationCircleIcon}
+                aria-hidden='true'
+                className='size-3.5'
+              />
+            </TooltipTrigger>
+            <TooltipContent className='max-w-xs whitespace-normal data-open:duration-100'>
+              活跃用户：当前正在处理请求的去重用户数；活跃连接：当前正在处理的请求数。请求完成或超时后会移除。
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      ),
+    },
+    { id: 'monitor', header: '分组监控', size: 176 },
+    { id: 'actions', header: t('Actions'), meta: { pinned: 'right' } },
+  ]
+  // Drag targets and keyboard moves use positions in the full saved group order.
+  const { table } = useDataTable({
+    data: currentRows,
+    columns,
+    getRowId: (row) => String(row.id),
+    enableRowSelection: false,
+    withPaginationRowModel: false,
+    withSortedRowModel: false,
+    withFilteredRowModel: false,
+  })
+
   return (
     <>
-      <Card aria-busy={isSaving} className={sectionCardClassName}>
-        <CardHeader className={sectionHeaderClassName}>
-          <div className='flex items-center justify-end'>
-            <Button disabled={isSaving} onClick={addRow} size='sm'>
+      <DataTablePage
+        table={table}
+        columns={columns}
+        hideMobile
+        showPagination={false}
+        emptyTitle={t('No groups yet. Add a group to get started.')}
+        emptyDescription=''
+        toolbar={
+          <div
+            className='flex items-center justify-between gap-2'
+            aria-busy={isSaving}
+          >
+            <span className='text-muted-foreground text-sm'>
+              共 {currentRows.length} 个分组
+            </span>
+            <Button disabled={isSaving} onClick={addRow}>
               <HugeiconsIcon icon={Add01Icon} data-icon='inline-start' />
               {t('Add group')}
             </Button>
           </div>
-        </CardHeader>
-        <CardContent>
-          <div className='space-y-3'>
-            <StaticDataTable tableClassName='min-w-[86rem] table-fixed'>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className='w-22 pl-11'>ID</TableHead>
-                  <TableHead className='w-36'>分组名称</TableHead>
-                  <TableHead className='w-22'>分组类型</TableHead>
-                  <TableHead>分组描述</TableHead>
-                  <TableHead className='w-44'>模型</TableHead>
-                  <TableHead className='w-16'>{t('Ratio')}</TableHead>
-                  <TableHead className='w-40'>用量</TableHead>
-                  <TableHead className='w-26'>渠道数</TableHead>
-                  <TableHead className='w-22'>
-                    <TooltipProvider>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <span className='inline-flex cursor-default items-center gap-1' />
-                          }
-                        >
-                          活跃
-                          <HugeiconsIcon
-                            icon={InformationCircleIcon}
-                            aria-hidden='true'
-                            className='size-3.5'
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent className='max-w-xs whitespace-normal data-open:duration-100'>
-                          活跃用户：当前正在处理请求的去重用户数；活跃连接：当前正在处理的请求数。请求完成或超时后会移除。
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  </TableHead>
-                  <TableHead className='w-44'>分组监控</TableHead>
-                  <TableHead className='bg-card sticky right-0 z-10 w-38 pr-4 text-right shadow-[-6px_0_10px_-8px_var(--foreground)]'>
-                    {t('Actions')}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {currentRows.length === 0 && (
-                  <TableRow>
-                    <TableCell
-                      colSpan={11}
-                      className='text-muted-foreground h-20 text-center'
-                    >
-                      {t('No groups yet. Add a group to get started.')}
-                    </TableCell>
-                  </TableRow>
-                )}
-                {currentRows.map((row, index) => {
-                  const monitor = findPricingGroupMonitor(row, monitorByName)
-                  const metrics = metricsByName.get(String(row.id))
-                  const isRunning =
-                    runMonitorMutation.isPending &&
-                    runMonitorMutation.variables === monitor?.id
-                  const moving = drag?.from === index
-                  let shift = 0
-                  if (drag && !moving) {
-                    if (index > drag.from && index <= drag.to) {
-                      shift = -drag.height
-                    }
-                    if (index < drag.from && index >= drag.to) {
-                      shift = drag.height
-                    }
-                  }
-                  return (
-                    <TableRow
-                      key={row.id}
-                      className={cn(
-                        moving &&
-                          'relative z-20 cursor-grabbing bg-card shadow-xl [&>td]:bg-[color-mix(in_oklch,var(--primary)_12%,var(--card))] [&>td]:shadow-[inset_0_2px_var(--primary),inset_0_-2px_var(--primary)]',
-                        drag &&
-                          !moving &&
-                          'motion-safe:transition-[translate]! motion-safe:duration-200! motion-safe:ease-out!'
-                      )}
-                      style={{
-                        // The table entrance animation owns transform, even after it finishes.
-                        translate: moving ? '0 var(--drag-y)' : `0 ${shift}px`,
-                      }}
-                    >
-                      <TableCell className='text-muted-foreground'>
-                        <div className='flex items-center gap-1'>
-                          <button
-                            type='button'
-                            disabled={currentRows.length < 2}
-                            aria-disabled={isSaving || currentRows.length < 2}
-                            className='hover:bg-muted hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md select-none focus-visible:ring-2 active:cursor-grabbing disabled:cursor-default disabled:opacity-40'
-                            aria-label={`调整 ${row.name} 的顺序`}
-                            aria-keyshortcuts='ArrowUp ArrowDown'
-                            title='拖拽排序'
-                            onPointerDown={(event) => {
-                              if (
-                                isSaving ||
-                                !event.isPrimary ||
-                                event.button !== 0 ||
-                                currentRows.length < 2
-                              ) {
-                                return
-                              }
-                              const element = event.currentTarget.closest('tr')
-                              const body = element?.closest('tbody')
-                              if (!element || !body) return
-                              const top = body.getBoundingClientRect().top
-                              const bounds = Array.from(body.rows, (item) => {
-                                const rect = item.getBoundingClientRect()
-                                return {
-                                  top: rect.top - top,
-                                  bottom: rect.bottom - top,
-                                }
-                              })
-                              event.currentTarget.setPointerCapture(
-                                event.pointerId
-                              )
-                              gesture.current = {
-                                element,
-                                body,
-                                bounds,
-                                start: event.clientY - top,
-                                to: index,
-                                offset: 0,
-                              }
-                            }}
-                            onPointerMove={(event) => {
-                              const current = gesture.current
-                              if (
-                                !current ||
-                                !event.currentTarget.hasPointerCapture(
-                                  event.pointerId
-                                )
-                              ) {
-                                return
-                              }
-                              const { body, bounds, start } = current
-                              const rect = body.getBoundingClientRect()
-                              const y = event.clientY - rect.top
-                              if (!current.offset && Math.abs(y - start) < 4) {
-                                return
-                              }
-                              const source = bounds[index]
-                              const height = source.bottom - source.top
-                              current.offset = Math.max(
-                                -source.top,
-                                Math.min(y - start, rect.height - source.bottom)
-                              )
-                              current.element.style.setProperty(
-                                '--drag-y',
-                                `${current.offset}px`
-                              )
-                              // Hit-test the original slots, independent of the animated row positions.
-                              const center =
-                                source.top + height / 2 + current.offset
-                              current.to = bounds.findIndex(
-                                (slot) => center < slot.bottom
-                              )
-                              if (drag?.to !== current.to) {
-                                setDrag({ from: index, to: current.to, height })
-                              }
-                            }}
-                            onPointerUp={(event) => {
-                              const current = gesture.current
-                              if (
-                                !current ||
-                                !event.currentTarget.hasPointerCapture(
-                                  event.pointerId
-                                )
-                              ) {
-                                return
-                              }
-                              const { bounds, offset } = current
-                              const rect = current.body.getBoundingClientRect()
-                              const outside =
-                                event.clientY < rect.top ||
-                                event.clientY > rect.bottom ||
-                                event.clientX < rect.left ||
-                                event.clientX > rect.right
-                              const to = outside ? index : current.to
-                              const targetOffset =
-                                to > index
-                                  ? bounds[to].bottom - bounds[index].bottom
-                                  : bounds[to].top - bounds[index].top
-                              if (
-                                offset &&
-                                !window.matchMedia(
-                                  '(prefers-reduced-motion: reduce)'
-                                ).matches
-                              ) {
-                                current.element.animate(
-                                  [
-                                    {
-                                      translate: `0 ${offset - targetOffset}px`,
-                                      backgroundColor:
-                                        'color-mix(in oklch, var(--primary) 24%, var(--card))',
-                                    },
-                                    {
-                                      translate: '0 0',
-                                      backgroundColor: 'transparent',
-                                    },
-                                  ],
-                                  { duration: 260, easing: 'ease-out' }
-                                )
-                              }
-                              gesture.current = null
-                              current.element.style.removeProperty('--drag-y')
-                              setDrag(null)
-                              moveRow(index, to)
-                            }}
-                            onLostPointerCapture={() => {
-                              gesture.current?.element.style.removeProperty(
-                                '--drag-y'
-                              )
-                              gesture.current = null
-                              setDrag(null)
-                            }}
-                            onKeyDown={(event) => {
-                              if (
-                                event.key !== 'ArrowUp' &&
-                                event.key !== 'ArrowDown'
-                              ) {
-                                return
-                              }
-                              event.preventDefault()
-                              moveRow(
-                                index,
-                                index + (event.key === 'ArrowUp' ? -1 : 1)
-                              )
-                            }}
-                          >
-                            <GripVertical
-                              className='size-4'
-                              aria-hidden='true'
-                            />
-                          </button>
-                          {row.id}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className='flex items-center gap-2'>
-                          <span
-                            className='shrink-0'
-                            title={t(getChannelTypeLabel(row.logoType))}
-                          >
-                            {getLobeIcon(
-                              `${getChannelTypeIcon(row.logoType)}.Color`,
-                              18
-                            )}
-                          </span>
-                          <span
-                            className='truncate font-medium'
-                            title={row.name}
-                          >
-                            {row.name || '未命名分组'}
-                          </span>
-                          {!row.enabled && (
-                            <span className='text-muted-foreground shrink-0 text-xs'>
-                              已停用
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {row.groupType === 'subscription' ? '订阅专属' : '普通'}
-                      </TableCell>
-                      <TableCell className='text-muted-foreground'>
-                        {row.description ? (
-                          <TruncatedCell tooltipClassName='max-w-sm whitespace-pre-wrap break-words'>
-                            {row.description}
-                          </TruncatedCell>
-                        ) : (
-                          '—'
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <GroupModelsCell
-                          models={
-                            row.enabled ? modelsQuery.data?.[row.id] : undefined
-                          }
-                          isLoading={modelsQuery.isPending}
-                          hasError={modelsQuery.isError}
-                        />
-                      </TableCell>
-                      <TableCell>{row.ratio || '—'}</TableCell>
-                      <TableCell>
-                        <GroupUsageCell
-                          metrics={metrics}
-                          isLoading={metricsQuery.isLoading}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <GroupChannelCountCell
-                          metrics={metrics}
-                          isLoading={metricsQuery.isLoading}
-                        />
-                        {row.id > 0 && (
-                          <Link
-                            to='/channels'
-                            search={{ group: [String(row.id)] }}
-                            className='text-muted-foreground hover:text-foreground block w-fit text-xs! leading-5 underline-offset-2 hover:underline'
-                          >
-                            查看渠道
-                          </Link>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <GroupActivityCell
-                          metrics={metrics}
-                          isLoading={metricsQuery.isLoading}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <PricingGroupMonitorStatus
-                          monitor={monitor}
-                          isLoading={monitorsQuery.isLoading}
-                          hasError={monitorsQuery.isError}
-                        />
-                      </TableCell>
-                      <TableCell className='bg-card sticky right-0 z-10 cursor-default text-right shadow-[-6px_0_10px_-8px_var(--foreground)]'>
-                        <div className='flex justify-end gap-1'>
-                          <Button
-                            type='button'
-                            variant='ghost'
-                            size='sm'
-                            disabled={!monitor || isRunning}
-                            onClick={() => {
-                              if (monitor) runMonitorMutation.mutate(monitor.id)
-                            }}
-                            aria-label='测试'
-                          >
-                            {isRunning && <Spinner data-icon='inline-start' />}
-                            测试
-                          </Button>
-                          <Button
-                            type='button'
-                            variant='ghost'
-                            size='sm'
-                            onClick={() => {
-                              save.reset()
-                              setDetailRow({ ...row })
-                            }}
-                            disabled={isSaving}
-                            aria-label='编辑'
-                          >
-                            编辑
-                          </Button>
-                          <Button
-                            type='button'
-                            variant='ghost'
-                            size='icon-sm'
-                            disabled={isSaving}
-                            onClick={() => {
-                              save.reset()
-                              setDeletion({
-                                kind: 'deleteGroup',
-                                id: row.id,
-                                name: row.name,
-                              })
-                            }}
-                            aria-label={t('Delete')}
-                          >
-                            <HugeiconsIcon icon={Delete02Icon} />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </StaticDataTable>
-
-            <div className='rounded-md border border-dashed'>
-              <div className='bg-muted/10 flex items-center justify-between border-b px-4 py-3'>
-                <div>
-                  <div className='text-sm font-semibold'>策略设置</div>
-                  <div className='text-muted-foreground text-xs'>
-                    按相对权重计分，权重为 0
-                    的项目不参与评分。倍率留空表示无限制，超出范围的渠道得分为
-                    0。
-                  </div>
-                </div>
-                <Button
-                  type='button'
-                  size='sm'
-                  variant='outline'
-                  disabled={isSaving}
-                  onClick={addStrategy}
-                >
-                  <HugeiconsIcon icon={Add01Icon} data-icon='inline-start' />
-                  添加策略
-                </Button>
-              </div>
-              <div className='space-y-3 p-4'>
-                {currentStrategies.map((strategy) => {
-                  const percentages = strategyWeightPercentages(strategy)
-                  const boundCount = currentRows.filter(
-                    (row) => row.strategyId === strategy.id
-                  ).length
-                  let deleteReason: string | undefined
-                  if (boundCount > 0) {
-                    deleteReason = '请先修改引用此策略的分组'
-                  } else if (currentStrategies.length === 1) {
-                    deleteReason = '至少保留一个策略'
-                  }
-                  return (
-                    <div
-                      key={strategy.id}
-                      className='space-y-3 rounded-md border p-3'
-                    >
-                      <div className='flex items-center gap-2'>
-                        <div className='min-w-0 flex-1'>
-                          <div className='truncate text-sm font-medium'>
-                            {strategy.name}
-                          </div>
-                          <div className='text-muted-foreground text-xs'>
-                            {boundCount} 个分组 · 最低倍率{' '}
-                            {strategy.minMultiplier || '不限'} · 最高倍率{' '}
-                            {strategy.maxMultiplier || '不限'}
-                          </div>
-                        </div>
-                        <Button
-                          type='button'
-                          size='sm'
-                          variant='ghost'
-                          disabled={isSaving}
-                          onClick={() => {
-                            save.reset()
-                            setStrategyDraft({ ...strategy })
-                          }}
-                        >
-                          编辑策略
-                        </Button>
-                        <Button
-                          type='button'
-                          size='icon-sm'
-                          variant='ghost'
-                          aria-label='删除策略'
-                          title={deleteReason ?? '删除策略'}
-                          disabled={isSaving || !!deleteReason}
-                          onClick={() => {
-                            save.reset()
-                            setDeletion({
-                              kind: 'deleteStrategy',
-                              id: strategy.id,
-                              name: strategy.name,
-                            })
-                          }}
-                        >
-                          <HugeiconsIcon icon={Delete02Icon} />
-                        </Button>
-                      </div>
-                      <dl className='grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-6'>
-                        {STRATEGY_WEIGHT_FIELDS.map(([label, field], i) => (
-                          <div key={field}>
-                            <dt className='text-muted-foreground'>{label}</dt>
-                            <dd className='mt-1 font-medium tabular-nums'>
-                              {percentages
-                                ? `${Number(percentages[i].toFixed(2))}%`
-                                : '—'}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+        }
+        getColumnClassName={(id) => {
+          if (id === 'id') return 'pl-11'
+          if (id === 'actions') return 'text-right pr-4'
+        }}
+        afterTable={
+          <>
             {monitorsQuery.isError && (
               <p className='text-destructive text-sm'>
                 分组监控加载失败：{monitorsQuery.error.message}
@@ -969,9 +468,315 @@ export function GroupRatioVisualEditor({
                 分组指标加载失败：{metricsQuery.error.message}
               </p>
             )}
-          </div>
-        </CardContent>
-      </Card>
+          </>
+        }
+        renderRow={({ original: row, index }, { getCellClassName }) => {
+          const tags = row.tagIds.length > 0 && (
+            <GroupTags
+              className='w-full align-middle'
+              tags={catalog.tags.filter((tag) => row.tagIds.includes(tag.id))}
+            />
+          )
+          const monitor = findPricingGroupMonitor(row, monitorByName)
+          const metrics = metricsByName.get(String(row.id))
+          const isRunning =
+            runMonitorMutation.isPending &&
+            runMonitorMutation.variables === monitor?.id
+          const moving = drag?.from === index
+          let shift = 0
+          if (drag && !moving) {
+            if (index > drag.from && index <= drag.to) {
+              shift = -drag.height
+            }
+            if (index < drag.from && index >= drag.to) {
+              shift = drag.height
+            }
+          }
+          return (
+            <TableRow
+              key={row.id}
+              className={cn(
+                moving &&
+                  'relative z-20 cursor-grabbing bg-card shadow-xl [&>td]:bg-[color-mix(in_oklch,var(--primary)_12%,var(--card))] [&>td]:shadow-[inset_0_2px_var(--primary),inset_0_-2px_var(--primary)]',
+                drag &&
+                  !moving &&
+                  'motion-safe:transition-[translate]! motion-safe:duration-200! motion-safe:ease-out!'
+              )}
+              style={{
+                // The table entrance animation owns transform, even after it finishes.
+                translate: moving ? '0 var(--drag-y)' : `0 ${shift}px`,
+              }}
+            >
+              <TableCell className='text-muted-foreground'>
+                <div className='flex items-center gap-1'>
+                  <button
+                    type='button'
+                    disabled={currentRows.length < 2}
+                    aria-disabled={isSaving || currentRows.length < 2}
+                    className='hover:bg-muted hover:text-foreground focus-visible:ring-ring flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md select-none focus-visible:ring-2 active:cursor-grabbing disabled:cursor-default disabled:opacity-40'
+                    aria-label={`调整 ${row.name} 的顺序`}
+                    aria-keyshortcuts='ArrowUp ArrowDown'
+                    title='拖拽排序'
+                    onPointerDown={(event) => {
+                      if (
+                        isSaving ||
+                        !event.isPrimary ||
+                        event.button !== 0 ||
+                        currentRows.length < 2
+                      ) {
+                        return
+                      }
+                      const element = event.currentTarget.closest('tr')
+                      const body = element?.closest('tbody')
+                      if (!element || !body) return
+                      const top = body.getBoundingClientRect().top
+                      const bounds = Array.from(body.rows, (item) => {
+                        const rect = item.getBoundingClientRect()
+                        return {
+                          top: rect.top - top,
+                          bottom: rect.bottom - top,
+                        }
+                      })
+                      event.currentTarget.setPointerCapture(event.pointerId)
+                      gesture.current = {
+                        element,
+                        body,
+                        bounds,
+                        start: event.clientY - top,
+                        to: index,
+                        offset: 0,
+                      }
+                    }}
+                    onPointerMove={(event) => {
+                      const current = gesture.current
+                      if (
+                        !current ||
+                        !event.currentTarget.hasPointerCapture(event.pointerId)
+                      ) {
+                        return
+                      }
+                      const { body, bounds, start } = current
+                      const rect = body.getBoundingClientRect()
+                      const y = event.clientY - rect.top
+                      if (!current.offset && Math.abs(y - start) < 4) {
+                        return
+                      }
+                      const source = bounds[index]
+                      const height = source.bottom - source.top
+                      current.offset = Math.max(
+                        -source.top,
+                        Math.min(y - start, rect.height - source.bottom)
+                      )
+                      current.element.style.setProperty(
+                        '--drag-y',
+                        `${current.offset}px`
+                      )
+                      // Hit-test the original slots, independent of the animated row positions.
+                      const center = source.top + height / 2 + current.offset
+                      current.to = bounds.findIndex(
+                        (slot) => center < slot.bottom
+                      )
+                      if (drag?.to !== current.to) {
+                        setDrag({ from: index, to: current.to, height })
+                      }
+                    }}
+                    onPointerUp={(event) => {
+                      const current = gesture.current
+                      if (
+                        !current ||
+                        !event.currentTarget.hasPointerCapture(event.pointerId)
+                      ) {
+                        return
+                      }
+                      const { bounds, offset } = current
+                      const rect = current.body.getBoundingClientRect()
+                      const outside =
+                        event.clientY < rect.top ||
+                        event.clientY > rect.bottom ||
+                        event.clientX < rect.left ||
+                        event.clientX > rect.right
+                      const to = outside ? index : current.to
+                      const targetOffset =
+                        to > index
+                          ? bounds[to].bottom - bounds[index].bottom
+                          : bounds[to].top - bounds[index].top
+                      if (
+                        offset &&
+                        !window.matchMedia('(prefers-reduced-motion: reduce)')
+                          .matches
+                      ) {
+                        current.element.animate(
+                          [
+                            {
+                              translate: `0 ${offset - targetOffset}px`,
+                              backgroundColor:
+                                'color-mix(in oklch, var(--primary) 24%, var(--card))',
+                            },
+                            {
+                              translate: '0 0',
+                              backgroundColor: 'transparent',
+                            },
+                          ],
+                          { duration: 260, easing: 'ease-out' }
+                        )
+                      }
+                      gesture.current = null
+                      current.element.style.removeProperty('--drag-y')
+                      setDrag(null)
+                      moveRow(index, to)
+                    }}
+                    onLostPointerCapture={() => {
+                      gesture.current?.element.style.removeProperty('--drag-y')
+                      gesture.current = null
+                      setDrag(null)
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== 'ArrowUp' &&
+                        event.key !== 'ArrowDown'
+                      ) {
+                        return
+                      }
+                      event.preventDefault()
+                      moveRow(index, index + (event.key === 'ArrowUp' ? -1 : 1))
+                    }}
+                  >
+                    <GripVertical className='size-4' aria-hidden='true' />
+                  </button>
+                  {row.id}
+                </div>
+              </TableCell>
+              <TableCell className='max-w-40'>
+                <div className='flex items-center gap-2'>
+                  <span
+                    className='shrink-0'
+                    title={t(getChannelTypeLabel(row.logoType))}
+                  >
+                    {getLobeIcon(
+                      `${getChannelTypeIcon(row.logoType)}.Color`,
+                      18
+                    )}
+                  </span>
+                  <span className='truncate font-medium' title={row.name}>
+                    {row.name || '未命名分组'}
+                  </span>
+                  {!row.enabled && (
+                    <span className='text-muted-foreground shrink-0 text-xs'>
+                      已停用
+                    </span>
+                  )}
+                </div>
+                {compact && tags && <div className='mt-1'>{tags}</div>}
+              </TableCell>
+              {!compact && (
+                <TableCell className='text-muted-foreground max-w-48'>
+                  {tags || '—'}
+                </TableCell>
+              )}
+              <TableCell>
+                {row.groupType === 'subscription' ? '订阅专属' : '普通'}
+              </TableCell>
+              <TableCell className='text-muted-foreground max-w-56'>
+                {row.description ? (
+                  <TruncatedCell tooltipClassName='max-w-sm whitespace-pre-wrap break-words'>
+                    {row.description}
+                  </TruncatedCell>
+                ) : (
+                  '—'
+                )}
+              </TableCell>
+              <TableCell>
+                <GroupModelsCell
+                  models={row.enabled ? modelsQuery.data?.[row.id] : undefined}
+                  isLoading={modelsQuery.isPending}
+                  hasError={modelsQuery.isError}
+                />
+              </TableCell>
+              <TableCell>{row.ratio || '—'}</TableCell>
+              <TableCell>
+                <GroupUsageCell
+                  metrics={metrics}
+                  isLoading={metricsQuery.isLoading}
+                />
+              </TableCell>
+              <TableCell>
+                <GroupChannelCountCell
+                  metrics={metrics}
+                  isLoading={metricsQuery.isLoading}
+                />
+                {row.id > 0 && (
+                  <Link
+                    to='/channels'
+                    search={{ group: [String(row.id)] }}
+                    className='text-muted-foreground hover:text-foreground block w-fit text-xs! leading-5 underline-offset-2 hover:underline'
+                  >
+                    查看渠道
+                  </Link>
+                )}
+              </TableCell>
+              <TableCell>
+                <GroupActivityCell
+                  metrics={metrics}
+                  isLoading={metricsQuery.isLoading}
+                />
+              </TableCell>
+              <TableCell>
+                <PricingGroupMonitorStatus
+                  monitor={monitor}
+                  isLoading={monitorsQuery.isLoading}
+                  hasError={monitorsQuery.isError}
+                />
+              </TableCell>
+              <TableCell className={getCellClassName('actions')}>
+                <div className='flex justify-end gap-1 max-sm:[&>button]:px-1'>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    disabled={!monitor || isRunning}
+                    onClick={() => {
+                      if (monitor) runMonitorMutation.mutate(monitor.id)
+                    }}
+                    aria-label='测试'
+                  >
+                    {isRunning && <Spinner data-icon='inline-start' />}
+                    测试
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    onClick={() => {
+                      save.reset()
+                      setDetailRow({ ...row })
+                    }}
+                    disabled={isSaving}
+                    aria-label='编辑'
+                  >
+                    编辑
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon-sm'
+                    disabled={isSaving}
+                    onClick={() => {
+                      save.reset()
+                      setDeletion({
+                        id: row.id,
+                        name: row.name,
+                      })
+                    }}
+                    aria-label={t('Delete')}
+                  >
+                    <HugeiconsIcon icon={Delete02Icon} />
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          )
+        }}
+      />
 
       {detailRow && (
         <GroupDetailSheet
@@ -981,6 +786,7 @@ export function GroupRatioVisualEditor({
             detailRow.id > 0 && monitorsQuery.isError && !monitorsQuery.data
           }
           strategies={currentStrategies}
+          tags={catalog.tags}
           row={detailRow}
           monitor={detailMonitor}
           isSaving={isSaving}
@@ -1004,32 +810,12 @@ export function GroupRatioVisualEditor({
             save.reset()
             setDetailRow({ ...detailRow, modelAllowlist })
           }}
+          onTagsChange={(tagIds) => {
+            save.reset()
+            setDetailRow({ ...detailRow, tagIds })
+          }}
           isPersisted={detailRow.id > 0}
           nameInvalid={!detailRow.name.trim() || !!duplicateName}
-        />
-      )}
-      {strategyDraft && (
-        <StrategySheet
-          strategy={strategyDraft}
-          duplicate={currentStrategies.some(
-            (item) =>
-              item.id !== strategyDraft.id &&
-              item.name === strategyDraft.name.trim()
-          )}
-          isSaving={isSaving}
-          error={saveError}
-          onChange={(draft) => {
-            save.reset()
-            setStrategyDraft(draft)
-          }}
-          onClose={() => setStrategyDraft(null)}
-          onSave={() =>
-            save.mutate({
-              kind: 'strategy',
-              id: strategyDraft.id,
-              strategy: serializeStrategy(strategyDraft),
-            })
-          }
         />
       )}
       <ConfirmDialog
@@ -1037,21 +823,13 @@ export function GroupRatioVisualEditor({
         onOpenChange={(open) => {
           if (!open && !isSaving) setDeletion(null)
         }}
-        title={
-          deletion?.kind === 'deleteStrategy'
-            ? '确认删除策略？'
-            : '确认删除分组？'
-        }
-        desc={
-          deletion?.kind === 'deleteGroup'
-            ? `确认后立即删除“${deletion.name}”，同时移除该分组的监控配置和历史记录。`
-            : `确认后立即删除策略“${deletion?.name ?? ''}”。`
-        }
+        title='确认删除分组？'
+        desc='确认后立即删除该分组，同时移除该分组的监控配置和历史记录。'
         destructive
         isLoading={isSaving}
         confirmText='删除'
         handleConfirm={() => {
-          if (deletion) save.mutate(deletion)
+          if (deletion) save.mutate({ kind: 'deleteGroup', id: deletion.id })
         }}
       >
         {saveError && (
@@ -1061,154 +839,6 @@ export function GroupRatioVisualEditor({
         )}
       </ConfirmDialog>
     </>
-  )
-}
-
-function StrategySheet({
-  strategy,
-  duplicate,
-  isSaving,
-  error,
-  onChange,
-  onClose,
-  onSave,
-}: {
-  strategy: StrategyDraft
-  duplicate: boolean
-  isSaving: boolean
-  error?: string
-  onChange: (draft: StrategyDraft) => void
-  onClose: () => void
-  onSave: () => void
-}) {
-  const percentages = strategyWeightPercentages(strategy)
-  const validRange = validMultiplierBounds(
-    strategy.minMultiplier,
-    strategy.maxMultiplier
-  )
-  const invalidName = !strategy.name.trim() || duplicate
-  return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open && !isSaving) onClose()
-      }}
-    >
-      <SheetContent
-        side='right'
-        className={sideDrawerContentClassName('sm:max-w-lg')}
-      >
-        <SheetHeader className={sideDrawerHeaderClassName()}>
-          <SheetTitle>{strategy.id ? '编辑策略' : '添加策略'}</SheetTitle>
-          <SheetDescription>
-            保存后，所有引用该策略的分组都会使用新的设置。
-          </SheetDescription>
-        </SheetHeader>
-        <div inert={isSaving} className={sideDrawerFormClassName('gap-5')}>
-          <div className='space-y-2'>
-            <Label htmlFor='strategy-name'>策略名称</Label>
-            <Input
-              id='strategy-name'
-              value={strategy.name}
-              aria-invalid={invalidName}
-              onChange={(event) =>
-                onChange({ ...strategy, name: event.target.value })
-              }
-            />
-            {invalidName && (
-              <p className='text-destructive text-xs' role='alert'>
-                策略名称不能为空或重复。
-              </p>
-            )}
-          </div>
-          <div className='grid grid-cols-2 gap-3'>
-            {(
-              [
-                ['最低倍率', 'minMultiplier'],
-                ['最高倍率', 'maxMultiplier'],
-              ] as const
-            ).map(([label, field]) => (
-              <div key={field} className='space-y-2'>
-                <Label htmlFor={field}>{label}</Label>
-                <Input
-                  id={field}
-                  type='number'
-                  min={0}
-                  step='any'
-                  placeholder='不限'
-                  value={strategy[field]}
-                  aria-invalid={!validRange}
-                  onChange={(event) =>
-                    onChange({ ...strategy, [field]: event.target.value })
-                  }
-                />
-              </div>
-            ))}
-            {!validRange && (
-              <p
-                className='text-destructive col-span-full text-xs'
-                role='alert'
-              >
-                倍率必须为非负数，且最低倍率不能超过最高倍率。
-              </p>
-            )}
-          </div>
-          <Separator />
-          <div className='grid grid-cols-2 gap-4'>
-            {STRATEGY_WEIGHT_FIELDS.map(([label, field], index) => (
-              <div key={field} className='space-y-2'>
-                <Label htmlFor={field}>{label}权重</Label>
-                <Input
-                  id={field}
-                  type='number'
-                  min={0}
-                  step='any'
-                  value={strategy[field]}
-                  onChange={(event) =>
-                    onChange({ ...strategy, [field]: event.target.value })
-                  }
-                />
-                {percentages && (
-                  <p className='text-muted-foreground text-xs'>
-                    评分占比 {Number(percentages[index].toFixed(2))}%
-                  </p>
-                )}
-              </div>
-            ))}
-            {!percentages && (
-              <p
-                className='text-destructive col-span-full text-xs'
-                role='alert'
-              >
-                每项权重都要填写非负数，且至少一项大于 0。
-              </p>
-            )}
-          </div>
-          {error && (
-            <p className='text-destructive text-sm' role='alert'>
-              {error}
-            </p>
-          )}
-        </div>
-        <SheetFooter className={sideDrawerFooterClassName()}>
-          <Button
-            type='button'
-            variant='outline'
-            disabled={isSaving}
-            onClick={onClose}
-          >
-            取消
-          </Button>
-          <Button
-            type='button'
-            disabled={isSaving || invalidName || !validRange || !percentages}
-            onClick={onSave}
-          >
-            {isSaving ? '保存中…' : '保存策略'}
-          </Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
   )
 }
 
@@ -1424,6 +1054,7 @@ function GroupTypeSelect(props: {
 
 type GroupDetailSheetProps = {
   strategies: StrategyDraft[]
+  tags: PricingGroupTag[]
   row: GroupPricingRow
   monitor: ChannelMonitor | null
   monitorLoading: boolean
@@ -1443,6 +1074,7 @@ type GroupDetailSheetProps = {
     value: string | boolean | number
   ) => void
   onModelAllowlistChange: (models: string[] | null) => void
+  onTagsChange: (tagIds: number[]) => void
   isPersisted: boolean
   nameInvalid: boolean
   isSaving: boolean
@@ -1521,7 +1153,7 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
               onChange={(value) => props.onChange('logoType', value)}
             />
             <p className='text-muted-foreground text-xs'>
-              仅用于控制台的分组图标，不影响渠道路由和计费。
+              图标显示在控制台和模型广场，不影响渠道路由和计费。
             </p>
           </div>
           <div className='space-y-2'>
@@ -1561,6 +1193,11 @@ function GroupDetailSheet(props: GroupDetailSheetProps) {
               分组描述会显示在用户创建 API Key 时的分组选项中。
             </p>
           </div>
+          <PricingGroupTagField
+            tags={props.tags}
+            value={props.row.tagIds}
+            onChange={props.onTagsChange}
+          />
           <div className='space-y-2'>
             <Label>路由策略</Label>
             <Select

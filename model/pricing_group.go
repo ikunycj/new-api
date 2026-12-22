@@ -3,6 +3,7 @@ package model
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
@@ -35,6 +36,17 @@ type PricingGroupStrategy struct {
 	Definition string `gorm:"type:jsonb;not null"`
 }
 
+type PricingGroupTag struct {
+	ID    int    `gorm:"primaryKey"`
+	Name  string `gorm:"size:6;not null;uniqueIndex"`
+	Color string `gorm:"not null;check:chk_pricing_group_tags_color_format,color IN ('violet','blue','ochre','slate') OR color ~ '^#[0123456789ABCDEF]{6}$'"`
+}
+
+type PricingGroupTagBinding struct {
+	PricingGroupID int `gorm:"primaryKey;autoIncrement:false"`
+	TagID          int `gorm:"primaryKey;autoIncrement:false;index"`
+}
+
 func seedPricingGroups(db *gorm.DB) error {
 	for id, strategy := range ratio_setting.DefaultPricingGroupRoutingStrategies() {
 		data, err := common.Marshal(strategy)
@@ -60,13 +72,20 @@ func seedPricingGroups(db *gorm.DB) error {
 func loadPricingGroupConfiguration(db *gorm.DB) (*ratio_setting.PricingGroupConfiguration, error) {
 	var rows []PricingGroup
 	var strategies []PricingGroupStrategy
-	// A concurrent catalog update must never combine new bindings with an old
-	// strategy (or the reverse) on another gateway.
+	var tags []ratio_setting.PricingGroupTag
+	var bindings []PricingGroupTagBinding
+	// Read bindings and their strategy and tag definitions from one snapshot.
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Order("sort_order, id").Find(&rows).Error; err != nil {
 			return err
 		}
-		return tx.Find(&strategies).Error
+		if err := tx.Find(&strategies).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&PricingGroupTag{}).Order("id").Find(&tags).Error; err != nil {
+			return err
+		}
+		return tx.Order("pricing_group_id, tag_id").Find(&bindings).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -75,6 +94,7 @@ func loadPricingGroupConfiguration(db *gorm.DB) (*ratio_setting.PricingGroupConf
 		GroupIDs: map[string]int{}, GroupTypes: map[string]string{}, GroupLogoTypes: map[string]int{},
 		GroupRatios: map[string]float64{}, GroupEnabled: map[string]bool{},
 		GroupDisplayNames: map[string]string{}, GroupRemarks: map[string]string{},
+		Tags: tags, GroupTags: map[string][]ratio_setting.PricingGroupTag{},
 		GroupOrder: make([]string, 0, len(rows)), RetryPolicies: map[string]ratio_setting.PricingGroupRetryPolicy{},
 		RoutingStrategyBindings: map[string]string{}, GroupModelAllowlist: map[string][]string{},
 	}
@@ -99,6 +119,18 @@ func loadPricingGroupConfiguration(db *gorm.DB) (*ratio_setting.PricingGroupConf
 			}
 			cfg.GroupModelAllowlist[key] = allowlist
 		}
+	}
+	tagsByID := make(map[int]ratio_setting.PricingGroupTag, len(tags))
+	for _, tag := range tags {
+		tagsByID[tag.ID] = tag
+	}
+	for _, binding := range bindings {
+		tag, ok := tagsByID[binding.TagID]
+		if !ok {
+			return nil, fmt.Errorf("分组 %d 绑定的标签 %d 不存在", binding.PricingGroupID, binding.TagID)
+		}
+		key := strconv.Itoa(binding.PricingGroupID)
+		cfg.GroupTags[key] = append(cfg.GroupTags[key], tag)
 	}
 	definitions := make(map[string]json.RawMessage, len(strategies))
 	for _, strategy := range strategies {

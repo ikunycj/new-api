@@ -22,6 +22,7 @@ import { test } from 'node:test'
 import {
   strategyWeightPercentages,
   validMultiplierBounds,
+  validStrategyLimit,
   type StrategyWeightDraft,
 } from './routing-strategy-weights'
 
@@ -32,6 +33,7 @@ const zeroWeights: StrategyWeightDraft = {
   ttftWeight: '0',
   recentTestTTFTWeight: '0',
   iqTestConfidenceWeight: '0',
+  dailyCacheHitRateWeight: '0',
 }
 
 test('shows the same scoring percentages regardless of the input scale', () => {
@@ -47,17 +49,42 @@ test('shows the same scoring percentages regardless of the input scale', () => {
         priceWeight: price,
         iqTestConfidenceWeight: confidence,
       }),
-      [25, 0, 0, 0, 0, 75]
+      [25, 0, 0, 0, 0, 75, 0]
     )
   }
 })
 
 test('accepts a single positive weight and rejects invalid drafts', () => {
   const iqOnly = { ...zeroWeights, iqTestConfidenceWeight: '0.5' }
-  assert.deepEqual(strategyWeightPercentages(iqOnly), [0, 0, 0, 0, 0, 100])
+  assert.deepEqual(strategyWeightPercentages(iqOnly), [0, 0, 0, 0, 0, 100, 0])
   assert.equal(strategyWeightPercentages(zeroWeights), null)
   for (const priceWeight of ['', ' ', '-1', 'invalid', '1e309']) {
     assert.equal(strategyWeightPercentages({ ...iqOnly, priceWeight }), null)
+  }
+})
+
+test('includes daily cache hits in the scoring percentages', () => {
+  const cacheOnly = { ...zeroWeights, dailyCacheHitRateWeight: '3' }
+  assert.deepEqual(
+    strategyWeightPercentages(cacheOnly),
+    [0, 0, 0, 0, 0, 0, 100]
+  )
+  assert.deepEqual(
+    strategyWeightPercentages({ ...cacheOnly, recentTestTTFTWeight: '1' }),
+    [0, 0, 0, 0, 25, 0, 75]
+  )
+})
+
+test('allows optional cache percentages and millisecond thresholds', () => {
+  for (const raw of ['', '0', '35.5', '100']) {
+    assert.equal(validStrategyLimit(raw, 100), true)
+    assert.equal(validStrategyLimit(raw), true)
+  }
+  assert.equal(validStrategyLimit('100.1', 100), false)
+  assert.equal(validStrategyLimit('1000.5'), true)
+  for (const raw of ['-1', 'invalid', '1e309']) {
+    assert.equal(validStrategyLimit(raw, 100), false)
+    assert.equal(validStrategyLimit(raw), false)
   }
 })
 

@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,6 +17,7 @@ import (
 // The order of Groups is the order shown to users.
 type PricingGroupCatalog struct {
 	Groups     []PricingGroupEntry                                  `json:"groups"`
+	Tags       []ratio_setting.PricingGroupTag                      `json:"tags"`
 	Strategies map[string]ratio_setting.PricingGroupRoutingStrategy `json:"strategies"`
 }
 
@@ -23,6 +25,7 @@ type PricingGroupEntry struct {
 	ID             int                     `json:"id"`
 	Name           string                  `json:"name"`
 	Description    string                  `json:"description"`
+	TagIDs         []int                   `json:"tag_ids"`
 	GroupType      string                  `json:"group_type"`
 	LogoType       int                     `json:"logo_type"`
 	Ratio          *float64                `json:"ratio"`
@@ -43,12 +46,21 @@ func LoadPricingGroupCatalog() (*PricingGroupCatalog, error) {
 }
 
 func pricingGroupCatalog(cfg *ratio_setting.PricingGroupConfiguration) *PricingGroupCatalog {
-	catalog := &PricingGroupCatalog{Groups: make([]PricingGroupEntry, 0, len(cfg.GroupOrder)), Strategies: cfg.RoutingStrategies}
+	catalog := &PricingGroupCatalog{
+		Groups:     make([]PricingGroupEntry, 0, len(cfg.GroupOrder)),
+		Tags:       cfg.Tags,
+		Strategies: cfg.RoutingStrategies,
+	}
 	for _, key := range cfg.GroupOrder {
 		ratio, enabled := cfg.GroupRatios[key], cfg.GroupEnabled[key]
 		policy := cfg.RetryPolicies[key]
+		tagIDs := make([]int, len(cfg.GroupTags[key]))
+		for i, tag := range cfg.GroupTags[key] {
+			tagIDs[i] = tag.ID
+		}
 		catalog.Groups = append(catalog.Groups, PricingGroupEntry{
 			ID: cfg.GroupIDs[key], Name: cfg.GroupDisplayNames[key], Description: cfg.GroupRemarks[key],
+			TagIDs:    tagIDs,
 			GroupType: cfg.GroupTypes[key], LogoType: cfg.GroupLogoTypes[key], Ratio: &ratio, Enabled: &enabled,
 			RetryMode: policy.Mode, RetryTimes: policy.RetryTimes, StrategyID: cfg.RoutingStrategyBindings[key],
 			ModelAllowlist: cfg.GroupModelAllowlist[key],
@@ -125,6 +137,9 @@ func SavePricingGroup(entry PricingGroupEntry) (*PricingGroupCatalog, error) {
 				return err
 			}
 		}
+		if err := replacePricingGroupTags(tx, row.Id, entry.TagIDs); err != nil {
+			return err
+		}
 		if entry.Monitor != nil {
 			return savePricingGroupMonitor(tx, row.Id, *entry.Monitor)
 		}
@@ -163,7 +178,85 @@ func DeletePricingGroup(id int) (*PricingGroupCatalog, error) {
 		if err := tx.Model(&PricingGroup{}).Where("id = ?", id).Updates(map[string]any{"enabled": false, "deleted_at": time.Now()}).Error; err != nil {
 			return err
 		}
+		if err := replacePricingGroupTags(tx, id, nil); err != nil {
+			return err
+		}
 		return deletePricingGroupMonitors(tx, id)
+	})
+}
+
+func replacePricingGroupTags(tx *gorm.DB, groupID int, tagIDs []int) error {
+	if err := tx.Where("pricing_group_id = ?", groupID).Delete(&PricingGroupTagBinding{}).Error; err != nil {
+		return err
+	}
+	if len(tagIDs) == 0 {
+		return nil
+	}
+	var count int64
+	if err := tx.Model(&PricingGroupTag{}).Where("id IN ?", tagIDs).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != int64(len(tagIDs)) {
+		return errors.New("分组标签重复或不存在，请刷新后重试")
+	}
+	bindings := make([]PricingGroupTagBinding, len(tagIDs))
+	for i, tagID := range tagIDs {
+		bindings[i] = PricingGroupTagBinding{PricingGroupID: groupID, TagID: tagID}
+	}
+	return tx.Create(&bindings).Error
+}
+
+var pricingGroupTagHexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func SavePricingGroupTag(tag ratio_setting.PricingGroupTag) (*PricingGroupCatalog, error) {
+	tag.Name = strings.TrimSpace(tag.Name)
+	if tag.Name == "" || utf8.RuneCountInString(tag.Name) > 6 {
+		return nil, errors.New("标签名称须为 1 到 6 个字符")
+	}
+	switch tag.Color {
+	case "violet", "blue", "ochre", "slate":
+	default:
+		if !pricingGroupTagHexColor.MatchString(tag.Color) {
+			return nil, errors.New("标签颜色须为预设颜色或 #RRGGBB 格式")
+		}
+		tag.Color = strings.ToUpper(tag.Color)
+	}
+	return persistPricingGroups(func(tx *gorm.DB) error {
+		var count int64
+		if err := tx.Model(&PricingGroupTag{}).Where("name = ? AND id <> ?", tag.Name, tag.ID).Count(&count).Error; err != nil {
+			return err
+		}
+		if count != 0 {
+			return errors.New("标签名称重复：" + tag.Name)
+		}
+		row := PricingGroupTag{Name: tag.Name, Color: tag.Color}
+		if tag.ID == 0 {
+			return tx.Create(&row).Error
+		}
+		result := tx.Model(&PricingGroupTag{}).Where("id = ?", tag.ID).Updates(&row)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("标签不存在，请刷新后重试")
+		}
+		return nil
+	})
+}
+
+func DeletePricingGroupTag(id int) (*PricingGroupCatalog, error) {
+	return persistPricingGroups(func(tx *gorm.DB) error {
+		if err := tx.Where("tag_id = ?", id).Delete(&PricingGroupTagBinding{}).Error; err != nil {
+			return err
+		}
+		result := tx.Delete(&PricingGroupTag{}, id)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("标签不存在，请刷新后重试")
+		}
+		return nil
 	})
 }
 

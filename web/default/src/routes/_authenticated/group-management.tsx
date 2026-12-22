@@ -26,7 +26,9 @@ import {
 import { ROLE } from '@/lib/roles'
 
 const groupManagementSearchSchema = z.object({
-  tab: z.enum(['pricing-groups', 'user-groups']).catch('pricing-groups'),
+  tab: z
+    .enum(['pricing-groups', 'user-groups', 'group-tags', 'routing-strategies'])
+    .catch('pricing-groups'),
 })
 
 export const Route = createFileRoute('/_authenticated/group-management')({

@@ -17,11 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ColumnFiltersState } from '@tanstack/react-table'
 import { Plus } from 'lucide-react'
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DataTablePage, useDataTable } from '@/components/data-table'
 import { MultiSelect, type Option } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -34,12 +36,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from '@/components/ui/empty'
-import {
   Field,
   FieldError,
   FieldGroup,
@@ -47,15 +43,8 @@ import {
 } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import {
-  Table,
-  TableBody,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 
-import { UserGroupTableRow } from './user-group-table-row'
+import { getUserGroupColumns } from './user-group-columns'
 import {
   createUserGroup,
   deleteUserGroup,
@@ -67,6 +56,7 @@ import {
   type UserGroupSummary,
 } from './user-groups-api'
 
+const EMPTY_GROUPS: UserGroupSummary[] = []
 const USER_GROUP_QUERY_KEY = ['admin', 'user-groups'] as const
 
 type UpdateUserGroupVariables = {
@@ -76,6 +66,7 @@ type UpdateUserGroupVariables = {
 
 export function UserGroupManagementSection() {
   const queryClient = useQueryClient()
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([])
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<UserGroupSummary | null>(
@@ -127,6 +118,7 @@ export function UserGroupManagementSection() {
     mutationFn: createUserGroup,
     onSuccess: async () => {
       setName('')
+      setColumnFilters([])
       setCreateOpen(false)
       toast.success('用户分组已创建')
       await Promise.all([
@@ -229,15 +221,23 @@ export function UserGroupManagementSection() {
     })
   }
 
-  let groupsContent: ReactNode
-  if (groupsQuery.isLoading) {
-    groupsContent = (
-      <div className='flex min-h-40 items-center justify-center'>
-        <Spinner />
-      </div>
-    )
-  } else if (groupsQuery.isError) {
-    groupsContent = (
+  const columns = getUserGroupColumns({
+    pricingGroupLabels: pricingGroupsQuery.data?.displayNames ?? {},
+    normalPricingGroups: pricingGroupOptions,
+    disabled: updateMutation.isPending,
+    onEdit: openEditDialog,
+    onDelete: setDeleteTarget,
+  })
+  const { table } = useDataTable({
+    columns,
+    data: groupsQuery.data ?? EMPTY_GROUPS,
+    getRowId: (group) => String(group.id),
+    columnFilters,
+    onColumnFiltersChange: setColumnFilters,
+    enableRowSelection: false,
+  })
+  if (groupsQuery.isError) {
+    return (
       <div className='flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-center'>
         <p className='text-destructive text-sm'>用户分组加载失败</p>
         <Button
@@ -249,58 +249,36 @@ export function UserGroupManagementSection() {
         </Button>
       </div>
     )
-  } else if (groupsQuery.data && groupsQuery.data.length > 0) {
-    groupsContent = (
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>名称</TableHead>
-            <TableHead>用户数</TableHead>
-            <TableHead>充值倍率</TableHead>
-            <TableHead>普通定价分组</TableHead>
-            <TableHead>创建时间</TableHead>
-            <TableHead>修改时间</TableHead>
-            <TableHead className='bg-card sticky right-0 z-10 w-32 text-right shadow-[-6px_0_10px_-8px_var(--foreground)]'>
-              操作
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {groupsQuery.data.map((group) => (
-            <UserGroupTableRow
-              key={group.id}
-              group={group}
-              pricingGroupLabels={pricingGroupsQuery.data?.displayNames ?? {}}
-              normalPricingGroups={pricingGroupOptions}
-              disabled={updateMutation.isPending}
-              onEdit={() => openEditDialog(group)}
-              onDelete={() => setDeleteTarget(group)}
-            />
-          ))}
-        </TableBody>
-      </Table>
-    )
-  } else {
-    groupsContent = (
-      <Empty className='min-h-40 rounded-none border-0'>
-        <EmptyHeader>
-          <EmptyTitle>暂无用户分组</EmptyTitle>
-          <EmptyDescription>创建一个用户分组后会显示在这里。</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
   }
-
   return (
-    <section className='bg-card rounded-xl border'>
-      <div className='flex justify-end border-b p-4'>
-        <Button size='sm' onClick={() => setCreateOpen(true)}>
-          <Plus />
-          新增用户分组
-        </Button>
-      </div>
-
-      {groupsContent}
+    <>
+      <DataTablePage
+        table={table}
+        columns={columns}
+        isLoading={groupsQuery.isLoading}
+        isFetching={groupsQuery.isFetching}
+        emptyTitle={
+          columnFilters.length ? '没有匹配的用户分组' : '暂无用户分组'
+        }
+        emptyDescription={
+          columnFilters.length
+            ? '试试其他分组名称。'
+            : '创建一个用户分组后会显示在这里。'
+        }
+        getColumnClassName={(id) =>
+          id === 'actions' ? 'text-right pr-4' : undefined
+        }
+        toolbarProps={{
+          searchKey: 'name',
+          searchPlaceholder: '搜索用户分组名称',
+          preActions: (
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus />
+              新增用户分组
+            </Button>
+          ),
+        }}
+      />
 
       <Dialog
         open={createOpen}
@@ -480,6 +458,6 @@ export function UserGroupManagementSection() {
         }}
         isLoading={deleteMutation.isPending}
       />
-    </section>
+    </>
   )
 }

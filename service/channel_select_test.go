@@ -916,6 +916,20 @@ func TestDynamicRoutingUsesRecentTestTTFTWeightAndNeutralMissingSamples(t *testi
 	assert.InDelta(t, 75, dynamicGroupScore(candidates[:2], 1, strategy, math.Inf(1), baseline), 0.0001)
 }
 
+func TestDynamicRoutingScoresDailyCacheHitsForChannelsAndGroups(t *testing.T) {
+	strategy := ratio_setting.PricingGroupRoutingStrategy{Strategy: "cache", DailyCacheHitRateWeight: 3}
+	candidates := []dynamicChannelCandidate{
+		{channel: &model.Channel{DailyCacheInputTokens: common.GetPointer(int64(200)), DailyCacheReadTokens: common.GetPointer(int64(150))}},
+		{channel: &model.Channel{DailyCacheInputTokens: common.GetPointer(int64(10)), DailyCacheReadTokens: common.GetPointer(int64(0))}},
+		{channel: &model.Channel{}},
+		{channel: &model.Channel{DailyCacheInputTokens: common.GetPointer(int64(0)), DailyCacheReadTokens: common.GetPointer(int64(0))}},
+	}
+	for i, expected := range []float64{75, 0, 50, 50} {
+		assert.InDelta(t, expected, dynamicCandidateScore(candidates[i], 1, strategy), 1e-9)
+	}
+	assert.InDelta(t, 43.75, dynamicGroupScore(candidates, 1, strategy), 1e-9)
+}
+
 func TestDynamicRoutingUsesIQTestConfidenceWeightAndNeutralMissingData(t *testing.T) {
 	confidence := 0.25
 	measured := &model.Channel{Id: 94121, IQTestConfidence: &confidence}
@@ -1213,4 +1227,37 @@ func TestPricingGroupPriceLimitsExcludeForcedChannelFromRoutingAndRetryBudget(t 
 	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
 	_, err = ResolvePinnedPricingGroup(ctx, "4", "claude-test", channels[1].Id, "")
 	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
+}
+
+func TestRecentTTFTLimitAppliesToForcedPinnedAndRetryChannels(t *testing.T) {
+	channels := setupChannelRoute(t)
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	previousStrategies := ratio_setting.PricingGroupRoutingStrategy2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+		require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(previousStrategies))
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(`{
+		"strategies":{"fast":{"name":"低延迟","price_weight":0,"availability_weight":0,"load_weight":1,"max_recent_test_ttft_ms":1000}},
+		"group_bindings":{"1":"fast"}
+	}`))
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[0].Id).Update("force_priority", true).Error)
+	model.InitChannelCache()
+	model.UpdateCachedChannelTestTTFT(channels[0].Id, 1000.1)
+	model.UpdateCachedChannelTestTTFT(channels[1].Id, 1000)
+	ctx, _ := gin.CreateTestContext(nil)
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
+	selected, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, channels[1].Id, selected.Id)
+	budget, err := param.followChannelRetryBudget("1")
+	require.NoError(t, err)
+	assert.Equal(t, 1, budget)
+	_, err = ResolvePinnedPricingGroup(ctx, "1", param.ModelName, channels[0].Id, "")
+	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
+	model.UpdateCachedChannelTestTTFT(channels[0].Id, 999)
+	_, err = ResolvePinnedPricingGroup(ctx, "1", param.ModelName, channels[0].Id, "")
+	require.NoError(t, err)
 }

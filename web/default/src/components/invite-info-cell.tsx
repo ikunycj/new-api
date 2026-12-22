@@ -17,10 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { Search } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { DataTablePage, useDataTable } from '@/components/data-table'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -35,15 +37,6 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Spinner } from '@/components/ui/spinner'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -75,8 +68,6 @@ type InviteActivityResponse = {
     total: number
   }
 }
-
-const PAGE_SIZE = 10
 
 function formatCNY(cents: number) {
   return new Intl.NumberFormat(undefined, {
@@ -111,7 +102,7 @@ export function InviteActivityList({
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [operationType, setOperationType] = useState('')
-  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 10 })
 
   const query = useQuery({
     queryKey: [
@@ -121,7 +112,7 @@ export function InviteActivityList({
       userId,
       keyword,
       operationType,
-      page,
+      pagination,
     ],
     queryFn: async ({ signal }) => {
       const { data } = await api.get<InviteActivityResponse>(
@@ -134,8 +125,8 @@ export function InviteActivityList({
           params: {
             keyword,
             operation_type: operationType,
-            p: page,
-            page_size: PAGE_SIZE,
+            p: pagination.pageIndex + 1,
+            page_size: pagination.pageSize,
           },
         }
       )
@@ -145,142 +136,112 @@ export function InviteActivityList({
       return data.data
     },
   })
-  const items = query.data?.items ?? []
-  const total = query.data?.total ?? 0
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const columns: ColumnDef<InviteActivity>[] = [
+    {
+      id: 'invitee_user_id',
+      header: t('User ID'),
+      size: 96,
+      cell: ({ row }) => row.original.invitee_user_id,
+    },
+    {
+      id: 'username',
+      header: t('Username'),
+      meta: { mobileTitle: true },
+      cell: ({ row }) => row.original.username || '-',
+    },
+    {
+      id: 'email',
+      header: t('Email'),
+      size: 210,
+      cell: ({ row }) => row.original.email || '-',
+    },
+    {
+      id: 'operation_type',
+      header: t('Operation type'),
+      size: 116,
+      meta: { mobileBadge: true },
+      cell: ({ row }) => operationLabel(t, row.original.operation_type),
+    },
+    {
+      id: 'topup_amount_cents',
+      header: t('Top-up amount'),
+      cell: ({ row }) => formatCNY(row.original.topup_amount_cents),
+    },
+    {
+      id: 'cashback_amount_cents',
+      header: t('Cashback amount'),
+      cell: ({ row }) => formatCNY(row.original.cashback_amount_cents),
+    },
+    {
+      id: 'cumulative_cashback_cents',
+      header: t('Cumulative cashback'),
+      cell: ({ row }) => formatCNY(row.original.cumulative_cashback_cents),
+    },
+  ]
+  const { table } = useDataTable({
+    data: query.data?.items ?? [],
+    columns,
+    getRowId: (item) => `${item.operation_type}-${item.id}`,
+    manualFiltering: true,
+    manualPagination: true,
+    pagination,
+    onPaginationChange: setPagination,
+    totalCount: query.data?.total ?? 0,
+    enableRowSelection: false,
+  })
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setKeyword(keywordInput.trim())
-    setPage(1)
-  }
-
-  let activityBody: ReactNode
-  if (query.isLoading) {
-    activityBody = (
-      <TableRow>
-        <TableCell colSpan={7} className='h-32 text-center'>
-          <Spinner className='mx-auto' />
-        </TableCell>
-      </TableRow>
-    )
-  } else if (query.isError) {
-    activityBody = (
-      <TableRow>
-        <TableCell colSpan={7} className='h-32 text-center'>
-          {t('Loading failed')}
-        </TableCell>
-      </TableRow>
-    )
-  } else if (items.length === 0) {
-    activityBody = (
-      <TableRow>
-        <TableCell colSpan={7} className='h-32 text-center'>
-          {t('No referral records')}
-        </TableCell>
-      </TableRow>
-    )
-  } else {
-    activityBody = items.map((item) => (
-      <TableRow key={`${item.operation_type}-${item.id}`}>
-        <TableCell>{item.invitee_user_id}</TableCell>
-        <TableCell>{item.username || '-'}</TableCell>
-        <TableCell>{item.email || '-'}</TableCell>
-        <TableCell>{operationLabel(t, item.operation_type)}</TableCell>
-        <TableCell>{formatCNY(item.topup_amount_cents)}</TableCell>
-        <TableCell>{formatCNY(item.cashback_amount_cents)}</TableCell>
-        <TableCell>{formatCNY(item.cumulative_cashback_cents)}</TableCell>
-      </TableRow>
-    ))
+    setPagination({ ...pagination, pageIndex: 0 })
   }
 
   return (
-    <div className='flex min-h-0 flex-col gap-4'>
-      <form className='flex flex-wrap items-center gap-2' onSubmit={search}>
-        <InputGroup className='min-w-64 flex-1'>
-          <InputGroupInput
-            value={keywordInput}
-            placeholder={t('Search by user ID, username, or email')}
-            onChange={(event) => setKeywordInput(event.target.value)}
-          />
-          <InputGroupButton type='submit' aria-label={t('Search')}>
-            <Search />
-          </InputGroupButton>
-        </InputGroup>
-        <NativeSelect
-          value={operationType}
-          aria-label={t('Operation type')}
-          onChange={(event) => {
-            setOperationType(event.target.value)
-            setPage(1)
-          }}
-        >
-          <NativeSelectOption value=''>
-            {t('All operations')}
-          </NativeSelectOption>
-          <NativeSelectOption value='invitation'>
-            {t('Invitation')}
-          </NativeSelectOption>
-          <NativeSelectOption value='top_up'>{t('Top-up')}</NativeSelectOption>
-        </NativeSelect>
-      </form>
-      <div
-        className={cn(
-          'min-h-0 overflow-auto rounded-lg border',
-          scope === 'admin' && 'max-h-[65vh]'
-        )}
-      >
-        <Table className='min-w-[900px]'>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t('User ID')}</TableHead>
-              <TableHead>{t('Username')}</TableHead>
-              <TableHead>{t('Email')}</TableHead>
-              <TableHead>{t('Operation type')}</TableHead>
-              <TableHead>{t('Top-up amount')}</TableHead>
-              <TableHead>{t('Cashback amount')}</TableHead>
-              <TableHead>{t('Cumulative cashback')}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>{activityBody}</TableBody>
-        </Table>
-      </div>
-      {total > 0 ? (
-        <div className='flex items-center justify-between gap-3'>
-          <span className='text-muted-foreground text-xs'>
-            {t('Showing')} {(page - 1) * PAGE_SIZE + 1}-
-            {Math.min(page * PAGE_SIZE, total)} {t('of')} {total}
-          </span>
-          <div className='flex items-center gap-2'>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              className='size-8 p-0'
-              disabled={page <= 1}
-              onClick={() => setPage((current) => current - 1)}
-              aria-label={t('Previous page')}
-            >
-              <ChevronLeft />
-            </Button>
-            <span className='text-muted-foreground min-w-12 text-center text-sm tabular-nums'>
-              {page} / {totalPages}
-            </span>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              className='size-8 p-0'
-              disabled={page >= totalPages}
-              onClick={() => setPage((current) => current + 1)}
-              aria-label={t('Next page')}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </div>
+    <DataTablePage
+      table={table}
+      columns={columns}
+      className={scope === 'admin' ? 'h-[min(60dvh,34rem)]' : undefined}
+      paginationInFooter={scope === 'agent'}
+      showPagination={!!query.data?.total}
+      isLoading={query.isPending}
+      isFetching={query.isFetching}
+      emptyTitle={
+        query.isError ? t('Loading failed') : t('No referral records')
+      }
+      emptyDescription=''
+      toolbar={
+        <form className='flex flex-wrap items-center gap-2' onSubmit={search}>
+          <InputGroup className='min-w-64 flex-1'>
+            <InputGroupInput
+              value={keywordInput}
+              placeholder={t('Search by user ID, username, or email')}
+              onChange={(event) => setKeywordInput(event.target.value)}
+            />
+            <InputGroupButton type='submit' aria-label={t('Search')}>
+              <Search />
+            </InputGroupButton>
+          </InputGroup>
+          <NativeSelect
+            value={operationType}
+            aria-label={t('Operation type')}
+            onChange={(event) => {
+              setOperationType(event.target.value)
+              setPagination({ ...pagination, pageIndex: 0 })
+            }}
+          >
+            <NativeSelectOption value=''>
+              {t('All operations')}
+            </NativeSelectOption>
+            <NativeSelectOption value='invitation'>
+              {t('Invitation')}
+            </NativeSelectOption>
+            <NativeSelectOption value='top_up'>
+              {t('Top-up')}
+            </NativeSelectOption>
+          </NativeSelect>
+        </form>
+      }
+    />
   )
 }
 

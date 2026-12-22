@@ -5344,6 +5344,23 @@ for (const [key, labels] of Object.entries(healthLabels)) {
   }
 }
 
+const groupTagLabels = {
+  'All group tags · {{total}}': [
+    '全部分组标签 · {{total}}',
+    '全部分組標籤 · {{total}}',
+    'Toutes les étiquettes du groupe · {{total}}',
+    'すべてのグループタグ · {{total}}',
+    'Все теги группы · {{total}}',
+    'Tất cả thẻ nhóm · {{total}}',
+  ],
+}
+for (const [key, labels] of Object.entries(groupTagLabels)) {
+  newKeys.en[key] = key
+  for (const [index, locale] of ['zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi'].entries()) {
+    newKeys[locale][key] = labels[index]
+  }
+}
+
 const onlyKeysArgIndex = process.argv.indexOf('--only')
 const onlyKeys =
   onlyKeysArgIndex >= 0

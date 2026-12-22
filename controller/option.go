@@ -198,6 +198,37 @@ func ReorderPricingGroups(c *gin.Context) {
 	finishPricingGroupWrite(c, catalog, err)
 }
 
+func SavePricingGroupTag(c *gin.Context) {
+	var tag ratio_setting.PricingGroupTag
+	if err := common.DecodeJson(c.Request.Body, &tag); err != nil {
+		common.ApiErrorMsg(c, "分组标签参数无效")
+		return
+	}
+	if c.Request.Method == http.MethodPut {
+		id, err := strconv.Atoi(c.Param("tagId"))
+		if err != nil || id <= 0 || (tag.ID != 0 && tag.ID != id) {
+			common.ApiErrorMsg(c, "分组标签 ID 无效")
+			return
+		}
+		tag.ID = id
+	} else if tag.ID != 0 {
+		common.ApiErrorMsg(c, "新建分组标签不能指定 ID")
+		return
+	}
+	catalog, err := model.SavePricingGroupTag(tag)
+	finishPricingGroupWrite(c, catalog, err)
+}
+
+func DeletePricingGroupTag(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("tagId"))
+	if err != nil || id <= 0 {
+		common.ApiErrorMsg(c, "分组标签 ID 无效")
+		return
+	}
+	catalog, err := model.DeletePricingGroupTag(id)
+	finishPricingGroupWrite(c, catalog, err)
+}
+
 func SavePricingGroupStrategy(c *gin.Context) {
 	var strategy ratio_setting.PricingGroupRoutingStrategy
 	if err := common.DecodeJson(c.Request.Body, &strategy); err != nil {

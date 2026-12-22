@@ -363,6 +363,9 @@ func TestPricingGroupRoutingConfigurationSupportsTTFTWeight(t *testing.T) {
 	assert.Zero(t, legacy.Strategies["legacy"].TTFTWeight)
 	assert.Zero(t, legacy.Strategies["legacy"].RecentTestTTFTWeight)
 	assert.Zero(t, legacy.Strategies["legacy"].IQTestConfidenceWeight)
+	assert.Zero(t, legacy.Strategies["legacy"].DailyCacheHitRateWeight)
+	assert.False(t, legacy.Strategies["legacy"].UsesDailyCacheHitRate())
+	assert.False(t, legacy.Strategies["legacy"].HasChannelLimits())
 
 	_, err = ParsePricingGroupRoutingConfiguration(`{
 		"strategies":{"invalid":{"name":"无效","price_weight":30,"availability_weight":30,"load_weight":20,"recent_test_ttft_weight":-1}},
@@ -404,7 +407,7 @@ func TestGetPricingGroupRoutingStrategyResolvesGroupBinding(t *testing.T) {
 	})
 	require.NoError(t, UpdateGroupRatioByJSONString(`{"alpha":1,"beta":1}`))
 	require.NoError(t, UpdatePricingGroupRoutingStrategyByJSONString(`{
-		"strategies":{"shared":{"name":"共享策略","price_weight":55,"availability_weight":30,"load_weight":15}},
+		"strategies":{"shared":{"name":"共享策略","price_weight":55,"availability_weight":30,"load_weight":15,"min_daily_cache_hit_rate":62.5,"max_recent_test_ttft_ms":850.5}},
 		"group_bindings":{"alpha":"shared","beta":"shared"}
 	}`))
 
@@ -414,6 +417,14 @@ func TestGetPricingGroupRoutingStrategyResolvesGroupBinding(t *testing.T) {
 	require.True(t, betaExists)
 	assert.Equal(t, "shared", alpha.Strategy)
 	assert.Equal(t, alpha, beta)
+	require.NotNil(t, alpha.MinDailyCacheHitRate)
+	require.NotNil(t, alpha.MaxRecentTestTTFTMs)
+	*alpha.MinDailyCacheHitRate = 0
+	*alpha.MaxRecentTestTTFTMs = 0
+	shared, exists := GetPricingGroupRoutingStrategy("beta")
+	require.True(t, exists)
+	assert.Equal(t, 62.5, *shared.MinDailyCacheHitRate)
+	assert.Equal(t, 850.5, *shared.MaxRecentTestTTFTMs)
 }
 
 func TestRoutingPriceMultiplierLimits(t *testing.T) {
@@ -438,7 +449,45 @@ func TestRoutingPriceMultiplierLimits(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.allowed, config.Strategies["a"].AllowsPriceMultiplier(1))
+			assert.Equal(t, tc.allowed, config.Strategies["a"].AllowsPriceMultiplier(1, false))
 		})
+	}
+	minPrice, maxPrice := 0.1, 0.8
+	strategy := PricingGroupRoutingStrategy{MinPriceMultiplier: &minPrice, MaxPriceMultiplier: &maxPrice}
+	assert.True(t, strategy.AllowsPriceMultiplier(1, true))
+	assert.False(t, strategy.AllowsPriceMultiplier(0.05, true))
+}
+
+func TestRoutingCacheWeightAndMetricLimits(t *testing.T) {
+	cfg, err := ParsePricingGroupRoutingConfiguration(`{
+		"strategies":{
+			"cache":{"name":"按缓存评分","price_weight":0,"availability_weight":0,"load_weight":0,"daily_cache_hit_rate_weight":2.5},
+			"limits":{"name":"仅设阈值","price_weight":1,"availability_weight":0,"load_weight":0,"min_daily_cache_hit_rate":100,"max_recent_test_ttft_ms":0}
+		},"group_bindings":{}
+	}`, nil)
+	require.NoError(t, err)
+	cache := cfg.Strategies["cache"]
+	assert.True(t, cache.UsesDailyCacheHitRate())
+	assert.False(t, cache.HasChannelLimits())
+	normalized, err := cache.WithNormalizedWeights()
+	require.NoError(t, err)
+	assert.Equal(t, 100.0, normalized.DailyCacheHitRateWeight)
+	limits := cfg.Strategies["limits"]
+	assert.True(t, limits.UsesDailyCacheHitRate())
+	assert.True(t, limits.HasChannelLimits())
+	require.NotNil(t, limits.MinDailyCacheHitRate)
+	require.NotNil(t, limits.MaxRecentTestTTFTMs)
+	assert.Equal(t, 100.0, *limits.MinDailyCacheHitRate)
+	assert.Zero(t, *limits.MaxRecentTestTTFTMs)
+
+	for _, invalid := range []string{
+		`"daily_cache_hit_rate_weight":-1`,
+		`"min_daily_cache_hit_rate":-0.1`,
+		`"min_daily_cache_hit_rate":100.1`,
+		`"max_recent_test_ttft_ms":-0.1`,
+	} {
+		_, err := ParsePricingGroupRoutingConfiguration(
+			`{"strategies":{"a":{"name":"无效","price_weight":1,"availability_weight":0,"load_weight":0,`+invalid+`}},"group_bindings":{}}`, nil)
+		require.Error(t, err, invalid)
 	}
 }

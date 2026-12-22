@@ -53,38 +53,57 @@ type PricingGroupRetryPolicy struct {
 // from JSON; the ID is the key in PricingGroupRoutingConfiguration.Strategies.
 // Weights are relative values and are stored as entered.
 type PricingGroupRoutingStrategy struct {
-	Strategy               string   `json:"-"`
-	Name                   string   `json:"name"`
-	MinPriceMultiplier     *float64 `json:"min_price_multiplier,omitempty"`
-	MaxPriceMultiplier     *float64 `json:"max_price_multiplier,omitempty"`
-	PriceWeight            float64  `json:"price_weight"`
-	AvailabilityWeight     float64  `json:"availability_weight"`
-	LoadWeight             float64  `json:"load_weight"`
-	TTFTWeight             float64  `json:"ttft_weight"`
-	RecentTestTTFTWeight   float64  `json:"recent_test_ttft_weight"`
-	IQTestConfidenceWeight float64  `json:"iq_test_confidence_weight"`
+	Strategy                string   `json:"-"`
+	Name                    string   `json:"name"`
+	MinPriceMultiplier      *float64 `json:"min_price_multiplier,omitempty"`
+	MaxPriceMultiplier      *float64 `json:"max_price_multiplier,omitempty"`
+	MinDailyCacheHitRate    *float64 `json:"min_daily_cache_hit_rate,omitempty"` // Percent, 0 to 100.
+	MaxRecentTestTTFTMs     *float64 `json:"max_recent_test_ttft_ms,omitempty"`
+	PriceWeight             float64  `json:"price_weight"`
+	AvailabilityWeight      float64  `json:"availability_weight"`
+	LoadWeight              float64  `json:"load_weight"`
+	TTFTWeight              float64  `json:"ttft_weight"`
+	RecentTestTTFTWeight    float64  `json:"recent_test_ttft_weight"`
+	IQTestConfidenceWeight  float64  `json:"iq_test_confidence_weight"`
+	DailyCacheHitRateWeight float64  `json:"daily_cache_hit_rate_weight"`
 }
 
-func (s PricingGroupRoutingStrategy) AllowsPriceMultiplier(price float64) bool {
+func (s PricingGroupRoutingStrategy) HasChannelLimits() bool {
+	return s.MinPriceMultiplier != nil || s.MaxPriceMultiplier != nil ||
+		s.MinDailyCacheHitRate != nil || s.MaxRecentTestTTFTMs != nil
+}
+
+func (s PricingGroupRoutingStrategy) UsesDailyCacheHitRate() bool {
+	return s.DailyCacheHitRateWeight > 0 || s.MinDailyCacheHitRate != nil
+}
+
+func (s PricingGroupRoutingStrategy) AllowsPriceMultiplier(price float64, perRequest bool) bool {
 	return (s.MinPriceMultiplier == nil || price >= *s.MinPriceMultiplier) &&
-		(s.MaxPriceMultiplier == nil || price <= *s.MaxPriceMultiplier)
+		(perRequest || s.MaxPriceMultiplier == nil || price <= *s.MaxPriceMultiplier)
 }
 
 func (s PricingGroupRoutingStrategy) clone() PricingGroupRoutingStrategy {
 	if s.MinPriceMultiplier != nil {
-		v := *s.MinPriceMultiplier
-		s.MinPriceMultiplier = &v
+		s.MinPriceMultiplier = common.GetPointer(*s.MinPriceMultiplier)
 	}
 	if s.MaxPriceMultiplier != nil {
-		v := *s.MaxPriceMultiplier
-		s.MaxPriceMultiplier = &v
+		s.MaxPriceMultiplier = common.GetPointer(*s.MaxPriceMultiplier)
+	}
+	if s.MinDailyCacheHitRate != nil {
+		s.MinDailyCacheHitRate = common.GetPointer(*s.MinDailyCacheHitRate)
+	}
+	if s.MaxRecentTestTTFTMs != nil {
+		s.MaxRecentTestTTFTMs = common.GetPointer(*s.MaxRecentTestTTFTMs)
 	}
 	return s
 }
 
 // WithNormalizedWeights returns a copy on the 100-point scale used for routing scores.
 func (s PricingGroupRoutingStrategy) WithNormalizedWeights() (PricingGroupRoutingStrategy, error) {
-	weights := [...]*float64{&s.PriceWeight, &s.AvailabilityWeight, &s.LoadWeight, &s.TTFTWeight, &s.RecentTestTTFTWeight, &s.IQTestConfidenceWeight}
+	weights := [...]*float64{
+		&s.PriceWeight, &s.AvailabilityWeight, &s.LoadWeight, &s.TTFTWeight,
+		&s.RecentTestTTFTWeight, &s.IQTestConfidenceWeight, &s.DailyCacheHitRateWeight,
+	}
 	var largest float64
 	for _, w := range weights {
 		if *w < 0 || math.IsNaN(*w) || math.IsInf(*w, 0) {
@@ -164,6 +183,12 @@ func DefaultPricingGroupRoutingStrategies() map[string]PricingGroupRoutingStrate
 	return result
 }
 
+type PricingGroupTag struct {
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
 type PricingGroupConfiguration struct {
 	GroupIDs                map[string]int
 	GroupTypes              map[string]string
@@ -172,6 +197,8 @@ type PricingGroupConfiguration struct {
 	GroupEnabled            map[string]bool
 	GroupDisplayNames       map[string]string
 	GroupRemarks            map[string]string
+	Tags                    []PricingGroupTag
+	GroupTags               map[string][]PricingGroupTag
 	GroupOrder              []string
 	RetryPolicies           map[string]PricingGroupRetryPolicy
 	RoutingStrategies       map[string]PricingGroupRoutingStrategy
@@ -186,6 +213,7 @@ type pricingGroupSnapshot struct {
 	groupRatios             map[string]float64
 	groupEnabled            map[string]bool
 	groupRemarks            map[string]string
+	groupTags               map[string][]PricingGroupTag
 	groupOrder              []string
 	retryPolicies           map[string]PricingGroupRetryPolicy
 	routingStrategies       map[string]PricingGroupRoutingStrategy
@@ -227,6 +255,7 @@ func init() {
 			"svip":    PricingGroupRoutingStrategyBalanced,
 		},
 		nil,
+		nil,
 	))
 	groupRatioSetting = GroupRatioSetting{
 		GroupRatio:                  &groupRatioConfigValue{},
@@ -250,11 +279,13 @@ func newPricingGroupSnapshot(
 	routingStrategies map[string]PricingGroupRoutingStrategy,
 	routingStrategyBindings map[string]string,
 	modelAllowlist map[string][]string,
+	tags map[string][]PricingGroupTag,
 ) *pricingGroupSnapshot {
 	ratioCopy := make(map[string]float64, len(ratios))
 	groupIDs := make(map[string]int, len(ids))
 	groupTypes := make(map[string]string, len(ratios))
 	groupLogoTypes := make(map[string]int, len(ratios))
+	groupTags := make(map[string][]PricingGroupTag, len(tags))
 	for group, ratio := range ratios {
 		if id := ids[group]; id > 0 {
 			groupIDs[group] = id
@@ -268,6 +299,9 @@ func newPricingGroupSnapshot(
 			groupLogoTypes[group] = constant.ChannelTypeAdvancedCustom
 		}
 		ratioCopy[group] = ratio
+		if len(tags[group]) > 0 {
+			groupTags[group] = append([]PricingGroupTag(nil), tags[group]...)
+		}
 	}
 	enabledCopy := make(map[string]bool, len(enabled))
 	for group, groupEnabled := range enabled {
@@ -332,6 +366,7 @@ func newPricingGroupSnapshot(
 		groupRatios:             ratioCopy,
 		groupEnabled:            enabledCopy,
 		groupRemarks:            remarksCopy,
+		groupTags:               groupTags,
 		groupOrder:              ordered,
 		retryPolicies:           policyCopy,
 		routingStrategies:       strategyCopy,
@@ -407,6 +442,10 @@ func GetPricingGroupLogoType(name string) int {
 
 func GetPricingGroupLogoTypesCopy() map[string]int {
 	return maps.Clone(currentPricingGroupSnapshot().groupLogoTypes)
+}
+
+func GetPricingGroupTags(group string) []PricingGroupTag {
+	return append([]PricingGroupTag{}, currentPricingGroupSnapshot().groupTags[group]...)
 }
 
 func GetPricingGroupIDsCopy() map[string]int {
@@ -519,6 +558,7 @@ func UpdatePricingGroupRemarkByJSONString(jsonStr string) error {
 		snapshot.routingStrategies,
 		snapshot.routingStrategyBindings,
 		snapshot.groupModelAllowlist,
+		snapshot.groupTags,
 	))
 	return nil
 }
@@ -562,6 +602,7 @@ func UpdatePricingGroupEnabledByJSONString(jsonStr string) error {
 		snapshot.routingStrategies,
 		snapshot.routingStrategyBindings,
 		snapshot.groupModelAllowlist,
+		snapshot.groupTags,
 	))
 	return nil
 }
@@ -607,6 +648,7 @@ func UpdateGroupRatioByJSONString(jsonStr string) error {
 		snapshot.routingStrategies,
 		snapshot.routingStrategyBindings,
 		snapshot.groupModelAllowlist,
+		snapshot.groupTags,
 	))
 	pricingGroupDisplayNamesValue.Store(displayNames)
 	return nil
@@ -727,6 +769,7 @@ func UpdatePricingGroupRoutingStrategyByJSONString(jsonStr string) error {
 		configuration.Strategies,
 		configuration.GroupBindings,
 		snapshot.groupModelAllowlist,
+		snapshot.groupTags,
 	))
 	return nil
 }
@@ -757,6 +800,7 @@ func UpdatePricingGroupRetryPolicyByJSONString(jsonStr string) error {
 		snapshot.routingStrategies,
 		snapshot.routingStrategyBindings,
 		snapshot.groupModelAllowlist,
+		snapshot.groupTags,
 	))
 	return nil
 }
@@ -777,6 +821,7 @@ func ApplyPricingGroupConfiguration(configuration *PricingGroupConfiguration) {
 		configuration.RoutingStrategies,
 		configuration.RoutingStrategyBindings,
 		configuration.GroupModelAllowlist,
+		configuration.GroupTags,
 	))
 	if displayNames, err := normalizePricingGroupDisplayNames(
 		configuration.GroupDisplayNames,
@@ -959,6 +1004,7 @@ func ParsePersistedPricingGroupConfiguration(groupRatioJSON, groupEnabledJSON, g
 		routingConfiguration.Strategies,
 		routingConfiguration.GroupBindings,
 		modelAllowlist,
+		nil,
 	)
 
 	return &PricingGroupConfiguration{
@@ -1139,15 +1185,18 @@ func ParsePricingGroupRoutingConfiguration(
 	groupRatios map[string]float64,
 ) (PricingGroupRoutingConfiguration, error) {
 	type rawRoutingStrategy struct {
-		MinPriceMultiplier     *float64 `json:"min_price_multiplier"`
-		MaxPriceMultiplier     *float64 `json:"max_price_multiplier"`
-		Name                   *string  `json:"name"`
-		PriceWeight            *float64 `json:"price_weight"`
-		AvailabilityWeight     *float64 `json:"availability_weight"`
-		LoadWeight             *float64 `json:"load_weight"`
-		TTFTWeight             *float64 `json:"ttft_weight"`
-		RecentTestTTFTWeight   *float64 `json:"recent_test_ttft_weight"`
-		IQTestConfidenceWeight *float64 `json:"iq_test_confidence_weight"`
+		MinPriceMultiplier      *float64 `json:"min_price_multiplier"`
+		MaxPriceMultiplier      *float64 `json:"max_price_multiplier"`
+		MinDailyCacheHitRate    *float64 `json:"min_daily_cache_hit_rate"`
+		MaxRecentTestTTFTMs     *float64 `json:"max_recent_test_ttft_ms"`
+		Name                    *string  `json:"name"`
+		PriceWeight             *float64 `json:"price_weight"`
+		AvailabilityWeight      *float64 `json:"availability_weight"`
+		LoadWeight              *float64 `json:"load_weight"`
+		TTFTWeight              *float64 `json:"ttft_weight"`
+		RecentTestTTFTWeight    *float64 `json:"recent_test_ttft_weight"`
+		IQTestConfidenceWeight  *float64 `json:"iq_test_confidence_weight"`
+		DailyCacheHitRateWeight float64  `json:"daily_cache_hit_rate_weight"`
 	}
 	type rawConfiguration struct {
 		Strategies    map[string]rawRoutingStrategy `json:"strategies"`
@@ -1207,19 +1256,28 @@ func ParsePricingGroupRoutingConfiguration(
 			}
 		}
 		if definition.MinPriceMultiplier != nil && definition.MaxPriceMultiplier != nil && *definition.MinPriceMultiplier > *definition.MaxPriceMultiplier {
-			return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的最低倍率不能高于最高倍率")
+			return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的倍率下限不能高于倍率上限")
+		}
+		if rate := definition.MinDailyCacheHitRate; rate != nil && (*rate < 0 || *rate > 100) {
+			return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的缓存命中下限必须在 0% 到 100% 之间")
+		}
+		if limit := definition.MaxRecentTestTTFTMs; limit != nil && *limit < 0 {
+			return PricingGroupRoutingConfiguration{}, errors.New("策略 " + name + " 的最近测试 TTFT 上限必须是非负数")
 		}
 		strategy := PricingGroupRoutingStrategy{
-			MinPriceMultiplier:     definition.MinPriceMultiplier,
-			MaxPriceMultiplier:     definition.MaxPriceMultiplier,
-			Strategy:               strategyID,
-			Name:                   name,
-			PriceWeight:            *definition.PriceWeight,
-			AvailabilityWeight:     *definition.AvailabilityWeight,
-			LoadWeight:             *definition.LoadWeight,
-			TTFTWeight:             ttftWeight,
-			RecentTestTTFTWeight:   recentTestTTFTWeight,
-			IQTestConfidenceWeight: iqTestConfidenceWeight,
+			MinPriceMultiplier:      definition.MinPriceMultiplier,
+			MaxPriceMultiplier:      definition.MaxPriceMultiplier,
+			MinDailyCacheHitRate:    definition.MinDailyCacheHitRate,
+			MaxRecentTestTTFTMs:     definition.MaxRecentTestTTFTMs,
+			Strategy:                strategyID,
+			Name:                    name,
+			PriceWeight:             *definition.PriceWeight,
+			AvailabilityWeight:      *definition.AvailabilityWeight,
+			LoadWeight:              *definition.LoadWeight,
+			TTFTWeight:              ttftWeight,
+			RecentTestTTFTWeight:    recentTestTTFTWeight,
+			IQTestConfidenceWeight:  iqTestConfidenceWeight,
+			DailyCacheHitRateWeight: definition.DailyCacheHitRateWeight,
 		}
 		if _, err := strategy.WithNormalizedWeights(); err != nil {
 			return PricingGroupRoutingConfiguration{}, err
@@ -1294,6 +1352,7 @@ func UpdatePricingGroupOrderByJSONString(jsonStr string) error {
 		snapshot.routingStrategies,
 		snapshot.routingStrategyBindings,
 		snapshot.groupModelAllowlist,
+		snapshot.groupTags,
 	))
 	return nil
 }

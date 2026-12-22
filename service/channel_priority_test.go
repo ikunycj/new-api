@@ -155,3 +155,48 @@ func TestPriorityScoreIgnoresExcludedPriceAndTTFTBaselines(t *testing.T) {
 		assert.InDelta(t, expected, *reference[index].PriorityScore, 0.0001)
 	}
 }
+
+func TestChannelPriorityUsesDailyCacheAndExcludesOutOfRangeChannels(t *testing.T) {
+	const group = "cache-routing"
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	previousStrategies := ratio_setting.PricingGroupRoutingStrategy2JSONString()
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+		require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(previousStrategies))
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"cache-routing":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(`{
+		"strategies":{"cache":{"name":"缓存优先","price_weight":1,"availability_weight":0,"load_weight":0,
+			"daily_cache_hit_rate_weight":1,"min_daily_cache_hit_rate":60,"max_price_multiplier":1,"max_recent_test_ttft_ms":1000}},
+		"group_bindings":{"cache-routing":"cache"}
+	}`))
+	var channels []*model.Channel
+	for i, tc := range []struct {
+		read  int64
+		price float64
+		ttft  float64
+		mode  string
+	}{
+		{5999, 0.1, 100, ""}, // The displayed rate rounds to 60%, but the sample falls short.
+		{0, 0.1, 100, ""},
+		{6000, 1, 1000, ""},
+		{9000, 0.1, 1001, ""},
+		{9000, 2, 100, model.ChannelPriceMultiplierModeCount},
+		{9000, 2, 100, model.ChannelPriceMultiplierModeCNY},
+	} {
+		channels = append(channels, &model.Channel{
+			Id: i + 1, Status: common.ChannelStatusEnabled, PriceMultiplier: tc.price,
+			PriceMultiplierMode: tc.mode, LastTestTTFTMs: tc.ttft,
+			DailyCacheInputTokens: common.GetPointer(int64(10000)), DailyCacheReadTokens: common.GetPointer(tc.read),
+		})
+	}
+	channels = append(channels, &model.Channel{Id: 7, Status: common.ChannelStatusEnabled})
+	channels[0].ForcePriority = common.GetPointer(true)
+	CalculateChannelPriorityScores(channels, channels, group)
+	for i, expected := range []float64{0, 0, 80, 0, 70, 0, 75} {
+		require.NotNil(t, channels[i].PriorityScore)
+		assert.InDelta(t, expected, *channels[i].PriorityScore, 1e-9, "channel %d", channels[i].Id)
+	}
+	SortChannelsByPriority(channels, channels, group, true)
+	assert.Equal(t, 3, channels[0].Id)
+}

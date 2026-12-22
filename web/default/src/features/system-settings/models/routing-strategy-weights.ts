@@ -23,6 +23,7 @@ export const STRATEGY_WEIGHT_FIELDS = [
   ['24小时平均TTFT', 'ttftWeight'],
   ['最近测试TTFT', 'recentTestTTFTWeight'],
   ['测试模型置信度', 'iqTestConfidenceWeight'],
+  ['日缓存命中', 'dailyCacheHitRateWeight'],
 ] as const
 
 export type StrategyWeightDraft = Record<
@@ -46,13 +47,19 @@ export function strategyWeightPercentages(
   return scaled.map((weight) => (weight / total) * 100)
 }
 
+export function validStrategyLimit(
+  raw: string,
+  maximum = Number.POSITIVE_INFINITY
+): boolean {
+  if (raw === '') return true
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 && value <= maximum
+}
+
 export function validMultiplierBounds(min: string, max: string): boolean {
-  const lower = min === '' ? 0 : Number(min)
-  const upper = max === '' ? Number.POSITIVE_INFINITY : Number(max)
   return (
-    Number.isFinite(lower) &&
-    lower >= 0 &&
-    (max === '' || Number.isFinite(upper)) &&
-    lower <= upper
+    validStrategyLimit(min) &&
+    validStrategyLimit(max) &&
+    (min === '' || max === '' || Number(min) <= Number(max))
   )
 }

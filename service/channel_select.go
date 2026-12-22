@@ -495,7 +495,7 @@ func (p *RetryParam) followChannelRetryBudget(group string) (int, error) {
 	}
 	budget := 0
 	for _, channel := range channels {
-		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || !policy.RoutingStrategy.AllowsPriceMultiplier(channel.GetPriceMultiplier()) {
+		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || !ChannelMeetsRoutingLimits(channel, policy.RoutingStrategy) {
 			continue
 		}
 		if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
@@ -632,7 +632,6 @@ func ResolvePinnedPricingGroup(c *gin.Context, group, modelName string, channelI
 		candidates = common.GetContextKeyStringSlice(c, constant.ContextKeyTokenGroupCandidates)
 	}
 	selected := ""
-	var channel *model.Channel
 	for _, candidate := range candidates {
 		if !ratio_setting.PricingGroupAllowsModel(candidate, modelName) ||
 			(!ratio_setting.IsSubscriptionGroup(candidate) && ratio_setting.ContainsGroupRatio(candidate) && !ratio_setting.IsPricingGroupEnabled(candidate)) {
@@ -643,15 +642,12 @@ func ResolvePinnedPricingGroup(c *gin.Context, group, modelName string, channelI
 			continue
 		}
 		strategy, configured := ratio_setting.GetPricingGroupRoutingStrategy(candidate)
-		if configured && (strategy.MinPriceMultiplier != nil || strategy.MaxPriceMultiplier != nil) {
-			if channel == nil {
-				var err error
-				channel, err = model.CacheGetChannel(channelID)
-				if err != nil {
-					return "", err
-				}
+		if configured && strategy.HasChannelLimits() {
+			channel, err := model.GetChannelForRoutingLimits(channelID, strategy)
+			if err != nil {
+				return "", err
 			}
-			if !strategy.AllowsPriceMultiplier(channel.GetPriceMultiplier()) {
+			if !ChannelMeetsRoutingLimits(channel, strategy) {
 				continue
 			}
 		}
@@ -1340,6 +1336,35 @@ func dynamicRecentTestTTFTScore(channel *model.Channel, baseline float64) float6
 	return math.Min(1, math.Max(0, score))
 }
 
+// ChannelMeetsRoutingLimits applies the same inclusive limits to ranked,
+// pinned and affinity channels. Missing samples cannot establish a violation.
+func ChannelMeetsRoutingLimits(channel *model.Channel, strategy ratio_setting.PricingGroupRoutingStrategy) bool {
+	if channel == nil {
+		return false
+	}
+	perRequest := channel.GetPriceMultiplierMode() == model.ChannelPriceMultiplierModeCount
+	if !strategy.AllowsPriceMultiplier(channel.GetPriceMultiplier(), perRequest) {
+		return false
+	}
+	if strategy.MaxRecentTestTTFTMs != nil && dynamicChannelRecentTestTTFT(channel) > *strategy.MaxRecentTestTTFTMs {
+		return false
+	}
+	if strategy.MinDailyCacheHitRate == nil {
+		return true
+	}
+	rate, ok := channel.DailyCacheHitRate()
+	return !ok || rate >= *strategy.MinDailyCacheHitRate
+}
+
+func dynamicDailyCacheHitScore(channel *model.Channel) float64 {
+	rate, ok := channel.DailyCacheHitRate()
+	if !ok {
+		// At the start of a new day there are no published samples yet.
+		return 0.5
+	}
+	return math.Min(1, math.Max(0, rate/100))
+}
+
 func dynamicIQTestConfidenceScore(channel *model.Channel) float64 {
 	if channel == nil || channel.IQTestConfidence == nil {
 		return 1
@@ -1381,7 +1406,7 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 	if len(ttftBaselines) > 0 {
 		ttftBaseline = ttftBaselines[0]
 	}
-	priceSum, availabilitySum, ttftSum, recentTestTTFTSum, iqConfidenceSum, channelCount := 0.0, 0.0, 0.0, 0.0, 0.0, 0.0
+	var priceSum, availabilitySum, ttftSum, recentTestTTFTSum, iqConfidenceSum, cacheHitSum, channelCount float64
 	recentTestTTFTBaseline := dynamicRecentTestTTFTBaseline(candidates)
 	totalCapacity, totalCurrent := 0.0, 0.0
 	if len(ttftBaselines) > 1 {
@@ -1397,6 +1422,7 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 		ttftSum += dynamicTTFTScore(candidate.channel, ttftBaseline)
 		recentTestTTFTSum += dynamicRecentTestTTFTScore(candidate.channel, recentTestTTFTBaseline)
 		iqConfidenceSum += dynamicIQTestConfidenceScore(candidate.channel)
+		cacheHitSum += dynamicDailyCacheHitScore(candidate.channel)
 		channelCount++
 
 		// At the group level, load represents aggregate remaining capacity.
@@ -1425,7 +1451,8 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 		strategy.LoadWeight*loadScore +
 		strategy.TTFTWeight*(ttftSum/channelCount) +
 		strategy.RecentTestTTFTWeight*(recentTestTTFTSum/channelCount) +
-		strategy.IQTestConfidenceWeight*(iqConfidenceSum/channelCount)
+		strategy.IQTestConfidenceWeight*(iqConfidenceSum/channelCount) +
+		strategy.DailyCacheHitRateWeight*(cacheHitSum/channelCount)
 }
 
 func smoothWeightedCandidateIndex(p *RetryParam, candidates []dynamicChannelCandidate) int {
@@ -1495,7 +1522,7 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 		// eligible channels, including the score displayed by the admin UI.
 		indices = slices.DeleteFunc(indices, func(index int) bool {
 			candidate := &candidates[index]
-			if strategy.AllowsPriceMultiplier(channelPriceMultiplier(*candidate)) {
+			if ChannelMeetsRoutingLimits(candidate.channel, strategy) {
 				return false
 			}
 			candidate.score = 0
@@ -1544,9 +1571,6 @@ func candidatesForIndices(candidates []dynamicChannelCandidate, indices []int) [
 }
 
 func dynamicCandidateScore(candidate dynamicChannelCandidate, minPrice float64, strategy ratio_setting.PricingGroupRoutingStrategy, ttftBaselines ...float64) float64 {
-	if candidate.channel == nil || !strategy.AllowsPriceMultiplier(channelPriceMultiplier(candidate)) {
-		return 0
-	}
 	strategy = normalizeRoutingStrategy(strategy)
 	priceScore, availability, load := dynamicCandidateFeatures(candidate, minPrice)
 	ttftBaseline := dynamicTTFTBaseline([]dynamicChannelCandidate{candidate})
@@ -1562,7 +1586,8 @@ func dynamicCandidateScore(candidate dynamicChannelCandidate, minPrice float64, 
 		strategy.LoadWeight*load +
 		strategy.TTFTWeight*dynamicTTFTScore(candidate.channel, ttftBaseline) +
 		strategy.RecentTestTTFTWeight*dynamicRecentTestTTFTScore(candidate.channel, recentTestTTFTBaseline) +
-		strategy.IQTestConfidenceWeight*dynamicIQTestConfidenceScore(candidate.channel)
+		strategy.IQTestConfidenceWeight*dynamicIQTestConfidenceScore(candidate.channel) +
+		strategy.DailyCacheHitRateWeight*dynamicDailyCacheHitScore(candidate.channel)
 }
 
 func dynamicCandidateUtilization(candidate dynamicChannelCandidate) float64 {
@@ -1667,6 +1692,11 @@ func (p *RetryParam) prioritizeCurrentChannel(candidates []dynamicChannelCandida
 func dynamicCandidateLess(left, right dynamicChannelCandidate) bool {
 	if left.channel == nil || right.channel == nil {
 		return left.channel != nil
+	}
+	// The admin list retains excluded channels. Force priority only applies
+	// within the eligible set, just as it does during request selection.
+	if (left.score == 0) != (right.score == 0) {
+		return left.score > right.score
 	}
 	leftCrossForce := left.channel.IsForcePriority() && left.channel.GetForcePriorityScope() == model.ChannelForcePriorityScopeCrossGroup
 	rightCrossForce := right.channel.IsForcePriority() && right.channel.GetForcePriorityScope() == model.ChannelForcePriorityScopeCrossGroup

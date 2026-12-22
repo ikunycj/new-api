@@ -1,8 +1,6 @@
 package controller
 
 import (
-	"time"
-
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -24,29 +22,14 @@ func GetChannelPageMetrics(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	now := time.Now()
 	group := model.NormalizeChannelGroupFilter(input.Group)
-	pageIDs := channelListIDs(page)
-	var ranking map[int]model.ChannelRuntimeMetrics
-	if group != "" {
-		reference, err := model.SearchChannels("", group, input.Model, false)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		rankingIDs := append(channelListIDs(reference), pageIDs...)
-		ranking, err = model.GetChannelRankingMetrics(rankingIDs, now)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		applyChannelRankingMetrics(reference, ranking)
-		service.CalculateChannelPriorityScores(page, reference, group)
-	}
-	metrics, err := model.CompleteChannelRuntimeMetrics(pageIDs, now, ranking)
+	reference, metrics, err := loadChannelPriorityReference(group, input.Model, channelListIDs(page))
 	if err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if group != "" {
+		service.CalculateChannelPriorityScores(page, reference, group)
 	}
 	applyChannelRuntimeMetrics(page, metrics)
 	result := make(map[int]gin.H, len(page))

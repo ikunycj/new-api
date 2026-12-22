@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -152,24 +153,33 @@ func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm
 // loadChannelPriorityReference loads every channel in the selected billing
 // group (and optional model filter). The result list may be paginated or
 // narrowed by name/type/status, but the score baseline must remain complete.
-func loadChannelPriorityReference(group string, modelName string) ([]*model.Channel, error) {
-	group = model.NormalizeChannelGroupFilter(group)
+func loadChannelPriorityReference(group, modelName string, pageIDs []int) ([]*model.Channel, map[int]model.ChannelRuntimeMetrics, error) {
+	now := time.Now()
 	if group == "" {
-		return nil, nil
+		metrics, err := model.CompleteChannelRuntimeMetrics(pageIDs, now, nil)
+		return nil, metrics, err
 	}
 	channels, err := model.SearchChannels("", group, modelName, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	ranking, err := model.GetChannelRankingMetrics(channelListIDs(channels), time.Now())
+	ids := append(channelListIDs(channels), pageIDs...)
+	ranking, err := model.GetChannelRankingMetrics(ids, now)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	applyChannelRankingMetrics(channels, ranking)
-	return channels, nil
-}
-
-func applyChannelRankingMetrics(channels []*model.Channel, ranking map[int]model.ChannelRuntimeMetrics) {
+	// When daily cache hits affect ranking, use one publication snapshot for
+	// the full reference set and the values displayed on the current page.
+	dailyIDs := pageIDs
+	if strategy, _ := ratio_setting.GetPricingGroupRoutingStrategy(group); strategy.UsesDailyCacheHitRate() {
+		dailyIDs = ids
+	}
+	if len(dailyIDs) > 0 {
+		ranking, err = model.CompleteChannelRuntimeMetrics(dailyIDs, now, ranking)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	model.EnrichChannelIQProbeMetrics(channels)
 	for _, ch := range channels {
 		m := ranking[ch.Id]
@@ -177,7 +187,12 @@ func applyChannelRankingMetrics(channels []*model.Channel, ranking map[int]model
 		ch.Last24hProbeSuccessRate = m.Last24hProbeSuccessRate
 		ch.Last24hProbeSampleCount = m.Last24hProbeSampleCount
 		ch.Last24hAverageTTFTMs = m.Last24hAverageTTFTMs
+		if !m.Usage.DailyUnavailable && m.Usage.DailyCacheInputTokens > 0 {
+			ch.DailyCacheInputTokens = &m.Usage.DailyCacheInputTokens
+			ch.DailyCacheReadTokens = &m.Usage.DailyCacheReadTokens
+		}
 	}
+	return channels, ranking, nil
 }
 
 func channelPageSlice(channels []*model.Channel, page int, pageSize int) []*model.Channel {
@@ -217,7 +232,7 @@ func GetAllChannels(c *gin.Context) {
 	var priorityReference []*model.Channel
 	if prioritySort {
 		var err error
-		priorityReference, err = loadChannelPriorityReference(groupFilter, "")
+		priorityReference, _, err = loadChannelPriorityReference(groupFilter, "", nil)
 		if err != nil {
 			common.SysError("failed to load channel priority reference: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取渠道列表失败，请稍后重试"})
@@ -393,7 +408,7 @@ func SearchChannels(c *gin.Context) {
 	var priorityReference []*model.Channel
 	if prioritySort {
 		var err error
-		priorityReference, err = loadChannelPriorityReference(groupFilter, modelKeyword)
+		priorityReference, _, err = loadChannelPriorityReference(groupFilter, modelKeyword, nil)
 		if err != nil {
 			common.SysLog("failed to load channel priority reference: " + err.Error())
 			c.JSON(http.StatusOK, gin.H{"success": false, "message": "获取渠道列表失败，请稍后重试"})

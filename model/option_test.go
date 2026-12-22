@@ -14,7 +14,7 @@ import (
 
 func setupPricingGroupDB(t *testing.T) {
 	t.Helper()
-	setupPostgresAnalyticsTestDB(t, &Option{}, &PricingGroup{}, &PricingGroupStrategy{}, &SubscriptionPlan{}, &ChannelMonitor{}, &ChannelMonitorHistory{})
+	setupPostgresAnalyticsTestDB(t, &Option{}, &PricingGroup{}, &PricingGroupStrategy{}, &PricingGroupTag{}, &PricingGroupTagBinding{}, &SubscriptionPlan{}, &ChannelMonitor{}, &ChannelMonitorHistory{})
 	require.NoError(t, seedPricingGroups(DB))
 	preservePricingGroupConfiguration(t)
 }
@@ -66,6 +66,10 @@ func preservePricingGroupConfiguration(t *testing.T) {
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupRemark2JSONString(), &configuration.GroupRemarks))
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupModelAllowlist2JSONString(), &configuration.GroupModelAllowlist))
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupOrder2JSONString(), &configuration.GroupOrder))
+	configuration.GroupTags = make(map[string][]ratio_setting.PricingGroupTag, len(configuration.GroupOrder))
+	for _, group := range configuration.GroupOrder {
+		configuration.GroupTags[group] = ratio_setting.GetPricingGroupTags(group)
+	}
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupRetryPolicy2JSONString(), &configuration.RetryPolicies))
 	var routingConfiguration ratio_setting.PricingGroupRoutingConfiguration
 	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.PricingGroupRoutingStrategy2JSONString(), &routingConfiguration))
@@ -267,6 +271,7 @@ func TestPricingGroupPersistsRoutingStrategies(t *testing.T) {
 	minimum, maximum := 0.1, 0.3
 	definition := ratio_setting.PricingGroupRoutingStrategy{
 		Name: "企业策略", MinPriceMultiplier: &minimum, MaxPriceMultiplier: &maximum,
+		MinDailyCacheHitRate: common.GetPointer(0.0), MaxRecentTestTTFTMs: common.GetPointer(1000.5), DailyCacheHitRateWeight: 3.5,
 		PriceWeight: 45, AvailabilityWeight: 20, LoadWeight: 10, TTFTWeight: 5, RecentTestTTFTWeight: 20, IQTestConfidenceWeight: 2.5,
 	}
 	created, err := SavePricingGroupStrategy("", definition)
@@ -293,6 +298,9 @@ func TestPricingGroupPersistsRoutingStrategies(t *testing.T) {
 	assert.Equal(t, float64(5), strategy.TTFTWeight)
 	assert.Equal(t, float64(20), strategy.RecentTestTTFTWeight)
 	assert.Equal(t, 2.5, strategy.IQTestConfidenceWeight)
+	assert.Equal(t, definition.DailyCacheHitRateWeight, strategy.DailyCacheHitRateWeight)
+	assert.Equal(t, definition.MinDailyCacheHitRate, strategy.MinDailyCacheHitRate)
+	assert.Equal(t, definition.MaxRecentTestTTFTMs, strategy.MaxRecentTestTTFTMs)
 
 	require.NoError(t, loadOptionsFromDatabase())
 	var persisted ratio_setting.PricingGroupRoutingConfiguration
@@ -306,6 +314,9 @@ func TestPricingGroupPersistsRoutingStrategies(t *testing.T) {
 	assert.Equal(t, float64(5), persistedStrategy.TTFTWeight)
 	assert.Equal(t, float64(20), persistedStrategy.RecentTestTTFTWeight)
 	assert.Equal(t, 2.5, persistedStrategy.IQTestConfidenceWeight)
+	assert.Equal(t, definition.DailyCacheHitRateWeight, persistedStrategy.DailyCacheHitRateWeight)
+	assert.Equal(t, definition.MinDailyCacheHitRate, persistedStrategy.MinDailyCacheHitRate)
+	assert.Equal(t, definition.MaxRecentTestTTFTMs, persistedStrategy.MaxRecentTestTTFTMs)
 	require.NotNil(t, persistedStrategy.MinPriceMultiplier)
 	require.NotNil(t, persistedStrategy.MaxPriceMultiplier)
 	assert.Equal(t, 0.1, *persistedStrategy.MinPriceMultiplier)

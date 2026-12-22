@@ -68,6 +68,7 @@ func TestPricingGroupMigrationPostgres(t *testing.T) {
 	selectors, err := os.ReadFile("../scripts/migrate-pricing-group-selectors.sql")
 	require.NoError(t, err)
 	require.NoError(t, upgrade.Exec(string(selectors)).Error)
+	require.NoError(t, upgrade.AutoMigrate(&PricingGroupTag{}, &PricingGroupTagBinding{}))
 	var codes []string
 	require.NoError(t, upgrade.Raw(`SELECT p.name FROM tokens t CROSS JOIN LATERAL jsonb_array_elements_text(t.pricing_group_candidates::jsonb) WITH ORDINALITY v(id,ord) JOIN pricing_groups p ON p.id=v.id::bigint WHERE t.id=1 ORDER BY ord`).Scan(&codes).Error)
 	assert.Equal(t, []string{"legacy", "黄金", "old"}, codes)
@@ -76,7 +77,7 @@ func TestPricingGroupMigrationPostgres(t *testing.T) {
 	assert.EqualValues(t, 1, references)
 	const columns = `SELECT table_name || '.' || column_name || ':' || data_type || ':' || is_nullable
 		FROM information_schema.columns WHERE table_schema = current_schema()
-		AND table_name IN ('pricing_groups','pricing_group_strategies') ORDER BY table_name, column_name`
+		AND table_name IN ('pricing_groups','pricing_group_strategies','pricing_group_tags','pricing_group_tag_bindings') ORDER BY table_name, column_name`
 	var before, after []string
 	require.NoError(t, DB.Raw(columns).Scan(&before).Error)
 	require.NoError(t, upgrade.Raw(columns).Scan(&after).Error)
@@ -118,6 +119,81 @@ func TestPricingGroupMigrationPostgres(t *testing.T) {
 	var amount int64
 	require.NoError(t, upgrade.Table("user_subscriptions").Select("amount_used").Scan(&amount).Error)
 	assert.EqualValues(t, 12345, amount)
+}
+
+func TestPricingGroupTagsPostgres(t *testing.T) {
+	setupPricingGroupDB(t)
+	catalog, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	assert.Equal(t, []ratio_setting.PricingGroupTag{}, catalog.Tags)
+	assert.Equal(t, []int{}, catalog.Groups[0].TagIDs)
+
+	for _, tag := range []ratio_setting.PricingGroupTag{
+		{Name: "  高并发  ", Color: "violet"}, {Name: "低延迟", Color: "blue"},
+		{Name: "高性价比", Color: "ochre"}, {Name: "多模态", Color: "slate"},
+		{Name: "长上下文优先", Color: "#1aB2c3"},
+	} {
+		catalog, err = SavePricingGroupTag(tag)
+		require.NoError(t, err)
+	}
+	require.Len(t, catalog.Tags, 5)
+	assert.Equal(t, "高并发", catalog.Tags[0].Name)
+	assert.Equal(t, "#1AB2C3", catalog.Tags[4].Color)
+	for _, color := range []string{"", "#abc", "123456", "#12345678", "#12345g", " #ABCDEF", "#abcdef\n", "#１２３４５６"} {
+		_, err = SavePricingGroupTag(ratio_setting.PricingGroupTag{Name: "自定义", Color: color})
+		require.ErrorContains(t, err, "#RRGGBB")
+	}
+	for _, tag := range []ratio_setting.PricingGroupTag{
+		{Name: "  ", Color: "blue"}, {Name: "超出六个字符了", Color: "blue"},
+		{Name: "高并发 ", Color: "slate"}, {Name: "自定义", Color: "red"},
+		{ID: catalog.Tags[1].ID, Name: "高并发", Color: "blue"},
+		{ID: 999, Name: "不存在", Color: "violet"},
+	} {
+		_, err = SavePricingGroupTag(tag)
+		require.Error(t, err)
+	}
+
+	first, second := catalog.Groups[0], catalog.Groups[1]
+	first.TagIDs = []int{5, 4, 3, 2, 1}
+	second.TagIDs = []int{1}
+	_, err = SavePricingGroup(first)
+	require.NoError(t, err)
+	saved, err := SavePricingGroup(second)
+	require.NoError(t, err)
+	assert.Equal(t, []int{1, 2, 3, 4, 5}, saved.Groups[0].TagIDs)
+	assert.Equal(t, catalog.Tags, ratio_setting.GetPricingGroupTags("1"))
+	for _, ids := range [][]int{{1, 1}, {1, 999}, {0}} {
+		first.TagIDs = ids
+		first.Name = "不应修改"
+		_, err = SavePricingGroup(first)
+		require.Error(t, err)
+	}
+	loaded, err := LoadPricingGroupCatalog()
+	require.NoError(t, err)
+	assert.Equal(t, saved, loaded)
+
+	renamed := ratio_setting.PricingGroupTag{ID: 1, Name: "优先推荐", Color: "#aabbcc"}
+	_, err = SavePricingGroupTag(renamed)
+	require.NoError(t, err)
+	require.NoError(t, loadOptionsFromDatabase())
+	renamed.Color = "#AABBCC"
+	assert.Equal(t, renamed, ratio_setting.GetPricingGroupTags("1")[0])
+	assert.Equal(t, []ratio_setting.PricingGroupTag{renamed}, ratio_setting.GetPricingGroupTags("2"))
+	updated, err := DeletePricingGroupTag(1)
+	require.NoError(t, err)
+	assert.Equal(t, []int{2, 3, 4, 5}, updated.Groups[0].TagIDs)
+	assert.Equal(t, []int{}, updated.Groups[1].TagIDs)
+	assert.Equal(t, []ratio_setting.PricingGroupTag{}, ratio_setting.GetPricingGroupTags("2"))
+	_, err = DeletePricingGroupTag(1)
+	require.Error(t, err)
+	_, err = SavePricingGroup(second)
+	require.Error(t, err)
+	_, err = DeletePricingGroup(first.ID)
+	require.NoError(t, err)
+	var count int64
+	require.NoError(t, DB.Model(&PricingGroupTagBinding{}).Count(&count).Error)
+	assert.Zero(t, count)
+	assert.Empty(t, ratio_setting.GetPricingGroupTags("1"))
 }
 
 func TestPricingGroupCatalogRenamePostgres(t *testing.T) {

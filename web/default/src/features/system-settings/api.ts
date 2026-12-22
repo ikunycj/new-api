@@ -20,6 +20,7 @@ import { isAxiosError } from 'axios'
 
 import type { ChannelMonitorFormValues } from '@/features/channel-monitors/lib/schema'
 import { api, type ApiRequestConfig } from '@/lib/api'
+import type { PricingGroupTag } from '@/lib/group-tags'
 
 import type {
   AffiliateAgentUpdate,
@@ -187,13 +188,15 @@ export async function getPricingGroupConfiguration() {
   return res.data.data
 }
 
-type PricingGroupChange =
+export type PricingGroupChange =
   | {
       kind: 'group'
       group: PricingGroupCatalog['groups'][number]
       monitor?: ChannelMonitorFormValues
     }
   | { kind: 'deleteGroup'; id: number }
+  | { kind: 'tag'; id?: number; tag: Omit<PricingGroupTag, 'id'> }
+  | { kind: 'deleteTag'; id: number }
   | { kind: 'order'; ids: number[] }
   | { kind: 'strategy'; id: string; strategy: PricingGroupRoutingStrategy }
   | { kind: 'deleteStrategy'; id: string }
@@ -210,6 +213,12 @@ function pricingGroupRequest(change: PricingGroupChange) {
     }
     case 'deleteGroup':
       return { method: 'delete', url: `${base}/${change.id}` }
+    case 'tag':
+      return change.id
+        ? { method: 'put', url: `${base}/tags/${change.id}`, data: change.tag }
+        : { method: 'post', url: `${base}/tags`, data: change.tag }
+    case 'deleteTag':
+      return { method: 'delete', url: `${base}/tags/${change.id}` }
     case 'order':
       return { method: 'put', url: `${base}/order`, data: { ids: change.ids } }
     case 'strategy':

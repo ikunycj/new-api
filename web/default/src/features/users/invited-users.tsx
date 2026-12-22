@@ -6,7 +6,7 @@ import { SectionPageLayout } from '@/components/layout'
 export function InvitedUsers({ userId }: { userId: number }) {
   const { t } = useTranslation()
   return (
-    <SectionPageLayout>
+    <SectionPageLayout fixedContent>
       <SectionPageLayout.Title>
         {t('Invitation details')}
       </SectionPageLayout.Title>

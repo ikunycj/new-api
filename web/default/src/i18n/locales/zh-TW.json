@@ -371,6 +371,7 @@
     "All conditions must match before this tier is used.": "所有條件都匹配後才會使用此階梯。",
     "All edits are overwrite operations. Leave fields empty to keep current values unchanged.": "所有編輯都是覆蓋操作。留空欄位將保持目前值不變。",
     "All files exceed the maximum size.": "所有檔案都超過最大尺寸。",
+    "All group tags · {{total}}": "全部分組標籤 · {{total}}",
     "All Groups": "所有分組",
     "All Model Types": "全部模型類型",
     "All Models": "所有模型",

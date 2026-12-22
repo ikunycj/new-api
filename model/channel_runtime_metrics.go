@@ -14,7 +14,7 @@ type ChannelRuntimeMetrics struct {
 	Usage                   ChannelUsage
 }
 
-// Reuse the group's rolling metrics and load daily usage only for the current page.
+// Reuse the group's rolling metrics and add daily usage for the requested IDs.
 func CompleteChannelRuntimeMetrics(channelIDs []int, now time.Time, result map[int]ChannelRuntimeMetrics) (map[int]ChannelRuntimeMetrics, error) {
 	if result == nil {
 		var err error

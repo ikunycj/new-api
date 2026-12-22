@@ -19,6 +19,8 @@ func mainSchemaModels() []any {
 		&Option{},
 		&PricingGroupStrategy{},
 		&PricingGroup{},
+		&PricingGroupTag{},
+		&PricingGroupTagBinding{},
 		&PublicSiteFile{},
 		&PublicSiteDocumentImage{},
 		&Redemption{},
@@ -107,10 +109,23 @@ func MigrateMainSchema(db *gorm.DB) error {
 		if tx.Migrator().HasColumn(&ChannelMonitor{}, "visible") {
 			return errors.New("请先离线执行 scripts/remove-channel-monitor-visible.sql 移除监控展示开关")
 		}
+		// AutoMigrate adds the new color check by name but keeps the older,
+		// preset-only check. Replace it in the same migration transaction.
+		const presetOnlyColor = "chk_pricing_group_tags_color"
+		hasPresetOnlyColor := tx.Migrator().HasConstraint(&PricingGroupTag{}, presetOnlyColor)
 		if !canCreate {
+			if hasPresetOnlyColor {
+				return errors.New("请由数据库所有者离线升级 pricing_group_tags 的颜色约束")
+			}
 			return verifySchema(tx, mainSchemaModels())
 		}
-		return tx.AutoMigrate(mainSchemaModels()...)
+		if err := tx.AutoMigrate(mainSchemaModels()...); err != nil {
+			return err
+		}
+		if hasPresetOnlyColor {
+			return tx.Migrator().DropConstraint(&PricingGroupTag{}, presetOnlyColor)
+		}
+		return nil
 	})
 }
 

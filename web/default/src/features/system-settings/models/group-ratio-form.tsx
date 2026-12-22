@@ -16,17 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
-
-import { getPricingGroupConfiguration } from '../api'
+import { usePricingGroupCatalog } from '../hooks/use-pricing-group-catalog'
 import { GroupRatioVisualEditor } from './group-ratio-visual-editor'
 
 export function GroupRatioForm() {
-  const catalog = useQuery({
-    queryKey: ['pricing-group-catalog'],
-    queryFn: getPricingGroupConfiguration,
-    refetchOnWindowFocus: false,
-  })
+  const catalog = usePricingGroupCatalog()
   if (catalog.isPending) return <p>正在加载定价分组…</p>
   if (catalog.isError) return <p role='alert'>{catalog.error.message}</p>
   return <GroupRatioVisualEditor catalog={catalog.data} />
