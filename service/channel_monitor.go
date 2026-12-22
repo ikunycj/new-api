@@ -32,6 +32,7 @@ const (
 
 var ErrChannelMonitorUserTestUnavailable = errors.New("channel monitor is not available for user tests")
 var ErrChannelMonitorTestModelUnavailable = errors.New("selected model is not available for this test")
+var ErrChannelMonitorTestChannelUnavailable = errors.New("selected model has no available channel for this test")
 
 // Only administrator-configured probes contribute to shared channel health.
 type customMonitorTestKey struct{}
@@ -273,17 +274,36 @@ func PricingGroupIQTestModels(groupID int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(models[group], unsupportedMonitorIQTestModel), nil
+	available := make([]string, 0, len(models[group]))
+	for _, modelName := range models[group] {
+		if unsupportedMonitorIQTestModel(modelName) {
+			continue
+		}
+		requestPath := "/v1/chat/completions"
+		if strings.Contains(strings.ToLower(modelName), "codex") {
+			requestPath = "/v1/responses"
+		}
+		channels, err := model.GetEligibleChannels(group, modelName, requestPath, nil)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(channels, func(channel *model.Channel) bool {
+			return channel != nil && channel.HasEnabledKey()
+		}) {
+			available = append(available, modelName)
+		}
+	}
+	return available, nil
 }
 
 func RunAdminPricingGroupIQTest(ctx context.Context, groupID int, testModel string, runner ChannelMonitorIQTestRunner) (*model.ChannelIQTestRun, error) {
 	group := strconv.Itoa(groupID)
-	models, err := model.GetPricingGroupModels([]string{group})
+	models, err := PricingGroupIQTestModels(groupID)
 	if err != nil {
 		return nil, err
 	}
 	testModel = strings.TrimSpace(testModel)
-	if !slices.Contains(models[group], testModel) {
+	if !slices.Contains(models, testModel) {
 		return nil, ErrChannelMonitorTestModelUnavailable
 	}
 	monitor := &model.ChannelMonitor{PricingGroupID: groupID, PricingGroup: group, TestModel: testModel}
@@ -292,6 +312,7 @@ func RunAdminPricingGroupIQTest(ctx context.Context, groupID int, testModel stri
 		return nil, err
 	}
 	route.AllowDisabledPricingGroups = true
+	route.IgnoreRoutingLimits = true
 	return runChannelMonitorIQTest(ctx, monitor, route, runner)
 }
 
@@ -330,7 +351,10 @@ func runChannelMonitorIQTest(ctx context.Context, monitor *model.ChannelMonitor,
 	if err != nil {
 		return nil, channelMonitorIQTestError(err)
 	}
-	if channel == nil || !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
+	if channel == nil {
+		return nil, ErrChannelMonitorTestChannelUnavailable
+	}
+	if !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
 		return nil, ErrChannelMonitorUserTestUnavailable
 	}
 	defer ReleaseChannelConcurrency(channel.Id)

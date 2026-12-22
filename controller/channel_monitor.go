@@ -516,6 +516,10 @@ func RunPricingGroupIQTest(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgChannelTestModelUnavailable)
 		return
 	}
+	if errors.Is(err, service.ErrChannelMonitorTestChannelUnavailable) {
+		common.ApiErrorMsg(c, "所选模型当前没有可用渠道")
+		return
+	}
 	if err != nil {
 		common.ApiErrorI18n(c, i18n.MsgOperationFailed)
 		return

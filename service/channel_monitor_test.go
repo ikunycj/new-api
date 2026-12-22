@@ -361,18 +361,27 @@ func TestRunAdminPricingGroupIQTestRequiresEligibleGroupModelWithoutMonitor(t *t
 	setupChannelMonitorServiceTest(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.ChannelIQTestRun{}))
 	channel := seedChannelMonitorCandidate(t)
+	noKeyChannel := &model.Channel{
+		Id:     93002,
+		Name:   "Monitor candidate without key",
+		Status: common.ChannelStatusEnabled,
+		Models: "no-key",
+		Group:  channelMonitorTestPricingGroup,
+	}
+	require.NoError(t, model.DB.Create(noKeyChannel).Error)
 	previousAllowlist := ratio_setting.PricingGroupModelAllowlist2JSONString()
 	t.Cleanup(func() {
 		assert.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(previousAllowlist))
 	})
 	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":false}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupModelAllowlistByJSONString(
-		`{"1":["gpt-test","embedding","other","disabled"]}`,
+		`{"1":["gpt-test","embedding","other","disabled","no-key"]}`,
 	))
 	require.NoError(t, model.DB.Create(&[]model.Ability{
 		{Group: "1", Model: "embedding", ChannelId: channel.Id, Enabled: true},
 		{Group: "1", Model: "forbidden", ChannelId: channel.Id, Enabled: true},
 		{Group: "1", Model: "disabled", ChannelId: channel.Id},
+		{Group: "1", Model: "no-key", ChannelId: noKeyChannel.Id, Enabled: true},
 		{Group: "2", Model: "other", ChannelId: channel.Id, Enabled: true},
 	}).Error)
 	models, err := PricingGroupIQTestModels(1)
@@ -386,7 +395,7 @@ func TestRunAdminPricingGroupIQTestRequiresEligibleGroupModelWithoutMonitor(t *t
 		assert.Equal(t, 1, CurrentChannelConcurrency(channel.Id))
 		return &model.ChannelIQTestRun{ChannelID: selected.Id, TestModel: target.TestModel, Status: model.IQTestSucceeded}, nil
 	}
-	for _, name := range []string{"embedding", "forbidden", "disabled", "other"} {
+	for _, name := range []string{"embedding", "forbidden", "disabled", "other", "no-key"} {
 		_, err := RunAdminPricingGroupIQTest(t.Context(), 1, name, runner)
 		require.ErrorIs(t, err, ErrChannelMonitorTestModelUnavailable, name)
 	}
