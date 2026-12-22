@@ -141,6 +141,8 @@ var retiredOptionKeys = []string{
 	"monitor_setting.channel_test_mode",
 	"UserUsableGroups",
 	"PreferredModels",
+	"console_setting.faq",
+	"console_setting.faq_enabled",
 }
 
 func isRetiredOptionKey(key string) bool {

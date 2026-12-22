@@ -278,13 +278,3 @@ export type AnnouncementIndexEntry = Partial<
     'id' | 'content' | 'publishDate' | 'expiresAt' | 'extra' | 'type'
   >
 >
-
-// ============================================================================
-// FAQ Types
-// ============================================================================
-
-export interface FAQItem {
-  id?: number
-  question: string
-  answer: string
-}

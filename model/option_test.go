@@ -171,6 +171,8 @@ func TestRetiredOptionsCannotBeRestored(t *testing.T) {
 		"monitor_setting.auto_test_channel_enabled",
 		"monitor_setting.auto_test_channel_minutes",
 		"monitor_setting.channel_test_mode",
+		"console_setting.faq",
+		"console_setting.faq_enabled",
 	}
 	var retiredCount int64
 	for _, key := range retiredKeys {

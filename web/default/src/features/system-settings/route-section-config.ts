@@ -41,7 +41,6 @@ export const BILLING_DEFAULT_SECTION = 'quota'
 export const CONTENT_SECTION_IDS: readonly string[] = [
   'dashboard',
   'api-info',
-  'faq',
   'uptime-kuma',
   'chat',
   'drawing',

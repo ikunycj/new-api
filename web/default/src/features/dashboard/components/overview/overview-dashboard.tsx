@@ -28,7 +28,6 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { useDashboardContentVisibility } from '../../hooks/use-status-data'
 import { ApiInfoPanel } from './api-info-panel'
-import { FAQPanel } from './faq-panel'
 import { PerformanceHealthPanel } from './performance-health-panel'
 import { SummaryCards } from './summary-cards'
 import { UptimePanel } from './uptime-panel'
@@ -36,11 +35,8 @@ import { UptimePanel } from './uptime-panel'
 export function OverviewDashboard() {
   const user = useAuthStore((state) => state.auth.user)
   const setUser = useAuthStore((state) => state.auth.setUser)
-  const {
-    apiInfo: showApiInfoPanel,
-    faq: showFAQPanel,
-    uptimeKuma: showUptimePanel,
-  } = useDashboardContentVisibility()
+  const { apiInfo: showApiInfoPanel, uptimeKuma: showUptimePanel } =
+    useDashboardContentVisibility()
 
   useEffect(() => {
     if (!user?.id) return
@@ -104,23 +100,13 @@ export function OverviewDashboard() {
           showUptimePanel && 'xl:grid-cols-[minmax(0,1fr)_22rem]'
         )}
       >
-        <div
-          className={cn(
-            'grid min-w-0 grid-cols-1 gap-4',
-            (showApiInfoPanel || showFAQPanel) && 'lg:grid-cols-2'
-          )}
-        >
-          <CardStaggerItem className='col-span-full'>
+        <div className='grid min-w-0 grid-cols-1 gap-4'>
+          <CardStaggerItem>
             <PerformanceHealthPanel />
           </CardStaggerItem>
           {showApiInfoPanel && (
             <CardStaggerItem>
               <ApiInfoPanel />
-            </CardStaggerItem>
-          )}
-          {showFAQPanel && (
-            <CardStaggerItem>
-              <FAQPanel />
             </CardStaggerItem>
           )}
         </div>

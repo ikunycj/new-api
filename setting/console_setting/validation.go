@@ -76,8 +76,6 @@ func ValidateConsoleSettings(settingsStr string, settingType string) error {
 		return validateApiInfo(settingsStr)
 	case "Announcements":
 		return validateAnnouncements(settingsStr)
-	case "FAQ":
-		return validateFAQ(settingsStr)
 	case "UptimeKumaGroups":
 		return validateUptimeKumaGroups(settingsStr)
 	default:
@@ -271,33 +269,6 @@ func validateAnnouncements(announcementsStr string) error {
 	return nil
 }
 
-func validateFAQ(faqStr string) error {
-	list, err := parseJSONArray(faqStr, "FAQ信息")
-	if err != nil {
-		return err
-	}
-	if len(list) > 100 {
-		return fmt.Errorf("FAQ数量不能超过100个")
-	}
-	for i, faq := range list {
-		question, ok := faq["question"].(string)
-		if !ok || question == "" {
-			return fmt.Errorf("第%d个FAQ缺少问题字段", i+1)
-		}
-		answer, ok := faq["answer"].(string)
-		if !ok || answer == "" {
-			return fmt.Errorf("第%d个FAQ缺少答案字段", i+1)
-		}
-		if len(question) > 200 {
-			return fmt.Errorf("第%d个FAQ的问题长度不能超过200字符", i+1)
-		}
-		if len(answer) > 1000 {
-			return fmt.Errorf("第%d个FAQ的答案长度不能超过1000字符", i+1)
-		}
-	}
-	return nil
-}
-
 func getPublishTime(item map[string]interface{}) time.Time {
 	if v, ok := item["publishDate"]; ok {
 		if s, ok2 := v.(string); ok2 {
@@ -338,10 +309,6 @@ func GetAnnouncements() []map[string]interface{} {
 		return getPublishTime(published[i]).After(getPublishTime(published[j]))
 	})
 	return published
-}
-
-func GetFAQ() []map[string]interface{} {
-	return getJSONList(GetConsoleSetting().FAQ)
 }
 
 func validateUptimeKumaGroups(groupsStr string) error {
