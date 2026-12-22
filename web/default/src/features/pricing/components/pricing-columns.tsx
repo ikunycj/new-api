@@ -21,10 +21,17 @@ import { useTranslation } from 'react-i18next'
 
 import { BadgeCell, DataTableColumnHeader } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
+import { GroupTags } from '@/components/group-tags'
+import { Button } from '@/components/ui/button'
 import { getLobeIcon } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
 
 import { DEFAULT_TOKEN_UNIT } from '../constants'
-import type { PricingDisplayModel, TokenUnit } from '../types'
+import type {
+  PricingDisplayModel,
+  PricingGroupSelection,
+  TokenUnit,
+} from '../types'
 import { BasePrice } from './base-price'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { GroupTooltip } from './pricing-group-tooltip'
@@ -34,7 +41,9 @@ import { GroupTooltip } from './pricing-group-tooltip'
 // ----------------------------------------------------------------------------
 
 export interface PricingColumnsOptions {
+  onModelDetails?: (modelName: string) => void
   groups: PricingDisplayModel['display_groups']
+  groupSelection: PricingGroupSelection
   tokenUnit?: TokenUnit
   priceRate?: number
   usdExchangeRate?: number
@@ -51,6 +60,8 @@ export function usePricingColumns(
     usdExchangeRate = 1,
     showRechargePrice = false,
   } = options
+  const { tags, matchingGroups, selectedIds } = options.groupSelection
+  const hasTags = Object.values(tags).some((groupTags) => groupTags.length)
 
   return [
     // Model column
@@ -68,9 +79,24 @@ export function usePricingColumns(
         return (
           <div className='flex max-w-full min-w-0 items-center gap-2 max-sm:w-[30vw] max-sm:gap-1'>
             {modelIcon}
-            <span className='font-mono text-sm font-medium max-sm:wrap-anywhere max-sm:whitespace-normal sm:truncate'>
-              {model.model_name}
-            </span>
+            <div className='min-w-0'>
+              <span className='block font-mono text-sm font-medium max-sm:wrap-anywhere max-sm:whitespace-normal sm:truncate'>
+                {model.model_name}
+              </span>
+              {options.onModelDetails && (
+                <Button
+                  variant='link'
+                  size='xs'
+                  className='h-auto px-0 text-xs'
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    options.onModelDetails?.(model.model_name)
+                  }}
+                >
+                  {t('View details')}
+                </Button>
+              )}
+            </div>
           </div>
         )
       },
@@ -139,30 +165,59 @@ export function usePricingColumns(
     {
       accessorKey: 'display_group',
       header: () => (
-        <GroupTooltip groups={options.groups}>{t('Groups')}</GroupTooltip>
+        <GroupTooltip groups={options.groups} groupTags={tags}>
+          {t('Groups')}
+        </GroupTooltip>
       ),
       cell: ({ row }) => {
         const model = row.original
+        const visible = model.display_groups.filter(
+          ({ group }) => group === model.display_group
+        )
+        const remaining = model.display_groups.length - visible.length
         return (
-          <BadgeCell>
-            <GroupTooltip groups={model.display_groups}>
-              <GroupBadge
-                group={model.display_group}
-                label={model.display_group_label}
-                ratio={model.display_group_ratio}
-                size='sm'
-                title=''
-              />
-              {model.display_groups.length > 1 && (
-                <span className='text-muted-foreground text-xs!'>
-                  +{model.display_groups.length - 1}
-                </span>
-              )}
-            </GroupTooltip>
+          <BadgeCell
+            className={cn(
+              'flex-col items-stretch',
+              hasTags && 'w-full min-w-64'
+            )}
+          >
+            {visible.map(({ group, label, ratio }, index) => (
+              <div
+                key={group}
+                className={cn(
+                  'flex min-w-0 items-center gap-1.5',
+                  matchingGroups?.includes(group) &&
+                    'bg-primary/5 rounded-md p-1'
+                )}
+              >
+                <GroupTooltip groups={model.display_groups} groupTags={tags}>
+                  <GroupBadge
+                    group={group}
+                    label={label}
+                    ratio={ratio}
+                    size='sm'
+                    title=''
+                  />
+                  {index === 0 && remaining > 0 && (
+                    <span className='text-muted-foreground text-xs!'>
+                      +{remaining}
+                    </span>
+                  )}
+                </GroupTooltip>
+                {tags[group]?.length > 0 && (
+                  <GroupTags
+                    tags={tags[group]}
+                    selectedIds={selectedIds}
+                    className='min-w-8 flex-1 [contain:inline-size]'
+                  />
+                )}
+              </div>
+            ))}
           </BadgeCell>
         )
       },
-      size: 150,
+      size: hasTags ? 280 : 150,
       enableSorting: false,
     },
   ]

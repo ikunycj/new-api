@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useMemo, useCallback, useState } from 'react'
+import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
 
@@ -28,35 +28,78 @@ import {
   type SortOption,
   type ViewMode,
 } from '../constants'
-import { filterAndSortModels } from '../lib/filters'
-import type { PricingDisplayModel } from '../types'
+import {
+  filterAndSortModels,
+  getGroupTagOptions,
+  getMatchingGroups,
+} from '../lib/filters'
+import type { PricingData, PricingDisplayModel } from '../types'
 
-type FilterState = {
-  search?: string
-  vendors?: string[]
-  groups?: string[]
+function parseSearchValues(value?: string): string[] {
+  return (
+    value
+      ?.split(',')
+      .map((item) => item.trim())
+      .filter(Boolean) ?? []
+  )
 }
 
-function parseSearchValues(value?: string): string[] | undefined {
-  const values = value
-    ?.split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
-  return values && values.length > 0 ? values : undefined
-}
-
-export function useFilters(models: PricingDisplayModel[]) {
+export function useFilters(
+  models: PricingDisplayModel[],
+  availableGroups: string[],
+  groupTags: PricingData['group_tags']
+) {
   const { data: leaderboards, isPending: loadingLeaderboards } =
     useModelLeaderboards()
   const search = useSearch({ from: '/pricing/' })
   const navigate = useNavigate({ from: '/pricing/' })
-  const [filterState, setFilterState] = useState<FilterState>(() => ({
-    search: search.search,
-    vendors: parseSearchValues(search.vendor),
-    groups: parseSearchValues(search.group),
-  }))
+  const [searchInput, setSearchInput] = useState(search.search ?? '')
+  const submittedSearch = useRef(search.search ?? '')
 
-  const searchInput = filterState.search || ''
+  useEffect(() => {
+    if ((search.search ?? '') !== submittedSearch.current) {
+      setSearchInput(search.search ?? '')
+    }
+  }, [search.search])
+
+  useEffect(() => {
+    if (searchInput === (search.search ?? '')) return
+    const timeout = setTimeout(() => {
+      submittedSearch.current = searchInput
+      void navigate({
+        search: (previous) => ({
+          ...previous,
+          search: searchInput || undefined,
+        }),
+        replace: true,
+        resetScroll: false,
+      })
+    }, 250)
+    return () => clearTimeout(timeout)
+  }, [searchInput, search.search, navigate])
+
+  const updateFilters = useCallback(
+    (
+      updates:
+        | Partial<typeof search>
+        | ((previous: typeof search) => Partial<typeof search>)
+    ) => {
+      void navigate({
+        search: (previous) => {
+          const next =
+            typeof updates === 'function' ? updates(previous) : updates
+          const nextSearch =
+            'search' in next ? (next.search ?? '') : searchInput
+          submittedSearch.current = nextSearch
+          if ('search' in next) setSearchInput(nextSearch)
+          return { ...previous, search: nextSearch || undefined, ...next }
+        },
+        replace: true,
+        resetScroll: false,
+      })
+    },
+    [searchInput, navigate]
+  )
   const viewMode = search.view ?? VIEW_MODES.TABLE
   const sortBy = search.sort ?? SORT_OPTIONS.OVERALL
   const leaderboardKind = Object.values(LEADERBOARD_SORTS).find(
@@ -98,112 +141,101 @@ export function useFilters(models: PricingDisplayModel[]) {
     [sortBy, recommendedModels, scores]
   )
   const vendorFilters = useMemo(
-    () => filterState.vendors ?? [],
-    [filterState.vendors]
+    () => parseSearchValues(search.vendor),
+    [search.vendor]
   )
   const groupFilters = useMemo(
-    () => filterState.groups ?? [],
-    [filterState.groups]
+    () => parseSearchValues(search.group),
+    [search.group]
+  )
+  const tagOptions = useMemo(
+    () => getGroupTagOptions(availableGroups, groupTags),
+    [availableGroups, groupTags]
+  )
+  const tagFilters = useMemo(
+    () => parseSearchValues(search.tags).map(Number),
+    [search.tags]
+  )
+  const matchingGroups = useMemo(
+    () =>
+      getMatchingGroups(availableGroups, groupTags, groupFilters, tagFilters),
+    [availableGroups, groupTags, groupFilters, tagFilters]
   )
 
-  const updateFilters = useCallback((updates: Record<string, unknown>) => {
-    setFilterState((prev) => {
-      const next: Record<string, unknown> = { ...prev, ...updates }
-      for (const key of Object.keys(next)) {
-        if (next[key] === undefined || next[key] === null) {
-          delete next[key]
-        }
-      }
-      return next as FilterState
-    })
-  }, [])
-
-  const setSearchInput = useCallback(
-    (v: string) => updateFilters({ search: v || undefined }),
+  const setSortingRule = useCallback(
+    (sort: SortOption) => updateFilters({ sort }),
     [updateFilters]
   )
-  const setSortingRule = useCallback(
-    (sort: SortOption) => {
-      void navigate({
-        search: (previous) => ({ ...previous, sort }),
-        replace: true,
-        resetScroll: false,
-      })
-    },
-    [navigate]
-  )
   const toggleSelection = useCallback(
-    (key: 'vendors' | 'groups', value: string) => {
-      setFilterState((previous) => {
-        const current = previous[key] || []
+    (key: 'vendor' | 'group' | 'tags', value: string) => {
+      updateFilters((previous) => {
+        const current = parseSearchValues(previous[key])
         const next = current.includes(value)
           ? current.filter((item) => item !== value)
           : [...current, value]
-
-        return { ...previous, [key]: next.length > 0 ? next : undefined }
+        return { [key]: next.length ? next.join(',') : undefined }
       })
     },
-    []
+    [updateFilters]
   )
   const toggleVendorFilter = useCallback(
-    (value: string) => toggleSelection('vendors', value),
+    (value: string) => toggleSelection('vendor', value),
     [toggleSelection]
   )
   const toggleGroupFilter = useCallback(
-    (value: string) => toggleSelection('groups', value),
+    (value: string) => toggleSelection('group', value),
+    [toggleSelection]
+  )
+  const toggleTagFilter = useCallback(
+    (id: number) => toggleSelection('tags', String(id)),
     [toggleSelection]
   )
   const setViewMode = useCallback(
-    (v: ViewMode) => {
-      void navigate({
-        search: (previous) => ({
-          ...previous,
-          view: v === VIEW_MODES.TABLE ? undefined : v,
-        }),
-        replace: true,
-        resetScroll: false,
-      })
-    },
-    [navigate]
+    (view: ViewMode) =>
+      updateFilters({ view: view === VIEW_MODES.TABLE ? undefined : view }),
+    [updateFilters]
   )
 
   const filteredModels = useMemo(() => {
     if (!models || models.length === 0) return []
+    if (tagFilters.length && !matchingGroups.length) return []
 
     const filtered = filterAndSortModels(
       models,
       {
         search: searchInput,
         vendors: vendorFilters,
-        groups: groupFilters,
+        groups: matchingGroups,
         sortBy,
       },
       rankedModelOrder
     )
-    if (viewMode === VIEW_MODES.CARD) return filtered
     return filtered.map((model) => ({
       ...model,
       release_date: model.release_date || releaseDates.get(model.model_name),
-      leaderboard_score: scores.get(model.model_name),
+      leaderboard_score: scores.get(model.model_name) ?? 0,
     }))
   }, [
     models,
-    viewMode,
     releaseDates,
     scores,
     searchInput,
     vendorFilters,
-    groupFilters,
+    matchingGroups,
+    tagFilters,
     sortBy,
     rankedModelOrder,
   ])
 
-  const hasActiveFilters = vendorFilters.length > 0 || groupFilters.length > 0
+  const hasActiveFilters =
+    vendorFilters.length > 0 || groupFilters.length > 0 || tagFilters.length > 0
 
   const clearFilters = useCallback(() => {
     updateFilters({
-      vendors: undefined,
-      groups: undefined,
+      search: undefined,
+      vendor: undefined,
+      group: undefined,
+      tags: undefined,
     })
   }, [updateFilters])
 
@@ -211,25 +243,31 @@ export function useFilters(models: PricingDisplayModel[]) {
     updateFilters({ search: undefined })
   }, [updateFilters])
 
+  const clearTagFilters = useCallback(() => {
+    updateFilters({ tags: undefined })
+  }, [updateFilters])
+
   return {
     searchInput,
     sortingRule: sortBy,
     leaderboardKind,
     loadingLeaderboards,
-    leaderboardUnavailable: Boolean(
-      leaderboardKind && !loadingLeaderboards && !rankedModelOrder.length
-    ),
     vendorFilters,
     groupFilters,
+    matchingGroups,
+    tagOptions,
+    tagFilters,
     viewMode,
     setSearchInput,
     setSortingRule,
     toggleVendorFilter,
     toggleGroupFilter,
+    toggleTagFilter,
     setViewMode,
     filteredModels,
     hasActiveFilters,
     clearFilters,
+    clearTagFilters,
     clearSearch,
   }
 }

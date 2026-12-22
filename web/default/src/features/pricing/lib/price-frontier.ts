@@ -88,8 +88,8 @@ export function buildPriceFrontier(
   official: boolean
 ) {
   const candidates = models.flatMap((model) => {
-    const score = model.leaderboard_score
-    if (score == null || !Number.isFinite(score)) return []
+    const score = model.leaderboard_score ?? 0
+    if (!Number.isFinite(score) || score === 0) return []
     const base = weightedTokenPrice(model, kind)
     if (base == null) return []
     // display_groups is sorted by rate. Never use a cheaper group outside the filter.

@@ -25,11 +25,15 @@ export interface EmptyStateProps {
   searchQuery?: string
   hasActiveFilters: boolean
   onClearFilters: () => void
+  onClearTagFilters?: () => void
 }
 
 export function EmptyState(props: EmptyStateProps) {
   const { t } = useTranslation()
   const hasSearch = Boolean(props.searchQuery?.trim())
+  const emptyDescription = props.onClearTagFilters
+    ? t('No models in the selected groups match these tags.')
+    : t('No models match your current filters.')
 
   return (
     <div className='flex min-h-[320px] flex-col items-center justify-center rounded-lg border border-dashed px-6 py-12 text-center'>
@@ -45,12 +49,18 @@ export function EmptyState(props: EmptyStateProps) {
               'No results for "{{query}}". Try adjusting your search or filters.',
               { query: props.searchQuery }
             )
-          : t('No models match your current filters.')}
+          : emptyDescription}
       </p>
 
       {(props.hasActiveFilters || hasSearch) && (
-        <Button variant='outline' size='sm' onClick={props.onClearFilters}>
-          {t('Clear all filters')}
+        <Button
+          variant='outline'
+          size='sm'
+          onClick={props.onClearTagFilters ?? props.onClearFilters}
+        >
+          {props.onClearTagFilters
+            ? t('Clear tag filters')
+            : t('Clear all filters')}
         </Button>
       )}
     </div>

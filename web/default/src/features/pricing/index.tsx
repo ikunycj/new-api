@@ -56,6 +56,8 @@ export function Pricing() {
     groupRatio,
     catalogGroups,
     groupRemarks,
+    groupLogoTypes,
+    groupTags,
     endpointMap,
     isLoading,
     priceRate,
@@ -76,21 +78,29 @@ export function Pricing() {
     searchInput,
     sortingRule,
     leaderboardKind,
-    leaderboardUnavailable,
     loadingLeaderboards,
     vendorFilters,
     groupFilters,
+    matchingGroups,
+    tagOptions,
+    tagFilters,
     viewMode,
     setSearchInput,
     setSortingRule,
     toggleVendorFilter,
     toggleGroupFilter,
+    toggleTagFilter,
     setViewMode,
     filteredModels,
     hasActiveFilters,
     clearFilters,
+    clearTagFilters,
     clearSearch,
-  } = useFilters(displayModels)
+  } = useFilters(displayModels, availableGroups, groupTags)
+  const groupSelection = useMemo(
+    () => ({ tags: groupTags, selectedIds: tagFilters, matchingGroups }),
+    [groupTags, tagFilters, matchingGroups]
+  )
   const showPricesInCny = useDisplayCurrency() === 'CNY'
 
   const handleModelClick = useCallback((modelName: string) => {
@@ -107,10 +117,10 @@ export function Pricing() {
     [models, selectedModelName]
   )
 
-  const handleClearAll = useCallback(() => {
-    clearFilters()
-    clearSearch()
-  }, [clearFilters, clearSearch])
+  const exactSearchMatch = filteredModels.some(
+    (model) =>
+      model.model_name.toLowerCase() === searchInput.trim().toLowerCase()
+  )
 
   const renderPricingContent = () => {
     if (filteredModels.length === 0) {
@@ -118,20 +128,20 @@ export function Pricing() {
         <EmptyState
           searchQuery={searchInput}
           hasActiveFilters={hasActiveFilters}
-          onClearFilters={handleClearAll}
+          onClearFilters={clearFilters}
+          onClearTagFilters={tagFilters.length ? clearTagFilters : undefined}
         />
       )
     }
 
-    if (viewMode === VIEW_MODES.TABLE && leaderboardKind) {
+    if (viewMode === VIEW_MODES.TABLE && leaderboardKind && !exactSearchMatch) {
       const placeholder = <Skeleton className='h-64 w-full lg:h-96' />
       if (loadingLeaderboards) return placeholder
-      if (leaderboardUnavailable) return null
       return (
         <Suspense fallback={placeholder}>
           <PriceFrontier
             models={filteredModels}
-            groups={groupFilters}
+            groups={matchingGroups}
             kind={leaderboardKind}
             priceRate={priceRate}
             showInCny={showPricesInCny}
@@ -146,6 +156,7 @@ export function Pricing() {
       return (
         <ModelCardGrid
           models={filteredModels}
+          groupSelection={groupSelection}
           onModelClick={handleModelClick}
           priceRate={priceRate}
           usdExchangeRate={usdExchangeRate}
@@ -157,6 +168,8 @@ export function Pricing() {
     return (
       <PricingTable
         models={filteredModels}
+        showDetailsAction={exactSearchMatch}
+        groupSelection={groupSelection}
         groups={availableGroups.map((group) => ({
           group,
           label: catalogGroups[group] || group,
@@ -211,21 +224,24 @@ export function Pricing() {
             onViewModeChange={setViewMode}
             vendorFilters={vendorFilters}
             groupFilters={groupFilters}
+            tagFilters={tagFilters}
+            tagOptions={tagOptions}
+            resultCount={filteredModels.length}
+            hasActiveFilters={hasActiveFilters}
+            onClearFilters={clearFilters}
             onVendorToggle={toggleVendorFilter}
             onGroupToggle={toggleGroupFilter}
+            onTagToggle={toggleTagFilter}
             vendors={vendors || []}
             groups={availableGroups}
             groupLabels={catalogGroups || {}}
+            groupLogoTypes={groupLogoTypes}
             groupRemarks={groupRemarks}
             groupRatios={groupRatio || {}}
-            models={models || []}
+            models={displayModels}
+            groupTags={groupTags}
           />
 
-          {leaderboardUnavailable && (
-            <span role='status' className='text-muted-foreground -my-2 text-xs'>
-              {t('No ranking data available')}
-            </span>
-          )}
           {renderPricingContent()}
         </main>
 
@@ -237,6 +253,7 @@ export function Pricing() {
               if (!open) setSelectedModelName(null)
             }}
             model={selectedModel}
+            groupSelection={groupSelection}
             groupRatio={groupRatio || {}}
             catalogGroups={catalogGroups || {}}
             endpointMap={

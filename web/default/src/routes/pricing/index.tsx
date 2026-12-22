@@ -24,11 +24,25 @@ import { SORT_OPTION_VALUES } from '@/features/pricing/constants'
 import { getFreshModuleAccess } from '@/lib/nav-modules'
 import { useAuthStore } from '@/stores/auth-store'
 
+const pricingSearchValue = z
+  .union([z.string(), z.number()])
+  .transform(String)
+  .optional()
+  .catch(undefined)
+
 const pricingSearchSchema = z.object({
-  search: z.string().optional(),
+  search: pricingSearchValue,
   sort: z.enum(SORT_OPTION_VALUES).optional().catch(undefined),
-  vendor: z.string().optional(),
-  group: z.string().optional(),
+  vendor: pricingSearchValue,
+  group: pricingSearchValue,
+  tags: pricingSearchValue
+    .pipe(
+      z
+        .string()
+        .regex(/^\d+(,\d+)*$/)
+        .optional()
+    )
+    .catch(undefined),
   view: z.enum(['card', 'table']).optional().catch(undefined),
   rechargePrice: z.boolean().optional(),
 })

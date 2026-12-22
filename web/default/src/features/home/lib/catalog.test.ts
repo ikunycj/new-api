@@ -25,6 +25,7 @@ import { fillProviderMarquee, getHomeCatalogModels } from './catalog'
 
 const catalog: PricingData = {
   success: true,
+  group_tags: {},
   data: [
     {
       id: 101,
@@ -50,6 +51,7 @@ const catalog: PricingData = {
   ],
   group_ratio: { default: 1 },
   group_remarks: {},
+  group_logo_types: {},
   usable_group: {},
   supported_endpoint: {},
 }

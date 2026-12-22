@@ -32,6 +32,7 @@ import { Reorder, useDragControls } from 'motion/react'
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { GroupTags } from '@/components/group-tags'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -61,6 +62,7 @@ import type {
   GroupStatusMonitor,
 } from '@/features/channel-monitors/types'
 import { getUserModels } from '@/lib/api'
+import type { PricingGroupTag } from '@/lib/group-tags'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -71,6 +73,7 @@ export type ApiKeyRoutingGroupOption = {
   value: string
   label: string
   remark?: string
+  tags?: PricingGroupTag[]
   groupType?: 'subscription' | 'normal'
   recentResults?: ChannelMonitorResult[]
   monitor?: GroupStatusMonitor
@@ -186,6 +189,8 @@ type RoutingGroupCardProps = {
 function RoutingGroupCard(props: RoutingGroupCardProps) {
   const { t } = useTranslation()
   const option = props.option
+  const history = option.recentResults
+  const hasDetails = !!history?.length || !!option.tags?.length
   const content = (
     <>
       <div className='col-start-1 row-span-2 row-start-1 grid place-items-center'>
@@ -207,7 +212,7 @@ function RoutingGroupCard(props: RoutingGroupCardProps) {
       <div
         className={cn(
           'col-start-2 row-start-1 flex min-w-0 items-center',
-          !option.recentResults && 'row-span-2'
+          !hasDetails && 'row-span-2'
         )}
       >
         {option.groupType === 'subscription' && (
@@ -225,9 +230,15 @@ function RoutingGroupCard(props: RoutingGroupCardProps) {
       >
         <GroupRatioBadge ratio={option.ratio} />
       </div>
-      {option.recentResults && (
-        <div className='col-span-2 col-start-2 row-start-2 min-w-0'>
-          <GroupTestHistory results={option.recentResults} />
+      {hasDetails && (
+        <div className='col-span-2 col-start-2 row-start-2 flex min-w-0 items-center gap-2'>
+          {!!history?.length && (
+            <GroupTestHistory
+              results={history}
+              withTags={!!option.tags?.length}
+            />
+          )}
+          <GroupTags tags={option.tags} className='flex-1' />
         </div>
       )}
     </>
@@ -402,15 +413,21 @@ function RoutingGroupRow(props: RoutingGroupRowProps) {
   )
 }
 
-function GroupTestHistory(props: { results: ChannelMonitorResult[] }) {
+function GroupTestHistory(props: {
+  results: ChannelMonitorResult[]
+  withTags: boolean
+}) {
   const { t } = useTranslation()
   const recentResults = props.results.slice(-30)
   const successful = recentResults.filter((result) => result.success).length
-  const rate = recentResults.length
-    ? (successful * 100) / recentResults.length
-    : null
+  const rate = (successful * 100) / recentResults.length
   return (
-    <div className='flex min-w-0 items-center gap-1.5 text-xs'>
+    <div
+      className={cn(
+        'flex min-w-0 items-center gap-1.5 text-xs',
+        props.withTags && 'min-w-28 max-w-[calc(100%-6rem)]'
+      )}
+    >
       <div className='w-40 min-w-0'>
         <MonitorHistoryBars results={recentResults} size='mini' />
       </div>

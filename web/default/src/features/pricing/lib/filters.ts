@@ -16,10 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { PricingGroupTag } from '@/lib/group-tags'
 import { sortModelsByRank } from '@/lib/model-sort'
 
 import { QUOTA_TYPE_VALUES, SORT_OPTIONS, type SortOption } from '../constants'
-import type { PricingDisplayModel, PricingModel } from '../types'
+import type { PricingData, PricingDisplayModel, PricingModel } from '../types'
 import { getBasePricingTier, isDynamicPricingModel } from './dynamic-price'
 import { calculateTokenPrice } from './price'
 
@@ -30,7 +31,7 @@ import { calculateTokenPrice } from './price'
 /**
  * Filter models by search query
  */
-function filterBySearch(
+export function filterBySearch(
   models: PricingDisplayModel[],
   query: string
 ): PricingDisplayModel[] {
@@ -57,6 +58,32 @@ function filterByVendor(
   if (vendors.length === 0) return models
   const selectedVendors = new Set(vendors)
   return models.filter((model) => selectedVendors.has(model.vendor_name || ''))
+}
+
+export function getGroupTagOptions(
+  availableGroups: string[],
+  groupTags: PricingData['group_tags']
+): PricingGroupTag[] {
+  const options = new Map<number, PricingGroupTag>()
+  for (const group of availableGroups) {
+    for (const tag of groupTags[group] ?? []) options.set(tag.id, tag)
+  }
+  return [...options.values()]
+}
+
+// All selected tags must belong to the same visible pricing group.
+export function getMatchingGroups(
+  availableGroups: string[],
+  groupTags: PricingData['group_tags'],
+  groups: string[],
+  tagIds: number[]
+): string[] {
+  if (!tagIds.length) return groups
+  return availableGroups.filter((group) => {
+    if (groups.length && !groups.includes(group)) return false
+    const groupTagIds = new Set(groupTags[group]?.map((tag) => tag.id))
+    return tagIds.every((id) => groupTagIds.has(id))
+  })
 }
 
 /**
@@ -146,7 +173,25 @@ export function filterAndSortModels(
 ): PricingDisplayModel[] {
   let result = filterBySearch(models, filters.search)
   result = filterByVendor(result, filters.vendors)
-  result = filterByGroup(result, filters.groups)
+  if (filters.groups.length) {
+    const selectedGroups = new Set(filters.groups)
+    result = result.flatMap((model) => {
+      // Visible groups are ordered by price, so the first match is the
+      // summary price shared by cards, tables, leaderboards, and sorting.
+      const lowest = model.display_groups.find(({ group }) =>
+        selectedGroups.has(group)
+      )
+      if (!lowest) return []
+      return [
+        {
+          ...model,
+          display_group: lowest.group,
+          display_group_label: lowest.label,
+          display_group_ratio: lowest.ratio,
+        },
+      ]
+    })
+  }
   return sortModels(result, filters.sortBy, rankedModelOrder)
 }
 

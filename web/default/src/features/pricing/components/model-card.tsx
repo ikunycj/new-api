@@ -21,6 +21,7 @@ import { memo, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { GroupBadge } from '@/components/group-badge'
+import { GroupTags } from '@/components/group-tags'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -37,13 +38,18 @@ import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { getDynamicPricingTiers } from '../lib/dynamic-price'
 import { parseTags } from '../lib/filters'
 import { isTokenBasedModel } from '../lib/model-helpers'
-import type { PricingDisplayModel, TokenUnit } from '../types'
+import type {
+  PricingDisplayModel,
+  PricingGroupSelection,
+  TokenUnit,
+} from '../types'
 import { BasePrice } from './base-price'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { GroupTooltip } from './pricing-group-tooltip'
 
 export interface ModelCardProps {
   model: PricingDisplayModel
+  groupSelection: PricingGroupSelection
   onClick: () => void
   priceRate?: number
   usdExchangeRate?: number
@@ -84,7 +90,14 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
     showRechargePrice,
   }
   const tags = parseTags(props.model.tags)
-  const displayGroups = props.model.display_groups || []
+  const { matchingGroups, selectedIds, tags: groupTags } = props.groupSelection
+  const displayGroups = matchingGroups?.length
+    ? [...props.model.display_groups].sort(
+        (a, b) =>
+          Number(matchingGroups.includes(b.group)) -
+          Number(matchingGroups.includes(a.group))
+      )
+    : props.model.display_groups
   const groupPreviewLimit = 3
   const canExpandGroups = displayGroups.length > groupPreviewLimit
   const visibleGroups = isGroupsExpanded
@@ -128,6 +141,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
       label: (
         <GroupTooltip
           groups={displayGroups}
+          groupTags={groupTags}
           render={
             <button
               type='button'
@@ -222,7 +236,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
 
       <BasePrice {...priceProps} />
 
-      <footer className='mt-auto flex flex-col gap-1.5 pt-3'>
+      <footer className='@container/prices mt-auto flex flex-col gap-1.5 pt-3'>
         <div className='flex min-w-0 flex-col gap-1.5'>
           <div
             className={cn(
@@ -233,7 +247,13 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
             {visibleGroups.map((group) => (
               <div
                 key={group.group}
-                className='grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-center gap-2 text-xs'
+                className={cn(
+                  'grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1 text-xs',
+                  groupTags[group.group]?.length &&
+                    '@[310px]/prices:grid-cols-[minmax(0,max-content)_minmax(2rem,1fr)_minmax(0,max-content)]',
+                  matchingGroups?.includes(group.group) &&
+                    'bg-primary/5 -mx-1.5 rounded-md px-1.5 py-1'
+                )}
               >
                 <GroupBadge
                   group={group.group}
@@ -241,6 +261,13 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
                   ratio={group.ratio}
                   size='sm'
                 />
+                {groupTags[group.group]?.length > 0 && (
+                  <GroupTags
+                    tags={groupTags[group.group]}
+                    selectedIds={selectedIds}
+                    className='pointer-events-none col-span-full row-start-2 @[310px]/prices:col-auto @[310px]/prices:row-auto'
+                  />
+                )}
                 <BasePrice {...priceProps} group={group} />
               </div>
             ))}

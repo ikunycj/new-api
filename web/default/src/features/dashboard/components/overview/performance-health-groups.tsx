@@ -31,6 +31,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { GroupTags } from '@/components/group-tags'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { getLatestGroupIQTest } from '@/features/channel-monitors/api'
@@ -49,13 +50,14 @@ import { getChannelTypeIcon } from '@/features/channels/lib/channel-utils'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatTimestampRelative } from '@/lib/format'
+import type { PricingGroupTag } from '@/lib/group-tags'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 type PerformanceHealthGroupsProps = {
   monitors: GroupStatusMonitor[]
-  groupLabels: Record<string, { desc: string }>
+  groupLabels: Record<string, { desc: string; tags?: PricingGroupTag[] }>
   layout: 'cards' | 'list'
   periodHours: number
 }
@@ -110,6 +112,7 @@ export function PerformanceHealthGroups(props: PerformanceHealthGroupsProps) {
             <PerformanceHealthRow
               key={monitor.id}
               monitor={monitor}
+              tags={props.groupLabels[monitor.pricing_group]?.tags}
               groupName={
                 props.groupLabels[monitor.pricing_group]?.desc ||
                 monitor.pricing_group
@@ -173,6 +176,7 @@ export function PerformanceHealthGroups(props: PerformanceHealthGroupsProps) {
 
 function PerformanceHealthRow(props: {
   monitor: GroupStatusMonitor
+  tags?: PricingGroupTag[]
   groupName: string
   periodHours: number
   now: number
@@ -249,7 +253,7 @@ function PerformanceHealthRow(props: {
             list ? 25 : 31
           )}
         </span>
-        <div className={cn('min-w-0', !list && 'flex-1')}>
+        <div className='min-w-0 flex-1'>
           <div
             className={cn(
               'flex items-center gap-2',
@@ -265,6 +269,7 @@ function PerformanceHealthRow(props: {
             >
               {props.groupName}
             </h4>
+            {!list && <GroupTags tags={props.tags} className='flex-1' />}
             <span
               className={cn(
                 'text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs font-medium',
@@ -296,6 +301,7 @@ function PerformanceHealthRow(props: {
           >
             {monitor.test_model}
           </span>
+          {list && <GroupTags tags={props.tags} className='mt-1 flex' />}
         </div>
       </div>
       {list ? (

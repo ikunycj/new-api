@@ -4668,6 +4668,7 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  '{{count}} models omitted from the chart due to missing token prices.',
   'May use your quota',
   'Your test model is remembered in this browser only. Group monitoring stays unchanged.',
   'Wallet First',
@@ -5026,7 +5027,7 @@ const frontierLabels = {
     'Weighted price',
     'vs. previous frontier',
     'The line shows the highest score available at each budget within your filters.',
-    '{{count}} models omitted: missing score or token price.',
+    '{{count}} models omitted from the chart due to zero scores or missing token prices.',
   ],
   zh: [
     '性价比图',
@@ -5040,7 +5041,7 @@ const frontierLabels = {
     '折算价',
     '较上一档',
     '在当前筛选范围内，这条线表示每个预算能选到的最高评分。',
-    '有 {{count}} 个模型缺少评分或 Token 价格，未上图。',
+    '{{count}} 个模型因评分为 0 或缺少可比较的 Token 价格未绘入图表。',
   ],
   'zh-TW': [
     '性價比圖',
@@ -5054,7 +5055,7 @@ const frontierLabels = {
     '折算價',
     '較上一檔',
     '在目前的篩選範圍內，此線表示每個預算可選到的最高評分。',
-    '有 {{count}} 個模型缺少評分或 Token 價格，未列入圖表。',
+    '{{count}} 個模型因評分為 0 或缺少可比較的 Token 價格未繪入圖表。',
   ],
   fr: [
     'Prix et score',
@@ -5068,7 +5069,7 @@ const frontierLabels = {
     'Prix pondéré',
     'Écart au palier précédent',
     'La courbe montre le meilleur score pour chaque budget avec les filtres actifs.',
-    '{{count}} modèles exclus : score ou prix par token manquant.',
+    '{{count}} modèles exclus du graphique en raison d’un score nul ou de prix de tokens non comparables.',
   ],
   ja: [
     'コスパ比較',
@@ -5082,7 +5083,7 @@ const frontierLabels = {
     '換算価格',
     '前の段階との差',
     '現在の絞り込み条件で、各予算で選べる最高スコアを示します。',
-    'スコアまたはトークン価格がないため、{{count}} 件のモデルを除外しました。',
+    'スコアが 0、または比較可能なトークン価格がないため、{{count}} 件のモデルをグラフから除外しました。',
   ],
   ru: [
     'Цена и балл',
@@ -5096,7 +5097,7 @@ const frontierLabels = {
     'Расчётная цена',
     'К предыдущей ступени',
     'Линия показывает наивысший балл для каждого бюджета с учётом фильтров.',
-    'Исключено моделей: {{count}}. Нет балла или цены токенов.',
+    '{{count}} моделей не показано на графике из-за нулевого балла или отсутствия сопоставимых цен токенов.',
   ],
   vi: [
     'Giá và điểm',
@@ -5110,7 +5111,7 @@ const frontierLabels = {
     'Giá quy đổi',
     'So với mức trước',
     'Đường biểu thị điểm cao nhất cho từng mức ngân sách theo bộ lọc hiện tại.',
-    'Không hiển thị {{count}} mô hình vì thiếu điểm hoặc giá token.',
+    '{{count}} mô hình không được vẽ do điểm bằng 0 hoặc thiếu giá token có thể so sánh.',
   ],
 }
 for (const [locale, labels] of Object.entries(frontierLabels)) {
@@ -5345,6 +5346,9 @@ for (const [key, labels] of Object.entries(healthLabels)) {
 }
 
 const groupTagLabels = {
+  'Group tags': [
+    '分组标签', '分組標籤', 'Étiquettes de groupe', 'グループタグ', 'Теги групп', 'Thẻ nhóm',
+  ],
   'All group tags · {{total}}': [
     '全部分组标签 · {{total}}',
     '全部分組標籤 · {{total}}',
@@ -5352,6 +5356,22 @@ const groupTagLabels = {
     'すべてのグループタグ · {{total}}',
     'Все теги группы · {{total}}',
     'Tất cả thẻ nhóm · {{total}}',
+  ],
+  'Clear tag filters': [
+    '清除标签筛选',
+    '清除標籤篩選',
+    'Effacer les filtres par étiquette',
+    'タグの絞り込みを解除',
+    'Сбросить фильтры по тегам',
+    'Xóa bộ lọc thẻ',
+  ],
+  'No models in the selected groups match these tags.': [
+    '所选分组中没有符合标签条件的模型。',
+    '所選分組中沒有符合標籤條件的模型。',
+    'Aucun modèle des groupes sélectionnés ne correspond à ces étiquettes.',
+    '選択したグループにこれらのタグに一致するモデルはありません。',
+    'В выбранных группах нет моделей с этими тегами.',
+    'Không có mô hình nào trong các nhóm đã chọn khớp với các thẻ này.',
   ],
 }
 for (const [key, labels] of Object.entries(groupTagLabels)) {

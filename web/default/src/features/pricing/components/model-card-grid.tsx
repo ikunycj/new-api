@@ -18,12 +18,19 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { cn } from '@/lib/utils'
+
 import { DEFAULT_TOKEN_UNIT, PRICING_CARD_BATCH_SIZE } from '../constants'
-import type { PricingDisplayModel, TokenUnit } from '../types'
+import type {
+  PricingDisplayModel,
+  PricingGroupSelection,
+  TokenUnit,
+} from '../types'
 import { ModelCard } from './model-card'
 
 export interface ModelCardGridProps {
   models: PricingDisplayModel[]
+  groupSelection: PricingGroupSelection
   onModelClick: (modelName: string) => void
   priceRate?: number
   usdExchangeRate?: number
@@ -76,11 +83,19 @@ export function ModelCardGrid(props: ModelCardGridProps) {
 
   return (
     <div className='space-y-4 sm:space-y-5'>
-      <div className='grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2',
+          Object.values(props.groupSelection.tags).some((tags) => tags.length)
+            ? 'xl:grid-cols-3'
+            : 'lg:grid-cols-3 xl:grid-cols-4'
+        )}
+      >
         {visibleModels.map((model) => (
           <ModelCard
             key={`${model.model_name}::${model.display_group}`}
             model={model}
+            groupSelection={props.groupSelection}
             tokenUnit={tokenUnit}
             priceRate={props.priceRate}
             usdExchangeRate={props.usdExchangeRate}

@@ -70,6 +70,8 @@ export function usePricingData() {
     groupRatio: data?.group_ratio ?? {},
     catalogGroups: data?.usable_group ?? {},
     groupRemarks: data?.group_remarks ?? {},
+    groupLogoTypes: data?.group_logo_types ?? {},
+    groupTags: data?.group_tags ?? {},
     endpointMap: data?.supported_endpoint ?? {},
     isLoading,
     error,

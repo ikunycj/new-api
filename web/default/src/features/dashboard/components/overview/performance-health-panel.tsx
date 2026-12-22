@@ -78,7 +78,10 @@ export function PerformanceHealthPanel() {
   const groupLabels = isAdmin
     ? Object.fromEntries(
         Object.entries(pricingGroupsQuery.data?.display_names ?? {}).map(
-          ([group, desc]) => [group, { desc }]
+          ([group, desc]) => [
+            group,
+            { desc, tags: pricingGroupsQuery.data?.group_tags?.[group] },
+          ]
         )
       )
     : (userGroupsQuery.data?.data ?? {})

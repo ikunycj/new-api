@@ -37,6 +37,7 @@ import { CopyButton } from '@/components/copy-button'
 import { StaticDataTable } from '@/components/data-table'
 import { sideDrawerContentClassName } from '@/components/drawer-layout'
 import { GroupBadge } from '@/components/group-badge'
+import { GroupTags } from '@/components/group-tags'
 import { PublicLayout } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -85,6 +86,7 @@ import { formatFixedPrice, formatGroupPrice } from '../lib/price'
 import type {
   ModelCapability,
   PriceType,
+  PricingGroupSelection,
   PricingModel,
   TokenUnit,
 } from '../types'
@@ -918,6 +920,7 @@ function GroupPricingSection(props: {
   model: PricingModel
   groupRatio: Record<string, number>
   groupLabels: Record<string, string>
+  groupSelection: PricingGroupSelection
   availableGroups: string[]
   priceRate: number
   usdExchangeRate: number
@@ -968,6 +971,27 @@ function GroupPricingSection(props: {
 
   const thClass =
     'text-muted-foreground py-2 text-[10px] font-medium tracking-wider uppercase'
+
+  const groupLabel = (group: string) => (
+    <div
+      className={cn(
+        'flex min-w-0 flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2',
+        props.groupSelection.matchingGroups?.includes(group) &&
+          'bg-primary/5 rounded-md p-1'
+      )}
+    >
+      <GroupBadge
+        group={group}
+        label={props.groupLabels[group] || group}
+        size='sm'
+      />
+      <GroupTags
+        tags={props.groupSelection.tags[group]}
+        selectedIds={props.groupSelection.selectedIds}
+        className='max-w-24 sm:max-w-40'
+      />
+    </div>
+  )
 
   if (isDynamicPricingModel(props.model)) {
     const dynamicTiers = getDynamicPricingTiers(props.model)
@@ -1038,11 +1062,7 @@ function GroupPricingSection(props: {
             return (
               <div key={group} className='overflow-hidden rounded-lg border'>
                 <div className='bg-muted/20 flex items-center justify-between gap-3 border-b px-3 py-2'>
-                  <GroupBadge
-                    group={group}
-                    label={props.groupLabels[group] || group}
-                    size='sm'
-                  />
+                  {groupLabel(group)}
                   <span className='text-muted-foreground font-mono text-xs'>
                     {ratio}x
                   </span>
@@ -1131,7 +1151,7 @@ function GroupPricingSection(props: {
       <SectionTitle>{t('Pricing by Group')}</SectionTitle>
       <StaticDataTable
         className='-mx-4 rounded-none border-0 sm:mx-0'
-        tableClassName='text-sm'
+        tableClassName='text-sm max-sm:[&_td]:px-1.5 max-sm:[&_td]:text-xs! max-sm:[&_th]:px-1.5'
         headerRowClassName='hover:bg-transparent'
         data={props.availableGroups}
         getRowKey={(group) => group}
@@ -1141,13 +1161,7 @@ function GroupPricingSection(props: {
             header: t('Group'),
             className: thClass,
             cellClassName: 'py-2.5',
-            cell: (group) => (
-              <GroupBadge
-                group={group}
-                label={props.groupLabels[group] || group}
-                size='sm'
-              />
-            ),
+            cell: groupLabel,
           },
           {
             id: 'ratio',
@@ -1218,6 +1232,7 @@ const TAB_META: Record<
 export interface ModelDetailsContentProps {
   model: PricingModel
   groupRatio: Record<string, number>
+  groupSelection: PricingGroupSelection
   catalogGroups: Record<string, string>
   endpointMap: Record<string, { path?: string; method?: string }>
   priceRate: number
@@ -1279,6 +1294,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
             <GroupPricingSection
               model={props.model}
               groupRatio={props.groupRatio}
+              groupSelection={props.groupSelection}
               groupLabels={props.catalogGroups}
               availableGroups={catalogGroups}
               priceRate={props.priceRate}
@@ -1298,6 +1314,7 @@ export function ModelDetailsContent(props: ModelDetailsContentProps) {
         <TabsContent value='performance' className='outline-none'>
           <ModelDetailsPerformance
             model={props.model}
+            groupSelection={props.groupSelection}
             groupLabels={props.catalogGroups}
           />
         </TabsContent>
@@ -1357,6 +1374,7 @@ export function ModelDetails() {
   const {
     models,
     groupRatio,
+    groupTags,
     catalogGroups,
     endpointMap,
     isLoading,
@@ -1431,6 +1449,7 @@ export function ModelDetails() {
 
         <ModelDetailsContent
           model={model}
+          groupSelection={{ tags: groupTags }}
           groupRatio={groupRatio || {}}
           catalogGroups={catalogGroups || {}}
           priceRate={priceRate ?? 1}

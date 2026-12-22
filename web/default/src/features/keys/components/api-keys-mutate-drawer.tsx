@@ -155,13 +155,12 @@ export function ApiKeysMutateDrawer({
       .map(([key, info]) => ({
         value: key,
         label: info.desc || key,
+        tags: info.tags,
         groupType: info.group_type,
         remark: info.remark || undefined,
         ratio: info.ratio,
         monitor: monitors.get(key),
-        recentResults: status.data
-          ? (monitors.get(key)?.recent_results ?? [])
-          : undefined,
+        recentResults: monitors.get(key)?.recent_results,
       }))
   }, [groupsRaw, status.data])
   const defaultGroup = useMemo(

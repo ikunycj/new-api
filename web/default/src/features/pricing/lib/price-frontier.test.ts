@@ -144,10 +144,42 @@ describe('Model price frontier', () => {
     assert.equal(buildPriceFrontier(models, 'coding', [], true).excluded, 2)
     assert.equal(buildPriceFrontier(models, 'knowledge', [], true).included, 2)
   })
-  test('counts missing scores, invalid prices, incomplete tiers and non-token fees as excluded', () => {
+  test('omits missing and zero scores from both price series while retaining scored models', () => {
+    const models = [
+      { ...base, model_name: 'missing' },
+      { ...base, model_name: 'zero', model_ratio: 0, leaderboard_score: 0 },
+      { ...sample, model_name: 'ranked', model_ratio: 2 },
+    ]
+    for (const official of [false, true]) {
+      const result = buildPriceFrontier(
+        models,
+        'knowledge',
+        ['regular'],
+        official
+      )
+      assert.equal(result.included, 1)
+      assert.equal(result.excluded, 2)
+      assert.equal(result.points.length, 1)
+      assert.equal(result.points[0].score, 70)
+      assert.deepEqual(result.points[0].models, [models[2]])
+      assert.deepEqual(result.frontier, result.points)
+    }
+  })
+  test('returns no chart points when every score is missing or zero', () => {
+    const result = buildPriceFrontier(
+      [base, { ...sample, leaderboard_score: 0 }],
+      'overall',
+      [],
+      false
+    )
+    assert.equal(result.included, 0)
+    assert.equal(result.excluded, 2)
+    assert.deepEqual(result.points, [])
+    assert.deepEqual(result.frontier, [])
+  })
+  test('counts invalid prices, incomplete tiers and non-token fees as excluded', () => {
     const dynamic = { ...sample, billing_mode: 'tiered_expr' }
     const models = [
-      { ...sample, leaderboard_score: undefined },
       { ...sample, completion_ratio: Number.NaN },
       { ...sample, quota_type: 1 },
       { ...dynamic, billing_expr: 'tier("input", p * 1)' },

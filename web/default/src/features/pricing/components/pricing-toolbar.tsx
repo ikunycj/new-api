@@ -25,14 +25,16 @@ import {
   ArrowUpRight,
   BookOpen,
   BriefcaseBusiness,
+  Check,
   Code,
   Grid2X2,
   FlaskConical,
+  RotateCcw,
   Trophy,
   Star,
   Table2,
 } from 'lucide-react'
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { RadioGroup } from '@/components/ui/radio-group'
@@ -42,7 +44,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { getChannelTypeIcon } from '@/features/channels/lib/channel-utils'
 import type { ModelLeaderboardKind } from '@/hooks/use-model-leaderboards'
+import { getGroupTagColor, type PricingGroupTag } from '@/lib/group-tags'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
@@ -52,8 +56,9 @@ import {
   type SortOption,
   type ViewMode,
 } from '../constants'
+import { getFilterCounts } from '../lib/filter-counts'
 import { formatGroupRatio, getConfiguredGroupRatio } from '../lib/model-helpers'
-import type { PricingModel, PricingVendor } from '../types'
+import type { PricingData, PricingDisplayModel, PricingVendor } from '../types'
 import { SearchBar } from './search-bar'
 
 type SegmentOption = {
@@ -74,14 +79,22 @@ export interface PricingToolbarProps {
   onViewModeChange: (value: ViewMode) => void
   vendorFilters: string[]
   groupFilters: string[]
+  tagFilters: number[]
+  tagOptions: PricingGroupTag[]
+  resultCount: number
+  hasActiveFilters: boolean
+  onClearFilters: () => void
   onVendorToggle: (value: string) => void
   onGroupToggle: (value: string) => void
+  onTagToggle: (value: number) => void
   vendors: PricingVendor[]
   groups: string[]
   groupLabels: Record<string, string>
+  groupLogoTypes: Record<string, number>
   groupRemarks: Record<string, string>
   groupRatios: Record<string, number>
-  models: PricingModel[]
+  models: PricingDisplayModel[]
+  groupTags: PricingData['group_tags']
 }
 
 export function SegmentedControl(props: {
@@ -141,11 +154,32 @@ const filterChips =
   'flex min-w-0 flex-nowrap items-center gap-1.5 py-1 whitespace-nowrap'
 const filterOptions = `${filterChips} overflow-x-auto overscroll-x-contain [scrollbar-width:thin]`
 const filterChip =
-  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:ring-inset'
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-45'
 
 export function PricingToolbar(props: PricingToolbarProps) {
   const { t } = useTranslation()
   const sortingRulesLabelId = useId()
+  const filterCounts = useMemo(
+    () =>
+      getFilterCounts(
+        props.models,
+        {
+          search: props.searchInput,
+          vendors: props.vendorFilters,
+          groups: props.groupFilters,
+          tagIds: props.tagFilters,
+        },
+        props.groupTags
+      ),
+    [
+      props.models,
+      props.searchInput,
+      props.vendorFilters,
+      props.groupFilters,
+      props.tagFilters,
+      props.groupTags,
+    ]
+  )
   const rankings = [
     { value: SORT_OPTIONS.OVERALL, label: t('Overall ranking'), icon: Trophy },
     { value: SORT_OPTIONS.CODING, label: t('Coding ranking'), icon: Code },
@@ -232,21 +266,19 @@ export function PricingToolbar(props: PricingToolbarProps) {
           <div className={filterOptions} role='group'>
             {props.vendors.map((vendor) => {
               const selected = props.vendorFilters.includes(vendor.name)
-              const count = props.models.filter(
-                (model) => model.vendor_name === vendor.name
-              ).length
-              if (count === 0) return null
+              const count = filterCounts.vendorCounts.get(vendor.name) || 0
               return (
                 <button
                   key={vendor.id}
                   type='button'
                   aria-pressed={selected}
+                  disabled={!selected && count === 0}
                   onClick={() => props.onVendorToggle(vendor.name)}
                   className={cn(
                     filterChip,
                     selected
                       ? 'border-primary/50 bg-primary/10 text-foreground'
-                      : 'border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                      : 'border-border/70 bg-background text-muted-foreground enabled:hover:bg-muted/60 enabled:hover:text-foreground'
                   )}
                 >
                   {vendor.icon && (
@@ -277,9 +309,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
               <ScrollArea.Content className={filterChips}>
                 {props.groups.map((group) => {
                   const selected = props.groupFilters.includes(group)
-                  const count = props.models.filter((model) =>
-                    model.enable_groups?.includes(group)
-                  ).length
+                  const count = filterCounts.groupCounts.get(group) || 0
                   const ratio = formatGroupRatio(
                     getConfiguredGroupRatio(props.groupRatios, group)
                   )
@@ -289,14 +319,22 @@ export function PricingToolbar(props: PricingToolbarProps) {
                       key={group}
                       type='button'
                       aria-pressed={selected}
+                      disabled={!selected && count === 0}
                       onClick={() => props.onGroupToggle(group)}
                       className={cn(
                         filterChip,
+                        'max-sm:gap-1 max-sm:px-1.5',
                         selected
                           ? 'border-primary/50 bg-primary/10 text-foreground'
-                          : 'border-border/70 bg-background text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                          : 'border-border/70 bg-background text-muted-foreground enabled:hover:bg-muted/60 enabled:hover:text-foreground'
                       )}
                     >
+                      <span aria-hidden='true' className='shrink-0'>
+                        {getLobeIcon(
+                          `${getChannelTypeIcon(props.groupLogoTypes[group])}.Color`,
+                          15
+                        )}
+                      </span>
                       <span className='max-w-48 truncate'>
                         {props.groupLabels[group] || group}
                       </span>
@@ -331,6 +369,57 @@ export function PricingToolbar(props: PricingToolbarProps) {
             />
           </ScrollArea.Root>
         </section>
+
+        {props.tagOptions.length > 0 && (
+          <section aria-label={t('Group tags')} className={filterRow}>
+            <h2 className='text-muted-foreground self-start text-xs leading-10 font-semibold'>
+              {t('Group tags')}
+            </h2>
+            <div
+              className='flex max-h-30 min-w-0 [scrollbar-width:thin] flex-wrap items-center gap-1.5 overflow-y-auto overscroll-contain py-1'
+              role='group'
+              aria-label={t('Group tags')}
+            >
+              {props.tagOptions.map((tag) => {
+                const selected = props.tagFilters.includes(tag.id)
+                const color = getGroupTagColor(tag.color)
+                return (
+                  <button
+                    key={tag.id}
+                    type='button'
+                    aria-pressed={selected}
+                    disabled={
+                      !selected && !filterCounts.availableTagIds.has(tag.id)
+                    }
+                    onClick={() => props.onTagToggle(tag.id)}
+                    className={cn(
+                      filterChip,
+                      'max-sm:px-2',
+                      selected
+                        ? color.className
+                        : 'border-border/70 bg-background enabled:hover:bg-muted/60'
+                    )}
+                    style={
+                      selected
+                        ? { ...color.style, borderColor: color.dot }
+                        : undefined
+                    }
+                  >
+                    {selected ? (
+                      <Check aria-hidden='true' className='size-3.5' />
+                    ) : (
+                      <span
+                        className='size-1.75 rounded-full ring-1 ring-current/15 ring-inset'
+                        style={{ backgroundColor: color.dot }}
+                      />
+                    )}
+                    {tag.name}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
       </div>
 
       <div className='border-border/70 flex flex-wrap items-center gap-2 border-t pt-3'>
@@ -356,6 +445,25 @@ export function PricingToolbar(props: PricingToolbarProps) {
           </a>
         </div>
 
+        {props.tagOptions.length > 0 && (
+          <div className='text-muted-foreground flex flex-wrap items-center gap-3 text-xs'>
+            <span
+              role='status'
+              className='text-foreground font-medium tabular-nums'
+            >
+              {t('{{count}} models', { count: props.resultCount })}
+            </span>
+            <button
+              type='button'
+              onClick={props.onClearFilters}
+              disabled={!props.hasActiveFilters && !props.searchInput}
+              className='text-primary disabled:text-muted-foreground inline-flex h-8 items-center gap-1 enabled:hover:underline'
+            >
+              <RotateCcw className='size-3.5' aria-hidden='true' />
+              {t('Clear filters')}
+            </button>
+          </div>
+        )}
         <div className='flex flex-wrap items-center gap-2'>
           <SegmentedControl
             options={[

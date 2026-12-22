@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import axios, { type AxiosRequestConfig } from 'axios'
 import { t } from 'i18next'
 
+import type { PricingGroupTag } from '@/lib/group-tags'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { showErrorToast } from './toast'
@@ -246,6 +247,7 @@ export async function getUserGroups(): Promise<{
     {
       desc: string
       group_type: 'normal' | 'subscription'
+      tags: PricingGroupTag[]
       remark?: string
       ratio: number | string
       order?: number

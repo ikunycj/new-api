@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { PricingGroupTag } from '@/lib/group-tags'
+
 // ----------------------------------------------------------------------------
 // Pricing Types
 // ----------------------------------------------------------------------------
@@ -104,7 +106,15 @@ export type PricingData = {
   group_ratio: Record<string, number>
   usable_group: Record<string, string>
   group_remarks: Record<string, string>
+  group_logo_types: Record<string, number>
+  group_tags: Record<string, PricingGroupTag[]>
   supported_endpoint: Record<string, string>
+}
+
+export type PricingGroupSelection = {
+  tags: PricingData['group_tags']
+  selectedIds?: number[]
+  matchingGroups?: string[]
 }
 
 export type TokenUnit = 'M' | 'K'

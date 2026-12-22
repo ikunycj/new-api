@@ -26,6 +26,7 @@ import {
   staticDataTableClassNames as tableStyles,
 } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
+import { GroupTags } from '@/components/group-tags'
 import { getPerfMetrics } from '@/features/performance-metrics/api'
 import {
   formatLatency,
@@ -38,7 +39,7 @@ import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import type { UptimeDayPoint } from '../lib/mock-stats'
-import type { PricingModel } from '../types'
+import type { PricingGroupSelection, PricingModel } from '../types'
 import { LatencyTrendChart, UptimeTrendChart } from './model-details-charts'
 import { UptimeSparkline } from './model-details-uptime-sparkline'
 
@@ -164,6 +165,7 @@ function average(
 
 export function ModelDetailsPerformance(props: {
   model: PricingModel
+  groupSelection: PricingGroupSelection
   groupLabels: Record<string, string>
 }) {
   const { t } = useTranslation()
@@ -272,11 +274,18 @@ export function ModelDetailsPerformance(props: {
               className: tableStyles.compactHeaderCell,
               cellClassName: tableStyles.compactCell,
               cell: (perf) => (
-                <GroupBadge
-                  group={perf.group}
-                  label={props.groupLabels[perf.group] || perf.group}
-                  size='sm'
-                />
+                <div className='flex min-w-0 flex-col items-start gap-1'>
+                  <GroupBadge
+                    group={perf.group}
+                    label={props.groupLabels[perf.group] || perf.group}
+                    size='sm'
+                  />
+                  <GroupTags
+                    tags={props.groupSelection.tags[perf.group]}
+                    selectedIds={props.groupSelection.selectedIds}
+                    className='max-w-40'
+                  />
+                </div>
               ),
             },
             {

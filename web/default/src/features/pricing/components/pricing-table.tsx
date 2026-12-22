@@ -29,18 +29,24 @@ import {
 import { useMediaQuery } from '@/hooks/use-media-query'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
-import type { PricingDisplayModel, TokenUnit } from '../types'
+import type {
+  PricingDisplayModel,
+  PricingGroupSelection,
+  TokenUnit,
+} from '../types'
 import { usePricingColumns } from './pricing-columns'
 
 export interface PricingTableProps {
   models: PricingDisplayModel[]
   groups: PricingDisplayModel['display_groups']
+  groupSelection: PricingGroupSelection
   isLoading?: boolean
   priceRate?: number
   usdExchangeRate?: number
   tokenUnit?: TokenUnit
   showRechargePrice?: boolean
   onModelClick?: (modelName: string) => void
+  showDetailsAction?: boolean
 }
 
 export function PricingTable(props: PricingTableProps) {
@@ -62,7 +68,9 @@ export function PricingTable(props: PricingTableProps) {
   })
 
   const columns = usePricingColumns({
+    onModelDetails: props.showDetailsAction ? onModelClick : undefined,
     groups: props.groups,
+    groupSelection: props.groupSelection,
     tokenUnit,
     priceRate,
     usdExchangeRate,

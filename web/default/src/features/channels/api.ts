@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api, type ApiRequestConfig } from '@/lib/api'
+import type { PricingGroupTag } from '@/lib/group-tags'
 
 import type {
   AddChannelRequest,
@@ -717,6 +718,7 @@ export async function getPricingGroups(): Promise<{
   message?: string
   data?: string[]
   display_names?: Record<string, string>
+  group_tags?: Record<string, PricingGroupTag[]>
 }> {
   const res = await api.get('/api/group/pricing-groups')
   return res.data

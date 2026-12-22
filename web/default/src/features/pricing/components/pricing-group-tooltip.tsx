@@ -18,20 +18,23 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { ReactElement, ReactNode } from 'react'
 
+import { GroupTag } from '@/components/group-tags'
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
-import type { PricingDisplayModel } from '../types'
+import type { PricingData, PricingDisplayModel } from '../types'
 
 export function GroupTooltip({
   groups,
+  groupTags,
   render = <span tabIndex={0} />,
   children,
 }: {
   groups: PricingDisplayModel['display_groups']
+  groupTags: PricingData['group_tags']
   render?: ReactElement
   children: ReactNode
 }) {
@@ -39,19 +42,25 @@ export function GroupTooltip({
     <Tooltip>
       <TooltipTrigger
         render={render}
-        className='inline-flex max-w-full items-center gap-1'
+        className='inline-flex max-w-full min-w-0 items-center gap-1'
       >
         {children}
       </TooltipTrigger>
       <TooltipContent>
-        <ul className='grid max-h-64 min-w-32 gap-1 overflow-y-auto'>
+        <ul className='grid max-h-64 max-w-80 min-w-32 gap-2 overflow-y-auto'>
           {groups.map(({ group, label, ratio }) => (
-            <li
-              key={group}
-              className='flex items-baseline justify-between gap-4'
-            >
-              <span className='min-w-0 wrap-anywhere'>{label}</span>
-              <span className='font-mono tabular-nums'>{ratio}x</span>
+            <li key={group}>
+              <div className='flex items-baseline justify-between gap-4'>
+                <span className='min-w-0 wrap-anywhere'>{label}</span>
+                <span className='font-mono tabular-nums'>{ratio}x</span>
+              </div>
+              {groupTags[group]?.length > 0 && (
+                <div className='mt-1 flex flex-wrap gap-1'>
+                  {groupTags[group].map((tag) => (
+                    <GroupTag key={tag.id} tag={tag} />
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ul>

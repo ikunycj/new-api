@@ -333,7 +333,7 @@ export function FrontierPlot(props: PlotProps) {
   const min = Math.min(...scores)
   const max = Math.max(...scores)
   const step = max - min > (compact ? 22 : 32) ? 10 : 5
-  const low = Math.floor((min - 1) / step) * step
+  const low = Math.max(0, Math.floor((min - 1) / step) * step)
   const high = Math.ceil((max + 1) / step) * step
   const ticks = Array.from(
     { length: 1 + (high - low) / step },
@@ -370,6 +370,7 @@ export function FrontierPlot(props: PlotProps) {
               dataKey='score'
               width={compact ? 28 : 36}
               domain={[low, high]}
+              padding={{ bottom: low === 0 ? 12 : 0 }}
               tick={tick}
               tickLine={false}
               axisLine={false}

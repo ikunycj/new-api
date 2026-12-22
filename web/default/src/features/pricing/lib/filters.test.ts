@@ -20,8 +20,14 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import { QUOTA_TYPE_VALUES, SORT_OPTIONS } from '../constants'
-import type { PricingModel } from '../types'
-import { filterAndSortModels, filterByGroup, sortModels } from './filters'
+import type { PricingData, PricingModel } from '../types'
+import {
+  filterAndSortModels,
+  filterByGroup,
+  getGroupTagOptions,
+  getMatchingGroups,
+  sortModels,
+} from './filters'
 import { expandModelsByGroup } from './model-helpers'
 
 const catalogModels: PricingModel[] = [
@@ -226,7 +232,7 @@ describe('pricing model sorting', () => {
     )
   })
 
-  test('uses the lowest visible pricing group even after filtering by another group', () => {
+  test('uses the selected group price for display and both price sort directions', () => {
     const candidates = expandModelsByGroup(
       [
         { ...catalogModels[0], enable_groups: ['default', 'hidden'] },
@@ -243,15 +249,77 @@ describe('pricing model sorting', () => {
       ),
       ['gpt-5.6-luna', 'claude-fable-5', 'zeta-model']
     )
+    const filtered = filterAndSortModels(candidates, {
+      search: '',
+      vendors: [],
+      groups: ['default'],
+      sortBy: SORT_OPTIONS.PRICE_LOW,
+    })
+    assert.deepEqual(
+      filtered.map((model) => [
+        model.model_name,
+        model.display_group,
+        model.display_group_ratio,
+      ]),
+      [
+        ['zeta-model', 'default', 1],
+        ['gpt-5.6-luna', 'default', 1],
+      ]
+    )
     assert.deepEqual(
       filterAndSortModels(candidates, {
         search: '',
         vendors: [],
         groups: ['default'],
-        sortBy: SORT_OPTIONS.PRICE_LOW,
+        sortBy: SORT_OPTIONS.PRICE_HIGH,
       }).map((model) => model.model_name),
       ['gpt-5.6-luna', 'zeta-model']
     )
+    assert.deepEqual(
+      candidates.map((model) => [
+        model.display_group,
+        model.display_group_ratio,
+      ]),
+      [
+        ['default', 1],
+        ['vip', 0.1],
+        ['vip', 0.1],
+      ]
+    )
+    assert.equal(filtered[1].display_groups, candidates[1].display_groups)
+  })
+
+  test('uses the lowest enabled group in the selected range and excludes hidden groups', () => {
+    const candidates = expandModelsByGroup(
+      [
+        {
+          ...catalogModels[0],
+          enable_groups: ['default', 'vip', 'enterprise', 'free', 'hidden'],
+        },
+      ],
+      ['default', 'vip', 'enterprise', 'free'],
+      { default: 1, vip: 0.8, enterprise: 1.2, free: 0, hidden: 0.01 },
+      { vip: 'Priority' }
+    )
+    const applyGroups = (groups: string[]) =>
+      filterAndSortModels(candidates, {
+        search: '',
+        vendors: [],
+        groups,
+        sortBy: SORT_OPTIONS.PRICE_LOW,
+      })
+
+    assert.deepEqual(
+      applyGroups(['enterprise', 'vip']).map((model) => [
+        model.display_group,
+        model.display_group_label,
+        model.display_group_ratio,
+      ]),
+      [['vip', 'Priority', 0.8]]
+    )
+    assert.equal(applyGroups(['vip', 'free'])[0].display_group_ratio, 0)
+    assert.equal(applyGroups([])[0].display_group_ratio, 0)
+    assert.deepEqual(applyGroups(['hidden']), [])
   })
 
   test('sorts on the short-context price even when the long tier is first', () => {
@@ -339,6 +407,85 @@ describe('pricing model sorting', () => {
 })
 
 describe('pricing model group filtering', () => {
+  const groups = ['standard', 'vip', 'shared', 'untagged']
+  const tags: PricingData['group_tags'] = {
+    standard: [{ id: 1, name: 'Official', color: 'blue' }],
+    vip: [{ id: 2, name: 'Priority', color: 'violet' }],
+    shared: [
+      { id: 1, name: 'Official', color: 'blue' },
+      { id: 2, name: 'Priority', color: 'violet' },
+    ],
+    hidden: [{ id: 3, name: 'Internal', color: 'slate' }],
+  }
+
+  test('deduplicates visible tags by ID and excludes private groups', () => {
+    assert.deepEqual(getGroupTagOptions(groups, tags), [
+      tags.standard[0],
+      tags.vip[0],
+    ])
+    assert.deepEqual(getMatchingGroups(groups, tags, [], [3]), [])
+  })
+
+  test('requires all selected tags on the same pricing group', () => {
+    const matching = getMatchingGroups(groups, tags, [], [1, 2])
+    assert.deepEqual(matching, ['shared'])
+    assert.deepEqual(getMatchingGroups(groups, tags, [], [1]), [
+      'standard',
+      'shared',
+    ])
+    assert.deepEqual(
+      getMatchingGroups(groups, tags, ['standard', 'vip'], [1, 2]),
+      []
+    )
+
+    const candidates = [
+      { ...catalogModels[0], enable_groups: ['standard', 'vip'] },
+      { ...catalogModels[1], enable_groups: ['shared', 'vip'] },
+    ]
+    assert.deepEqual(filterByGroup(candidates, matching), [candidates[1]])
+  })
+
+  test('uses the lowest group price within the combined tag and group filters', () => {
+    assert.deepEqual(getMatchingGroups(groups, tags, ['vip'], [1]), [])
+    assert.deepEqual(getMatchingGroups(groups, tags, ['untagged'], []), [
+      'untagged',
+    ])
+
+    const candidates = expandModelsByGroup(
+      [
+        { ...catalogModels[0], enable_groups: ['standard', 'vip'] },
+        { ...catalogModels[1], enable_groups: ['shared', 'vip'] },
+      ],
+      groups,
+      { standard: 0.8, vip: 0.5, shared: 1 }
+    )
+    const result = filterAndSortModels(candidates, {
+      search: '',
+      vendors: [],
+      groups: getMatchingGroups(groups, tags, ['standard', 'vip'], [1]),
+      sortBy: SORT_OPTIONS.NAME,
+    })
+    assert.deepEqual(
+      result.map((model) => [model.model_name, model.display_group_ratio]),
+      [['zeta-model', 0.8]]
+    )
+
+    const byAllTags = filterAndSortModels(candidates, {
+      search: '',
+      vendors: [],
+      groups: getMatchingGroups(groups, tags, [], [1, 2]),
+      sortBy: SORT_OPTIONS.PRICE_LOW,
+    })
+    assert.deepEqual(
+      byAllTags.map((model) => [
+        model.model_name,
+        model.display_group,
+        model.display_group_ratio,
+      ]),
+      [['gpt-5.6-luna', 'shared', 1]]
+    )
+  })
+
   test('only keeps models that enable the selected catalog group', () => {
     const model: PricingModel = {
       ...catalogModels[0],

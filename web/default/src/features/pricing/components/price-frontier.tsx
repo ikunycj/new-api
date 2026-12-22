@@ -98,11 +98,11 @@ export default function PriceFrontier({
         }
       }
     }
-    const rows = models.flatMap((model) => {
-      const score = model.leaderboard_score
-      if (score == null) return []
-      return [{ model, score, point: pointByModel.get(model) }]
-    })
+    const rows = models.map((model) => ({
+      model,
+      score: model.leaderboard_score ?? 0,
+      point: pointByModel.get(model),
+    }))
     const frontier = points.filter((point) => point.onFrontier)
     return { points, frontier, rows, included: pointByModel.size }
   }, [models, kind, groups, prices])
@@ -141,9 +141,12 @@ export default function PriceFrontier({
       className='text-muted-foreground flex items-start gap-1.5 pt-2 text-xs'
     >
       <Info className='mt-0.5 size-3.5 shrink-0' aria-hidden />
-      {t('{{count}} models omitted: missing score or token price.', {
-        count: excluded,
-      })}
+      {t(
+        '{{count}} models omitted from the chart due to zero scores or missing token prices.',
+        {
+          count: excluded,
+        }
+      )}
     </p>
   )
   const priceHeading = (

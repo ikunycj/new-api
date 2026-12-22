@@ -73,12 +73,16 @@ func GetPricing(c *gin.Context) {
 	usableGroup := access.PricingGroups(model.DefaultUserGroup, true)
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	groupRemarks := make(map[string]string)
+	groupLogoTypes := make(map[string]int, len(usableGroup))
+	groupTags := make(map[string][]ratio_setting.PricingGroupTag, len(usableGroup))
 	for group := range groupRatio {
 		if _, ok := usableGroup[group]; !ok {
 			delete(groupRatio, group)
 			continue
 		}
 		usableGroup[group] = ratio_setting.GetPricingGroupDisplayNameOrName(group)
+		groupLogoTypes[group] = ratio_setting.GetPricingGroupLogoType(group)
+		groupTags[group] = ratio_setting.GetPricingGroupTags(group)
 		if remark := ratio_setting.GetPricingGroupRemark(group); remark != "" {
 			groupRemarks[group] = remark
 		}
@@ -91,6 +95,8 @@ func GetPricing(c *gin.Context) {
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"group_remarks":      groupRemarks,
+		"group_logo_types":   groupLogoTypes,
+		"group_tags":         groupTags,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})
