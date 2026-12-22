@@ -58,10 +58,10 @@ export function useFilters(models: PricingDisplayModel[]) {
 
   const searchInput = filterState.search || ''
   const viewMode = search.view ?? VIEW_MODES.TABLE
-  const leaderboardKind =
-    Object.values(LEADERBOARD_SORTS).find((kind) => kind === search.sort) ??
-    (viewMode === VIEW_MODES.FRONTIER ? LEADERBOARD_SORTS.OVERALL : undefined)
-  const sortBy = leaderboardKind ?? search.sort ?? SORT_OPTIONS.BEST_VALUE
+  const sortBy = search.sort ?? SORT_OPTIONS.OVERALL
+  const leaderboardKind = Object.values(LEADERBOARD_SORTS).find(
+    (kind) => kind === sortBy
+  )
   const boards = leaderboards?.boards
   const leaderboardEntries =
     boards?.[leaderboardKind ?? LEADERBOARD_SORTS.OVERALL]

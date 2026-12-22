@@ -25,7 +25,6 @@ import {
   ArrowUpRight,
   BookOpen,
   BriefcaseBusiness,
-  ChartScatter,
   Code,
   Grid2X2,
   FlaskConical,
@@ -85,7 +84,7 @@ export interface PricingToolbarProps {
   models: PricingModel[]
 }
 
-function SegmentedControl(props: {
+export function SegmentedControl(props: {
   options: SegmentOption[]
   value: string
   onChange: (value: string) => void
@@ -147,7 +146,6 @@ const filterChip =
 export function PricingToolbar(props: PricingToolbarProps) {
   const { t } = useTranslation()
   const sortingRulesLabelId = useId()
-  const isFrontier = props.viewMode === VIEW_MODES.FRONTIER
   const rankings = [
     { value: SORT_OPTIONS.OVERALL, label: t('Overall ranking'), icon: Trophy },
     { value: SORT_OPTIONS.CODING, label: t('Coding ranking'), icon: Code },
@@ -167,23 +165,21 @@ export function PricingToolbar(props: PricingToolbarProps) {
       icon: BookOpen,
     },
   ] as const
-  const sortingOptions = isFrontier
-    ? rankings
-    : ([
-        { value: SORT_OPTIONS.BEST_VALUE, label: t('Best Value'), icon: Star },
-        ...rankings,
-        {
-          value: SORT_OPTIONS.PRICE_LOW,
-          label: t('Price: Low to High'),
-          icon: ArrowDownNarrowWide,
-        },
-        {
-          value: SORT_OPTIONS.PRICE_HIGH,
-          label: t('Price: High to Low'),
-          icon: ArrowDownWideNarrow,
-        },
-        { value: SORT_OPTIONS.NAME, label: t('Name'), icon: ArrowDownAZ },
-      ] as const)
+  const sortingOptions = [
+    { value: SORT_OPTIONS.BEST_VALUE, label: t('Best Value'), icon: Star },
+    ...rankings,
+    {
+      value: SORT_OPTIONS.PRICE_LOW,
+      label: t('Price: Low to High'),
+      icon: ArrowDownNarrowWide,
+    },
+    {
+      value: SORT_OPTIONS.PRICE_HIGH,
+      label: t('Price: High to Low'),
+      icon: ArrowDownWideNarrow,
+    },
+    { value: SORT_OPTIONS.NAME, label: t('Name'), icon: ArrowDownAZ },
+  ] as const
 
   const handleViewModeChange = (value: string) => {
     props.onViewModeChange(value as ViewMode)
@@ -197,7 +193,7 @@ export function PricingToolbar(props: PricingToolbarProps) {
             id={sortingRulesLabelId}
             className='text-muted-foreground text-xs font-semibold'
           >
-            {isFrontier ? t('Score ranking') : t('Sorting rules')}
+            {t('Sorting rules')}
           </h2>
           <RadioGroup
             aria-labelledby={sortingRulesLabelId}
@@ -372,19 +368,6 @@ export function PricingToolbar(props: PricingToolbarProps) {
                 value: VIEW_MODES.TABLE,
                 icon: Table2,
                 tooltip: t('Table view'),
-              },
-              {
-                value: VIEW_MODES.FRONTIER,
-                icon: ChartScatter,
-                tooltip: t('Price vs. score'),
-                label: (
-                  <>
-                    <span className='hidden sm:inline'>
-                      {t('Price vs. score')}
-                    </span>
-                    <span className='sm:hidden'>{t('Chart')}</span>
-                  </>
-                ),
               },
             ]}
             value={props.viewMode}

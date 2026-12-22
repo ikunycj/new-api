@@ -22,6 +22,7 @@ import { VIEW_MODES, type ViewMode } from '../constants'
 
 export interface LoadingSkeletonProps {
   viewMode?: ViewMode
+  showPriceFrontier?: boolean
 }
 
 export function LoadingSkeleton(props: LoadingSkeletonProps) {
@@ -35,10 +36,12 @@ export function LoadingSkeleton(props: LoadingSkeletonProps) {
       </div>
       <Skeleton className='h-10 w-full rounded-lg' />
       <FilterBarSkeleton />
-      {viewMode === VIEW_MODES.FRONTIER && (
+      {viewMode === VIEW_MODES.TABLE && props.showPriceFrontier ? (
         <Skeleton className='h-64 w-full lg:h-96' />
+      ) : null}
+      {viewMode === VIEW_MODES.TABLE && !props.showPriceFrontier && (
+        <TableContentSkeleton />
       )}
-      {viewMode === VIEW_MODES.TABLE && <TableContentSkeleton />}
       {viewMode === VIEW_MODES.CARD && <CardContentSkeleton />}
     </div>
   )

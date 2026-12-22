@@ -44,6 +44,16 @@ export type FrontierPoint = {
   previous?: { price: number; score: number }
 }
 
+// These ranked model IDs have no vendor metadata in the catalog. Keep the
+// substitution visual only, without changing which vendor filters apply.
+export function getFrontierIcon(model: PricingDisplayModel) {
+  const icon = model.vendor_icon || model.icon
+  if (icon) return icon
+  const name = model.model_name.toLowerCase()
+  if (name === 'hy4') return 'Hunyuan.Color'
+  if (name === 'mimo-v2.6-pro') return 'XiaomiMiMo'
+}
+
 function weightedTokenPrice(
   model: PricingDisplayModel,
   kind: ModelLeaderboardKind

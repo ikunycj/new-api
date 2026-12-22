@@ -123,7 +123,7 @@ export function Pricing() {
       )
     }
 
-    if (viewMode === VIEW_MODES.FRONTIER && leaderboardKind) {
+    if (viewMode === VIEW_MODES.TABLE && leaderboardKind) {
       const placeholder = <Skeleton className='h-64 w-full lg:h-96' />
       if (loadingLeaderboards) return placeholder
       if (leaderboardUnavailable) return null
@@ -174,7 +174,10 @@ export function Pricing() {
     return (
       <PublicLayout showMainContainer={false} showCustomerServiceInfo={false}>
         <div className='mx-auto w-full max-w-[1280px] px-4 pt-20 pb-10 sm:px-6 lg:px-8'>
-          <LoadingSkeleton viewMode={viewMode} />
+          <LoadingSkeleton
+            viewMode={viewMode}
+            showPriceFrontier={Boolean(leaderboardKind)}
+          />
         </div>
       </PublicLayout>
     )
@@ -185,7 +188,8 @@ export function Pricing() {
       <PageTransition
         className={cn(
           'mx-auto w-full max-w-[1280px] px-4 pt-20 pb-10 sm:px-6 lg:px-8',
-          viewMode === VIEW_MODES.FRONTIER &&
+          viewMode === VIEW_MODES.TABLE &&
+            leaderboardKind &&
             'lg:flex lg:min-h-dvh lg:flex-col lg:pb-4'
         )}
       >

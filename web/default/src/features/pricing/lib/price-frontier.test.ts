@@ -20,8 +20,9 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
 import type { PricingDisplayModel } from '../types'
+import { frontierPriceAxis, layoutFrontierMarkers } from './frontier-layout'
 import { expandModelsByGroup } from './model-helpers'
-import { buildPriceFrontier } from './price-frontier'
+import { buildPriceFrontier, getFrontierIcon } from './price-frontier'
 
 const [base] = expandModelsByGroup(
   [
@@ -41,6 +42,53 @@ const [base] = expandModelsByGroup(
 const sample: PricingDisplayModel = { ...base, leaderboard_score: 70 }
 
 describe('Model price frontier', () => {
+  test('prefers the configured vendor logo and identifies untagged leaderboard models', () => {
+    const hy4 = { ...sample, model_name: 'hy4' }
+    assert.equal(getFrontierIcon(hy4), 'Hunyuan.Color')
+    assert.equal(
+      getFrontierIcon({ ...sample, model_name: 'mimo-v2.6-pro' }),
+      'XiaomiMiMo'
+    )
+    assert.equal(
+      getFrontierIcon({ ...hy4, icon: 'Hunyuan', vendor_icon: 'Tencent' }),
+      'Tencent'
+    )
+    assert.equal(getFrontierIcon({ ...hy4, icon: 'Hunyuan' }), 'Hunyuan')
+    assert.equal(getFrontierIcon(sample), undefined)
+  })
+  test('spreads out low prices but keeps free models on the axis', () => {
+    const paid = frontierPriceAxis([0.1078, 2.058, 40.18], false)
+    assert.equal(paid.scale, 'log')
+    assert.ok(paid.domain[0] > 0 && paid.domain[0] <= 0.1078)
+    assert.ok(paid.domain[1] >= 40.18)
+    assert.ok(paid.ticks.includes(0.1) && paid.ticks.includes(10))
+    const free = frontierPriceAxis([0, 0.1078, 40.18], true)
+    assert.equal(free.scale, 'linear')
+    assert.equal(free.domain[0], 0)
+    assert.ok(free.ticks.includes(0))
+  })
+  test('keeps both logos selectable at equal prices without hiding a nearby ordinary quote', () => {
+    const [site, official] = [false, true].map(
+      (original) =>
+        buildPriceFrontier([sample], 'overall', ['regular'], original)
+          .frontier[0]
+    )
+    const [a, b, dot] = layoutFrontierMarkers(
+      [
+        { x: 120, y: 80, point: site },
+        { x: 120, y: 80, point: official },
+        { x: 123, y: 85, point: { ...site, onFrontier: false } },
+      ],
+      { x: 28, y: 32, width: 260, height: 200 },
+      32
+    )
+    assert.deepEqual([a.x, a.y, b.x, b.y], [120, 80, 120, 80])
+    assert.ok(Math.hypot(a.cx - b.cx, a.cy - b.cy) >= 32)
+    assert.deepEqual([dot.cx, dot.cy], [123, 85])
+    for (const badge of [a, b]) {
+      assert.ok(Math.hypot(badge.cx - dot.cx, badge.cy - dot.cy) > 21)
+    }
+  })
   test('weights base input, output and cache quotes by benchmark use case', () => {
     for (const [kind, price] of [
       ['overall', 1.54],
