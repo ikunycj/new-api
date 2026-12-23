@@ -103,6 +103,7 @@ export interface FlowBuildOptions {
   // Resolves the label for a token whose record no longer exists (deleted).
   // Lets the caller inject a localized string such as "Deleted (123)".
   deletedTokenLabel?: (tokenId: number) => string
+  groupLabel?: (group: string) => string
   otherNodeLabel?: (kind: FlowNodeKind) => string
 }
 

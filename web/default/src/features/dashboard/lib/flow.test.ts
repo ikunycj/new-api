@@ -90,6 +90,46 @@ const topLimitRows: FlowQuotaDataItem[] = [
 ]
 
 describe('dashboard flow data', () => {
+  test('uses group names in the graph and filters without merging historical keys', () => {
+    const usage = [
+      { ...rows[0], use_group: '3' },
+      { ...rows[1], use_group: 'Claude' },
+    ]
+    const options = {
+      role: 'admin' as const,
+      groupLabel: (id: string) => (id === '3' ? 'Claude' : id),
+    }
+    const result = buildDashboardFlowData(usage, 'quota', options)
+    assert.deepEqual(
+      result.filterOptions.nodes
+        .filter((node) => node.kind === 'group')
+        .map((node) => [node.value, node.label, node.valueRaw]),
+      [
+        ['group:3', 'Claude', 100],
+        ['group:Claude', 'Claude', 50],
+      ]
+    )
+    const filtered = buildDashboardFlowData(usage, 'quota', {
+      ...options,
+      selectedNodes: [{ kind: 'group', id: 'group:3' }],
+    })
+    assert.equal(filtered.summary.quota, 100)
+    assert.equal(
+      filtered.flow.nodes.find((node) => node.id === 'group:3')?.label,
+      'Claude'
+    )
+    assert.equal(
+      filtered.flow.links.find((link) => link.target === 'group:3')
+        ?.targetLabel,
+      'Claude'
+    )
+    assert.equal(
+      filtered.flow.links.find((link) => link.source === 'group:3')
+        ?.sourceLabel,
+      'Claude'
+    )
+  })
+
   test('builds normal user token-group-model flow', () => {
     const result = buildDashboardFlowData(rows.slice(0, 2), 'quota', {
       role: 'user',

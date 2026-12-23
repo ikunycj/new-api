@@ -35,9 +35,7 @@ function labelsFromUserGroups(
 }
 
 /** Resolve display labels while retaining pricing-group keys for all requests. */
-export function usePricingGroupLabels(
-  adminView: boolean
-): Record<string, string> {
+export function usePricingGroupLabels(adminView: boolean) {
   const userId = useAuthStore((state) => state.auth.user?.id)
   const adminQuery = useQuery({
     queryKey: ['pricing-groups'],
@@ -52,8 +50,16 @@ export function usePricingGroupLabels(
     staleTime: 0,
   })
 
-  return useMemo(() => {
+  const labels = useMemo(() => {
     if (adminView) return adminQuery.data?.display_names ?? {}
     return labelsFromUserGroups(userQuery.data?.data)
   }, [adminQuery.data?.display_names, adminView, userQuery.data?.data])
+  return {
+    labels,
+    hasFullCatalog:
+      adminView &&
+      adminQuery.isSuccess &&
+      adminQuery.data.success &&
+      adminQuery.data.display_names !== undefined,
+  }
 }

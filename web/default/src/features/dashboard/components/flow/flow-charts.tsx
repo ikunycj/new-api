@@ -81,6 +81,7 @@ import type {
   FlowOverflowMode,
   FlowRole,
 } from '@/features/dashboard/types'
+import { usePricingGroupLabels } from '@/features/usage-logs/lib/pricing-group-labels'
 import { formatQuota } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 import { computeTimeRange } from '@/lib/time'
@@ -134,7 +135,7 @@ const FLOW_STAGE_META: Record<
   },
   group: {
     labelKey: 'Group',
-    descKey: 'The user group applied to the requests',
+    descKey: 'Pricing group',
   },
   model: {
     labelKey: 'Model',
@@ -258,6 +259,9 @@ export function FlowCharts(props: FlowChartsProps) {
   } else if (includeAdminData && isAdmin) {
     flowRole = 'admin'
   }
+  const { labels: groupLabels, hasFullCatalog } = usePricingGroupLabels(
+    flowRole !== 'user'
+  )
   const metric: FlowMetric = props.filters?.metric ?? 'tokens'
   const [topNodeLimit, setTopNodeLimit] = useState(DEFAULT_FLOW_TOP_NODE_LIMIT)
   const [overflowMode, setOverflowMode] =
@@ -362,11 +366,20 @@ export function FlowCharts(props: FlowChartsProps) {
         overflowMode,
         maskSensitive,
         deletedTokenLabel: (tokenId) => t('Deleted ({{id}})', { id: tokenId }),
+        groupLabel: (id) => {
+          if (!/^[1-9]\d*$/.test(id)) return id
+          if (groupLabels[id]) return groupLabels[id]
+          return hasFullCatalog
+            ? t('Deleted ({{id}})', { id })
+            : t('Group {{name}}', { name: id })
+        },
         otherNodeLabel: (kind) => t(FLOW_OTHER_NODE_LABEL_KEYS[kind]),
       }),
     [
       flowRole,
       flowRows,
+      groupLabels,
+      hasFullCatalog,
       isLoading,
       metric,
       overflowMode,

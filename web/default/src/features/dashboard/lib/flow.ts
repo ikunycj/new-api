@@ -67,9 +67,10 @@ type FlowNodeRank = {
   value: number
 }
 
-type FlowPathContext = {
-  deletedTokenLabel?: (tokenId: number) => string
-}
+type FlowPathContext = Pick<
+  FlowBuildOptions,
+  'deletedTokenLabel' | 'groupLabel'
+>
 
 type FlowGraphOptions = {
   topNodeLimit?: number
@@ -200,11 +201,11 @@ function deletedTokenLabel(tokenID: number, ctx: FlowPathContext): string {
   return ctx.deletedTokenLabel?.(tokenID) ?? `token-${tokenID}`
 }
 
-function groupNode(row: FlowQuotaDataItem): FlowPathNode {
+function groupNode(row: FlowQuotaDataItem, ctx: FlowPathContext): FlowPathNode {
   const useGroup = row.use_group || 'unknown'
   return {
     id: `group:${useGroup}`,
-    label: useGroup,
+    label: ctx.groupLabel?.(useGroup) ?? useGroup,
     kind: 'group',
   }
 }
@@ -978,6 +979,7 @@ export function buildDashboardFlowData(
   const palette = options.colorPalette
   const ctx = {
     deletedTokenLabel: options.deletedTokenLabel,
+    groupLabel: options.groupLabel,
   }
   const stages = resolveVisibleStages(role, options.visibleStages)
   const userFilteredRows = filterRows(rows, options)

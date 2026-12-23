@@ -115,7 +115,7 @@ export function CommonLogsFilterBar<TData>(
   const { sensitiveVisible, setSensitiveVisible } = useUsageLogsContext()
   const { isAdminView } = useLogsViewScope()
   const showAdminFilters = isAdminView && routeParams.section === 'call'
-  const groupLabels = usePricingGroupLabels(showAdminFilters)
+  const { labels: groupLabels } = usePricingGroupLabels(showAdminFilters)
   const targetSection = routeParams.section === 'call' ? 'call' : 'common'
   const fetchingLogs = useIsFetching({ queryKey: ['logs'] })
 

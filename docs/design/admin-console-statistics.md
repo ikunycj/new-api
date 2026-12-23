@@ -31,6 +31,31 @@
 
 [清理](../../model/console_retention.go)只删除 `logs` 详情。截止所在自然日尚未发布、事件缺失或对应事件在已发布快照中不可见时，清理暂停。`usage_events` 仍保留，长期容量需要按实际写入量单独评估。
 
+### 定价分组历史用量迁移
+
+流量图按 `use_group` 区分节点，显示名称取自当前可见的定价分组目录。旧编码和新 ID 指向同一分组时，使用[离线迁移脚本](../../scripts/migrate-usage-pricing-groups.sql)统一历史用量。新库无需运行。脚本只连接日志库，不改主库、`logs` 原始详情、账单或余额。
+
+1. 在主库恢复副本上导出无表头的旧编码和 ID。下例适用于已执行 `migrate-pricing-group-identities.sql`、尚未执行 `migrate-pricing-group-selectors.sql` 的快照。若恢复到前一个脚本执行前且表中仍有 `display_name`，使用 `SELECT name, id FROM pricing_groups ORDER BY id`。后一个脚本已删除 `code`，不能用新表的显示名反推旧编码。
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -d "$RESTORED_MAIN_DB" -c 'COPY (SELECT code, id FROM pricing_groups ORDER BY id) TO STDOUT WITH CSV' > "$GROUP_MAP_CSV"
+```
+
+2. 用目标主库的 `SELECT id, name, deleted_at FROM pricing_groups ORDER BY id` 核实同一环境的 ID，保留能确认的一对一映射。旧编码曾被复用且无法确认归属时，从映射中排除。根据实际部署记录设置 `CUTOVER`，取开始使用 ID 的 Unix 秒。先在日志库恢复副本演练，使用 psql 10 或以上客户端，连接参数通过环境配置。
+
+```sh
+psql -X -d "$RESTORED_LOG_DB" -v cutover="$CUTOVER" -f scripts/migrate-usage-pricing-groups.sql < "$GROUP_MAP_CSV"
+```
+
+3. 核对输出的 `old_code`、`target_id`、事件数和汇总。脚本只处理切换前且缺少 ID 的事件，保留未匹配的编码。无法归属的纯数字旧编码可能与新 ID 冲突，脚本会中止。演练也会获取写锁、产生 WAL 并在结束时回滚。可在恢复副本加 `-v apply=on` 验证提交后的图表和重跑结果。
+4. 正式操作前停止所有写入和统计发布任务，排空在途请求，验证备份可恢复。确认 `LOG_DB` 指向实际日志库（独立配置时取 `LOG_SQL_DSN` 对应的库），使用相同的映射和时间执行。
+
+```sh
+psql -X -d "$LOG_DB" -v cutover="$CUTOVER" -v apply=on -f scripts/migrate-usage-pricing-groups.sql < "$GROUP_MAP_CSV"
+```
+
+脚本同时更新 `usage_events.pricing_group_id` 和 `pricing_group`，按原发布快照重建受影响的刻钟流量和分钟缓存。逐刻钟核对请求数、输入输出 Token 和消费额度，逐分钟核对缓存请求、命中和输入、读取、写入 Token。差异会使事务回滚。重建后仅增加 `revision`，不推进时间边界或替换快照。恢复写入前核对结果，如需撤销已提交的迁移，恢复停写后的日志库备份。
+
 ### 个人控制台的今日余额消耗
 
 `GET /api/data/self` 带上 `include_balance_usage=true` 时，[个人用量查询](../../model/usedata.go)在小时图的同一发布快照中读取个人钱包数据。原有 `data` 中的调用量和 Token 仍包含订阅用量。`balance_usage.wallet_quota` 为客户钱包扣款减去区间内的钱包退款，单位为内部额度。尚未发布、日志详情缺失或任务资金来源无法判断时，省略 `balance_usage`。

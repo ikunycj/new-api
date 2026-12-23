@@ -330,7 +330,7 @@ function buildTypeDetailSegments(
 
 export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
   const { t } = useTranslation()
-  const groupLabels = usePricingGroupLabels(isAdmin)
+  const { labels: groupLabels } = usePricingGroupLabels(isAdmin)
   const columns: ColumnDef<UsageLog>[] = [
     {
       accessorKey: 'created_at',
