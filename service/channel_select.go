@@ -32,11 +32,6 @@ type RetryParam struct {
 	// AllowDisabledPricingGroups is reserved for administrator diagnostics
 	// that must probe a configured group without reopening it to user traffic.
 	AllowDisabledPricingGroups bool
-	// IgnoreRoutingLimits is reserved for administrator diagnostics that must
-	// probe a configured channel even when its quality metrics exceed the
-	// normal traffic policy. Capability, key, concurrency, and route membership
-	// checks still apply.
-	IgnoreRoutingLimits bool
 
 	groupIndex         int
 	attempted          bool
@@ -64,16 +59,15 @@ type RetryParam struct {
 }
 
 type dynamicChannelCandidate struct {
-	channel             *model.Channel
-	group               string
-	groupIndex          int
-	routeConfigured     bool
-	routePriority       int
-	routeOrder          int
-	score               float64
-	selectionWeight     float64
-	routingStrategy     ratio_setting.PricingGroupRoutingStrategy
-	ignoreRoutingLimits bool
+	channel         *model.Channel
+	group           string
+	groupIndex      int
+	routeConfigured bool
+	routePriority   int
+	routeOrder      int
+	score           float64
+	selectionWeight float64
+	routingStrategy ratio_setting.PricingGroupRoutingStrategy
 }
 
 const (
@@ -501,7 +495,7 @@ func (p *RetryParam) followChannelRetryBudget(group string) (int, error) {
 	}
 	budget := 0
 	for _, channel := range channels {
-		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || (!p.IgnoreRoutingLimits && !ChannelMeetsRoutingLimits(channel, policy.RoutingStrategy)) {
+		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || !ChannelMeetsRoutingLimits(channel, policy.RoutingStrategy) {
 			continue
 		}
 		if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
@@ -915,12 +909,11 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 				continue
 			}
 			candidate := dynamicChannelCandidate{
-				channel:             channel,
-				group:               group,
-				groupIndex:          groupIndex,
-				routeConfigured:     configured,
-				routingStrategy:     policy.RoutingStrategy,
-				ignoreRoutingLimits: p.IgnoreRoutingLimits,
+				channel:         channel,
+				group:           group,
+				groupIndex:      groupIndex,
+				routeConfigured: configured,
+				routingStrategy: policy.RoutingStrategy,
 			}
 			if configured {
 				entry, ok := entryByID[channel.Id]
@@ -1529,7 +1522,7 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 		// eligible channels, including the score displayed by the admin UI.
 		indices = slices.DeleteFunc(indices, func(index int) bool {
 			candidate := &candidates[index]
-			if candidate.ignoreRoutingLimits || ChannelMeetsRoutingLimits(candidate.channel, strategy) {
+			if ChannelMeetsRoutingLimits(candidate.channel, strategy) {
 				return false
 			}
 			candidate.score = 0

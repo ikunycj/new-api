@@ -1229,50 +1229,6 @@ func TestPricingGroupPriceLimitsExcludeForcedChannelFromRoutingAndRetryBudget(t 
 	require.ErrorIs(t, err, ErrPricingGroupModelForbidden)
 }
 
-func TestAdminDiagnosticsCanProbeChannelBeyondRecentTTFTLimit(t *testing.T) {
-	channels := setupChannelRoute(t)
-	previousRatios := ratio_setting.GroupRatio2JSONString()
-	previousStrategies := ratio_setting.PricingGroupRoutingStrategy2JSONString()
-	t.Cleanup(func() {
-		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
-		require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(previousStrategies))
-	})
-	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1}`))
-	require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(`{
-		"strategies":{"fast":{"name":"低延迟","price_weight":0,"availability_weight":0,"load_weight":1,"max_recent_test_ttft_ms":1000}},
-		"group_bindings":{"1":"fast"}
-	}`))
-	require.NoError(t, model.DB.Model(&model.BillingGroupChannel{}).
-		Where("billing_group_route_id = ? AND channel_id = ?", 81, channels[1].Id).
-		Update("enabled", false).Error)
-	model.InitChannelRoutingCache()
-	model.UpdateCachedChannelTestTTFT(channels[0].Id, 1000.1)
-
-	ctx, _ := gin.CreateTestContext(nil)
-	normal := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
-	selected, _, err := CacheGetRandomSatisfiedChannel(normal)
-	require.NoError(t, err)
-	assert.Nil(t, selected)
-	budget, err := normal.followChannelRetryBudget("1")
-	require.NoError(t, err)
-	assert.Zero(t, budget)
-
-	admin := &RetryParam{
-		Ctx:                        ctx,
-		TokenGroup:                 "1",
-		ModelName:                  "claude-test",
-		AllowDisabledPricingGroups: true,
-		IgnoreRoutingLimits:        true,
-	}
-	selected, _, err = CacheGetRandomSatisfiedChannel(admin)
-	require.NoError(t, err)
-	require.NotNil(t, selected)
-	assert.Equal(t, channels[0].Id, selected.Id)
-	budget, err = admin.followChannelRetryBudget("1")
-	require.NoError(t, err)
-	assert.Equal(t, 2, budget)
-}
-
 func TestRecentTTFTLimitAppliesToForcedPinnedAndRetryChannels(t *testing.T) {
 	channels := setupChannelRoute(t)
 	previousRatios := ratio_setting.GroupRatio2JSONString()
