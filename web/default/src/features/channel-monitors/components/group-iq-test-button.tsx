@@ -206,7 +206,7 @@ export function GroupIQTestButton(props: GroupIQTestButtonProps) {
             engine === 'pelican' ? t('Pelican test') : t('Fingerprint test')
           }
           description={t(
-            'Your latest result is saved only in this browser for 30 days and takes priority over the group default.'
+            'Your latest result is saved only in this browser for 30 days and takes priority during that time.'
           )}
           disabled={disabled}
           onClose={() => setEngine(null)}

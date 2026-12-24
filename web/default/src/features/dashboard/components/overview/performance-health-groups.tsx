@@ -51,7 +51,7 @@ import {
 import { getChannelTypeIcon } from '@/features/channels/lib/channel-utils'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatTimestampRelative } from '@/lib/format'
+import { formatTimestampRelative, formatTimestampToDate } from '@/lib/format'
 import type { PricingGroupTag } from '@/lib/group-tags'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
@@ -427,11 +427,20 @@ function LatestIQResult(props: {
   const fingerprint = latest.engine === 'fingerprint'
   const EngineIcon = fingerprint ? Fingerprint : Bird
   const engine = fingerprint ? t('Fingerprint test') : t('Pelican test')
-  const age = formatTimestampRelative(
-    latest.completed_at,
-    'seconds',
-    toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  )
+  let age: string | undefined
+  if (personal) {
+    const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+    const elapsedMinutes = Math.floor((props.now - personal.completed_at) / 60)
+    const hours = Math.floor(elapsedMinutes / 60)
+    const minutes = elapsedMinutes % 60
+    if (hours === 0 && minutes > 0) {
+      age = new Intl.RelativeTimeFormat(locale).format(-minutes, 'minute')
+    } else if (hours > 0 && hours < 24 && minutes > 0) {
+      age = t('{{hours}}h {{minutes}}m ago', { hours, minutes })
+    } else {
+      age = formatTimestampRelative(personal.completed_at, 'seconds', locale)
+    }
+  }
   const prediction =
     latest.analysis?.prediction_name || latest.analysis?.prediction
   let summary = prediction || t('View result')
@@ -445,8 +454,13 @@ function LatestIQResult(props: {
   const percentage =
     probability != null ? `${(probability * 100).toFixed(1)}%` : null
   const confidence = percentage && `${t('Confidence')} ${percentage}`
-  const source = personal ? t('Personal') : t('Default')
-  const label = [source, engine, latest.model, age, summary, confidence]
+  const label = [
+    engine,
+    latest.model,
+    age ?? t('Group reference result'),
+    summary,
+    confidence,
+  ]
     .filter(Boolean)
     .join(' · ')
   const openResult = async () => {
@@ -491,14 +505,20 @@ function LatestIQResult(props: {
               )}
             />
           )}
-          <span className='text-foreground/80 group-hover/result:text-primary truncate font-medium'>
-            {engine}
-          </span>
-          <span className='bg-muted shrink-0 rounded px-1 text-[11px]'>
-            {source}
-          </span>
-          <span className='truncate @max-[320px]/iq:hidden'>
-            {latest.model === props.monitor.test_model ? age : latest.model}
+          <span className='flex min-w-0 flex-col'>
+            <span className='flex min-w-0 items-center gap-1.5'>
+              <span className='text-foreground/80 group-hover/result:text-primary truncate font-medium'>
+                {engine}
+              </span>
+              {age && (
+                <span className='truncate tabular-nums @max-[280px]/iq:hidden'>
+                  {age}
+                </span>
+              )}
+            </span>
+            {latest.model !== props.monitor.test_model && (
+              <span className='truncate'>{latest.model}</span>
+            )}
           </span>
         </span>
         {showThumbnail && (
@@ -554,6 +574,11 @@ function LatestIQResult(props: {
       {preview && preview === detail && (
         <ChannelIQTestPreview
           channelName={props.groupName}
+          resultInfo={
+            personal
+              ? `${t('Personal')} · ${formatTimestampToDate(personal.completed_at)}`
+              : t('Group reference result')
+          }
           run={preview}
           onClose={() => setPreview(null)}
         />

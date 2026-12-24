@@ -53,10 +53,11 @@ const monitor: GroupStatusMonitor = {
   latest_iq_test: null,
 }
 
-test('a personal IQ result overrides the group default only until it expires', async () => {
+test('group IQ results stay static while personal results show their age until expiry', async () => {
   const i18n = createInstance()
   await i18n.init({ lng: 'zh', resources: { zh } })
-  const now = Math.floor(Date.now() / 1000)
+  const originalNow = Date.now
+  let now = 1_790_000_000
   const client = new QueryClient()
   const { auth } = useAuthStore.getInitialState()
   const previous = auth.user
@@ -65,17 +66,17 @@ test('a personal IQ result overrides the group default only until it expires', a
     id: 140,
     engine: 'fingerprint',
     model: 'shared-model',
-    completed_at: now,
+    completed_at: now - 3599,
     status: 'success',
     analysis: { decision: 'scored', prediction: 'Shared', probability: 0.87 },
   } as const
-  const render = () =>
+  const render = (layout: 'cards' | 'list') =>
     renderToStaticMarkup(
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={client}>
           <PerformanceHealthGroups
             monitors={[{ ...monitor, latest_iq_test: published }]}
-            layout='cards'
+            layout={layout}
             groupLabels={{}}
             periodHours={24}
           />
@@ -83,28 +84,37 @@ test('a personal IQ result overrides the group default only until it expires', a
       </I18nextProvider>
     )
   try {
+    Date.now = () => now * 1000
     auth.user = { id: 1, username: 'viewer', role: ROLE.USER }
     Object.defineProperty(globalThis, 'localStorage', {
       configurable: true,
       value: { getItem: () => null, setItem: () => {} },
     })
-    assert.match(render(), /默认.*shared-model/)
+    const shared = render('cards')
+    assert.match(shared, /指纹测试 · shared-model · 分组参考结果 · Shared/)
+    assert.doesNotMatch(shared, /默认|个人|循环|分钟前/)
+    now++
+    assert.match(
+      render('list'),
+      /指纹测试 · shared-model · 分组参考结果 · Shared/
+    )
     const personal = {
       ...published,
       id: 0,
       model: 'personal-model',
-      completed_at: now - 60,
     }
     savePersonalGroupIQResult(client, 1, monitor.id, personal)
-    const overridden = render()
-    assert.match(overridden, /个人.*personal-model/)
-    assert.doesNotMatch(overridden, /shared-model/)
-    savePersonalGroupIQResult(client, 1, monitor.id, {
-      ...personal,
-      completed_at: now - 30 * 86400,
-    })
-    assert.match(render(), /默认.*shared-model/)
+    const overridden = render('list')
+    assert.match(overridden, /指纹测试 · personal-model · 1小时前/)
+    assert.doesNotMatch(overridden, /默认|个人|循环|shared-model/)
+    now += 5 * 60
+    assert.match(render('cards'), /指纹测试 · personal-model · 1小时5分钟前/)
+    now = personal.completed_at + 30 * 86400
+    const restored = render('list')
+    assert.match(restored, /指纹测试 · shared-model · 分组参考结果 · Shared/)
+    assert.doesNotMatch(restored, /默认|个人|循环|personal-model/)
   } finally {
+    Date.now = originalNow
     auth.user = previous
     if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
     else Reflect.deleteProperty(globalThis, 'localStorage')

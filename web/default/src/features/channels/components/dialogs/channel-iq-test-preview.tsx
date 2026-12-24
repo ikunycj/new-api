@@ -156,6 +156,7 @@ export function ChannelIQRunResult({
 
 export function ChannelIQTestPreview(props: {
   channelName: string
+  resultInfo?: string
   run: Pick<
     ChannelIQTestRun,
     'model' | 'engine' | 'analysis' | 'html' | 'error_message'
@@ -195,6 +196,7 @@ export function ChannelIQTestPreview(props: {
           <DialogTitle>{t('IQ test result')}</DialogTitle>
           <DialogDescription>
             {props.channelName} · {model}
+            {props.resultInfo && ` · ${props.resultInfo}`}
           </DialogDescription>
         </DialogHeader>
 
