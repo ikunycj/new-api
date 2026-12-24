@@ -28,3 +28,9 @@ func cacheDatabaseScope() string {
 	digest := sha256.Sum256([]byte(input))
 	return fmt.Sprintf("%x", digest[:8])
 }
+
+// CacheDatabaseScope returns the non-secret namespace shared by instances
+// connected to the same main and log databases.
+func CacheDatabaseScope() string {
+	return cacheDatabaseScope()
+}

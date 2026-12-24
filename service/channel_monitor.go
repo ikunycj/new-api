@@ -281,14 +281,18 @@ func RunUserChannelMonitorIQTest(ctx context.Context, userID, id int, testModel 
 		cause := channelMonitorIQTestError(err)
 		return nil, completeChannelMonitorIQTest(monitor.Id, now+ChannelMonitorUserTestCooldownSeconds, cause)
 	}
-	if channel == nil || !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
+	var lease *ChannelConcurrencyLease
+	if channel != nil {
+		lease, _ = TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
+	}
+	if lease == nil {
 		cause := ErrChannelMonitorUserTestUnavailable
 		if releaseErr := completeChannelMonitorIQTest(monitor.Id, now+ChannelMonitorUserTestCooldownSeconds, cause); releaseErr != nil {
 			return nil, releaseErr
 		}
 		return nil, cause
 	}
-	defer ReleaseChannelConcurrency(channel.Id)
+	defer lease.Release()
 
 	run, runErr := runner(ctx, channel, monitor)
 	if runErr == nil {
@@ -440,12 +444,13 @@ func runChannelMonitorCheck(parent context.Context, monitor *model.ChannelMonito
 				lastErr = fmt.Errorf("no enabled channel for pricing group %q and model %q", monitor.PricingGroup, monitor.TestModel)
 				break
 			}
-			if !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
+			lease, acquired := TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
+			if !acquired {
 				retryParam.ExcludeChannel(channel.Id)
 				continue
 			}
 			result.StatusCode, result.LatencyMs, lastErr = func() (int, int, error) {
-				defer ReleaseChannelConcurrency(channel.Id)
+				defer lease.Release()
 				return probe(ctx, channel, monitor)
 			}()
 			retryParam.MarkChannelAttempted(channel.Id)

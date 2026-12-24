@@ -43,6 +43,14 @@ func TestStatus(c *gin.Context) {
 	return
 }
 
+func abortVerificationStorageUnavailable(c *gin.Context, err error) {
+	common.SysError("email verification storage unavailable: " + err.Error())
+	c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
+		"success": false,
+		"message": i18n.T(c, i18n.MsgRetryLater),
+	})
+}
+
 func GetStatus(c *gin.Context) {
 	defaultModelOrder := []string{}
 	recommendedModels, err := model.CachedRecommendedModels()
@@ -342,7 +350,10 @@ func SendEmailVerification(c *gin.Context) {
 		return
 	}
 	code := common.GenerateVerificationCode(6)
-	common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose)
+	if err := common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose); err != nil {
+		abortVerificationStorageUnavailable(c, err)
+		return
+	}
 	subject := strings.NewReplacer(
 		"{{system_name}}", common.SystemName,
 		"{{code}}", code,
@@ -372,7 +383,14 @@ func SendPasswordResetEmail(c *gin.Context) {
 	}
 	if _, err := model.GetUniqueUserByEmail(email); err == nil {
 		code := common.GenerateVerificationCode(0)
-		common.RegisterVerificationCodeWithKey(email, code, common.PasswordResetPurpose)
+		if err := common.RegisterVerificationCodeWithKey(email, code, common.PasswordResetPurpose); err != nil {
+			common.SysError("failed to prepare password reset email: " + err.Error())
+			c.JSON(http.StatusOK, gin.H{
+				"success": true,
+				"message": "",
+			})
+			return
+		}
 		link := fmt.Sprintf("%s/user/reset?email=%s&token=%s", system_setting.ServerAddress, email, code)
 		subject := strings.NewReplacer("{{system_name}}", common.SystemName).Replace(common.EffectiveSMTPPasswordResetSubject())
 		content := strings.NewReplacer(
@@ -410,7 +428,12 @@ func ResetPassword(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 		return
 	}
-	if !common.VerifyCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose) {
+	validCode, err := common.VerifyCodeWithKey(req.Email, req.Token, common.PasswordResetPurpose)
+	if err != nil {
+		abortVerificationStorageUnavailable(c, err)
+		return
+	}
+	if !validCode {
 		common.ApiErrorI18n(c, i18n.MsgUserPasswordResetLinkInvalid)
 		return
 	}

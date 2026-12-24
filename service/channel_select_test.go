@@ -704,14 +704,13 @@ func TestDynamicCandidateScoreUsesAvailabilityPriorAndLoad(t *testing.T) {
 	highLoad.Id = 93002
 	highLoad.Last24hProbeSuccessRate = 50
 	highLoad.Last24hProbeSampleCount = 1
+	leases := make([]*ChannelConcurrencyLease, 0, 9)
 	for range 9 {
-		require.True(t, TryAcquireChannelConcurrency(highLoad.Id, highLoad.GetMaxConcurrency()))
+		lease, acquired := TryAcquireChannelConcurrency(highLoad.Id, highLoad.GetMaxConcurrency())
+		require.True(t, acquired)
+		leases = append(leases, lease)
 	}
-	t.Cleanup(func() {
-		for range 9 {
-			ReleaseChannelConcurrency(highLoad.Id)
-		}
-	})
+	t.Cleanup(func() { releaseTestChannelConcurrencyLeases(leases) })
 	strategy := ratio_setting.DefaultPricingGroupRoutingStrategy()
 
 	lowScore := dynamicCandidateScore(
@@ -731,14 +730,13 @@ func TestDynamicCandidateScoreUsesAvailabilityPriorAndLoad(t *testing.T) {
 func TestDynamicGroupScoreUsesAggregateCapacity(t *testing.T) {
 	smallLimit, largeLimit := 10, 100
 	strategy := ratio_setting.DefaultPricingGroupRoutingStrategy()
+	leases := make([]*ChannelConcurrencyLease, 0, 10)
 	for range 10 {
-		require.True(t, TryAcquireChannelConcurrency(94101, smallLimit))
+		lease, acquired := TryAcquireChannelConcurrency(94101, smallLimit)
+		require.True(t, acquired)
+		leases = append(leases, lease)
 	}
-	t.Cleanup(func() {
-		for range 10 {
-			ReleaseChannelConcurrency(94101)
-		}
-	})
+	t.Cleanup(func() { releaseTestChannelConcurrencyLeases(leases) })
 	score := dynamicGroupScore([]dynamicChannelCandidate{
 		{
 			channel:         &model.Channel{Id: 94101, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &smallLimit},
