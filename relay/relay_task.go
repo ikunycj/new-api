@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
@@ -30,6 +31,16 @@ type TaskSubmitResult struct {
 	Platform       constant.TaskPlatform
 	Quota          int
 	//PerCallPrice   types.PriceData
+}
+
+// Keep the selected key if the distributor already picked the origin channel.
+// A switch must replace the key, endpoint and cost snapshot together.
+func setupOriginTaskChannel(c *gin.Context, ch *model.Channel, modelName string) *types.NewAPIError {
+	if common.GetContextKeyInt(c, constant.ContextKeyChannelId) != ch.Id || common.GetContextKeyString(c, constant.ContextKeyChannelKey) == "" {
+		return middleware.SetupContextForSelectedChannel(c, ch, modelName)
+	}
+	common.SetContextKey(c, constant.ContextKeyChannelCostPrice, ch.CostPrice())
+	return nil
 }
 
 // ResolveOriginTask 处理基于已有任务的提交（remix / continuation）：
@@ -100,21 +111,10 @@ func ResolveOriginTask(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskErr
 	}
 	info.LockedChannel = ch
 
-	if originTask.ChannelId != info.ChannelId {
-		key, _, newAPIError := ch.GetNextEnabledKey()
-		if newAPIError != nil {
-			return service.TaskErrorWrapper(newAPIError, "channel_no_available_key", newAPIError.StatusCode)
-		}
-		common.SetContextKey(c, constant.ContextKeyChannelKey, key)
-		common.SetContextKey(c, constant.ContextKeyChannelType, ch.Type)
-		common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, ch.GetBaseURL())
-		common.SetContextKey(c, constant.ContextKeyChannelId, originTask.ChannelId)
-
-		info.ChannelBaseUrl = ch.GetBaseURL()
-		info.ChannelId = originTask.ChannelId
-		info.ChannelType = ch.Type
-		info.ApiKey = key
+	if setupErr := setupOriginTaskChannel(c, ch, info.OriginModelName); setupErr != nil {
+		return service.TaskErrorWrapper(setupErr, "channel_no_available_key", setupErr.StatusCode)
 	}
+	info.InitChannelMeta(c)
 
 	// 提取 remix 参数（时长、分辨率 → OtherRatios）
 	if info.Action == constant.TaskActionRemix {
