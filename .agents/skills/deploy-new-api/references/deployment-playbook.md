@@ -12,7 +12,7 @@
 
 ## 1. Gate and baseline
 
-First confirm the target: `aliyun` (development) or `ikun.love` (production). Set `$deployHost` to the user's answer and do not run remote commands until the target is confirmed. Set `$releaseBranch` from the target table (the configured development branch for `aliyun`, `ikun.love` for production). Confirm explicit permission before any production write. Then read repository instructions, inspect the dirty worktree, verify live DNS, and capture a read-only server baseline from `production-topology.md`.
+Require the user-selected branch and SSH alias or IP in the current request. Ask for whichever is missing and do not run remote commands until the server is specified. Set deployHost and releaseBranch only from those explicit inputs. Then inspect repository instructions and the dirty worktree, read the discovery checklist, inspect the selected host read-only, and determine whether this is a new service or an update. For an existing service update, discover and retain its configured domain and role without asking. For a new service, ask only for any missing domain or master/slave role before creating it. Confirm explicit permission before production writes and verify live DNS when a public route is involved.
 
 Check workstation tools:
 
@@ -95,16 +95,16 @@ The binary must start with ELF magic `7f454c46`.
 Upload the archive and remote script to a staging path, not over the live binary:
 
 ```powershell
-scp <archive> ${deployHost}:/opt/new-api/
+scp <archive> ${deployHost}:$deployDir/
 $repoRoot = git rev-parse --show-toplevel
-scp "$repoRoot/.agents/skills/deploy-new-api/scripts/deploy-binary.sh" ${deployHost}:/opt/new-api/
+scp "$repoRoot/.agents/skills/deploy-new-api/scripts/deploy-binary.sh" ${deployHost}:$deployDir/
 ```
 
 Compare the local and remote archive hashes before extraction:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 <archive>
-ssh $deployHost "sha256sum /opt/new-api/<archive-name>"
+ssh $deployHost "sha256sum $deployDir/<archive-name>"
 ```
 
 Do not print `.env` while checking the directory.
@@ -128,7 +128,7 @@ bash ./deploy-binary.sh \
   --local-url "$local_status_url" --public-url "$public_status_url"
 ```
 
-For `ikun.love`, use the example in [the deployment skill](../SKILL.md) after verifying the current Compose files and names. Pass `--network` when verifying a specific existing network and `--env-file` if the deployment uses an environment file besides `.env`.
+Use the generic Compose example in [the deployment skill](../SKILL.md) after verifying the current Compose files and names. Pass `--network` when verifying a specific existing network and `--env-file` if the deployment uses an environment file besides `.env`.
 
 The script intentionally uses `docker create`, `docker cp`, and `docker commit` instead of `docker build`. It runs Compose with `--no-build --no-deps` so PostgreSQL and Redis are not recreated.
 

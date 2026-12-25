@@ -18,7 +18,7 @@ journalctl -u docker --since '-30 min' --no-pager | tail -n 200
 dmesg -T | grep -Ei 'out of memory|oom|killed process' | tail -n 50
 ```
 
-Do not retry the remote build. Move to the local binary build path. The `ikun.love` Compose file is an isolated stack, so a release must still use `--no-build --no-deps` and leave its PostgreSQL, Redis, network, and volumes intact.
+Do not retry the remote build. Move to the local binary build path. For any isolated Compose stack, use `--no-build --no-deps` and leave its PostgreSQL, Redis, network, and volumes intact.
 
 ## Docker restarted and the app failed first
 

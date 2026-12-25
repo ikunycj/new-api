@@ -57,7 +57,7 @@ bun run dev
 | --- | --- |
 | [`.env.example`](../../.env.example) | 变量参考，不存放真实凭证 |
 | 根目录 `.env` | 本地开发配置，不能作为部署制品 |
-| 服务器 `/opt/new-api/.env` | 服务器独立维护，普通发布不得替换 |
+| 服务器端配置 | 由目标服务器独立维护，普通发布不得替换 |
 | [docker-compose.dev.yml](../../docker-compose.dev.yml) | 独立容器开发栈，不应用于重建既有服务器数据服务 |
 | [docker-compose.yml](../../docker-compose.yml) | 从当前分支构建 New API，同时启动 PostgreSQL 和 Redis |
 
@@ -73,16 +73,16 @@ bun run dev
 
 ## 既有服务器发布
 
-先明确目标主机、目标分支及当前授权范围，再读取 [部署流程](../../.agents/skills/deploy-new-api/references/deployment-playbook.md) 和 [环境拓扑](../../.agents/skills/deploy-new-api/references/production-topology.md)。拓扑文件中的历史地址和容器名必须在发布前核实，不能直接作为当前状态。
+每次发布都要明确目标分支和服务器（SSH 别名或 IP），缺少时先询问。读取[部署流程](../../.agents/skills/deploy-new-api/references/deployment-playbook.md)与[目标发现清单](../../.agents/skills/deploy-new-api/references/target-discovery.md)，只读检查服务现状后再确定发布方式。既有 New API 服务仅更新时，沿用已配置的域名和主从角色，不重复询问；新建服务时，只询问尚未明确的域名和主从角色。
 
-1. 核实实时 DNS、SSH 目标、应用和数据服务归属；未经明确授权不得修改 DNS 记录。
-2. 检查工作区并保留无关修改，按部署技能核对指定目标分支的本地、已获取远端和实时远端 SHA。
+1. 检查工作区并保留无关修改，核对指定分支的本地、已获取远端和实时远端 SHA。
+2. 核实 SSH 目标、服务管理器、应用和数据服务归属；如发布依赖公网域名，核实实时 DNS。未经明确授权不得修改 DNS。
 3. 在工作站的干净工作树中安装锁定依赖、构建前端并交叉编译 Linux 二进制，生成摘要和归档；上传前核对提交和制品摘要。
-4. 上传制品和部署脚本，使用应用当前的 Compose 文件和项目，指定已核实的 PostgreSQL、Redis 容器，复用已有 Docker 镜像及数据网络。保留回滚镜像，只重建应用服务。
-5. 核对二进制摘要、镜像修订、容器健康和重启次数、数据库与 Redis 状态、本机及公网 `/api/status`，再验证受影响页面或最小业务请求。
-6. 成功后记录版本和回滚信息，清理本次临时制品；失败时按部署脚本和流程执行回滚。
+4. 按目标服务器现有服务管理方式发布。Compose 部署沿用已核实的 Compose 文件、项目、数据容器、镜像和网络，只更新应用服务；其他服务管理方式需保留现有启动配置和依赖，不为套用 Compose 脚本而改造服务器。
+5. 按当前部署方式核对二进制摘要、应用健康、依赖状态、本机及公网状态接口，再验证受影响页面或最小业务请求。
+6. 成功后记录版本和回滚信息，清理本次临时制品；失败时只回滚应用服务并复核健康状态。
 
-生产主机禁止执行前端、Go 或多阶段 Docker 源码构建，以及新增或重建 PostgreSQL、Redis。`aliyun` 内存有限，禁止运行 `docker system df`。
+目标服务器禁止执行前端、Go 或多阶段 Docker 源码构建。不要在普通发布中新增或重建 PostgreSQL、Redis。aliyun 测试主机内存有限，禁止运行 docker system df。
 
 ## 按改动选择验证
 

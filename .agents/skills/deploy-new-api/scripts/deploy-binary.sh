@@ -5,11 +5,11 @@ usage() {
   cat <<'EOF'
 Usage: deploy-binary.sh \
   --archive PATH --archive-sha SHA256 --binary-sha SHA256 \
-  --commit FULL_SHA --release NAME --compose-file PATH \
-  --postgres NAME --redis NAME [options]
+  --deploy-dir PATH --commit FULL_SHA --release NAME \
+  --compose-file PATH --postgres NAME --redis NAME [options]
 
 Options:
-  --deploy-dir PATH       Deployment directory (default: /opt/new-api)
+  --deploy-dir PATH       Required existing deployment directory
   --compose-file PATH     Existing Compose file, absolute or relative to deploy dir
   --env-file PATH         Env file relative to deploy dir (default: .env)
   --image-tag TAG         Live image tag (default: new-api:local)
@@ -31,7 +31,7 @@ ARCHIVE_SHA=''
 BINARY_SHA=''
 COMMIT=''
 RELEASE=''
-DEPLOY_DIR='/opt/new-api'
+DEPLOY_DIR=''
 COMPOSE_FILE=''
 ENV_FILE='.env'
 IMAGE_TAG='new-api:local'
@@ -70,7 +70,7 @@ while (($#)); do
   esac
 done
 
-for value_name in ARCHIVE ARCHIVE_SHA BINARY_SHA COMMIT RELEASE COMPOSE_FILE POSTGRES REDIS; do
+for value_name in ARCHIVE ARCHIVE_SHA BINARY_SHA COMMIT RELEASE DEPLOY_DIR COMPOSE_FILE POSTGRES REDIS; do
   if [[ -z ${!value_name} ]]; then
     echo "Missing required argument: $value_name" >&2
     usage >&2

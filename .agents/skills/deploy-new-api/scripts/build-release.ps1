@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Repository = 'F:\Project\My-Project\new-api',
-    [string]$Branch = 'master',
+    [string]$Branch = '',
     [string]$Commit = '',
     [string]$OutputDirectory = '',
     [switch]$KeepWorktree,
@@ -11,6 +11,10 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+if ([string]::IsNullOrWhiteSpace($Branch)) {
+    throw 'An explicit -Branch is required.'
+}
 
 function Invoke-Native {
     param(

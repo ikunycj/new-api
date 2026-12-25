@@ -7,7 +7,7 @@ Usage: build-release.sh [options]
 
 Options:
   --repository PATH       Repository root (default: current repository)
-  --branch NAME           Release branch (default: master)
+  --branch NAME           Required release branch
   --commit SHA            Exact commit; defaults to the verified branch tip
   --output-directory PATH Artifact directory (default: ../new-api-releases)
   --keep-worktree         Keep the isolated build worktree
@@ -18,7 +18,7 @@ EOF
 }
 
 REPOSITORY=''
-BRANCH='master'
+BRANCH=''
 COMMIT=''
 OUTPUT_DIRECTORY=''
 KEEP_WORKTREE=0
@@ -38,6 +38,12 @@ while (($#)); do
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+[[ -n $BRANCH ]] || {
+  echo 'An explicit --branch is required.' >&2
+  usage >&2
+  exit 2
+}
 
 for command_name in git bun go tar; do
   command -v "$command_name" >/dev/null || {
