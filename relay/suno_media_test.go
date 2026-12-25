@@ -21,7 +21,10 @@ func setupSunoMediaTestDB(t *testing.T) {
 	t.Helper()
 	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, testDB.AutoMigrate(&model.Task{}, &model.Channel{}))
+	require.NoError(t, testDB.AutoMigrate(
+		&model.Task{}, &model.Channel{}, &model.PricingGroup{}, &model.ChannelPricingGroup{},
+		&model.BillingGroupRoute{}, &model.BillingGroupChannel{},
+	))
 
 	previousDB, previousLogDB := model.DB, model.LOG_DB
 	previousMainType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()

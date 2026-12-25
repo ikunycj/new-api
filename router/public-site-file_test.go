@@ -16,6 +16,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-contrib/sessions"
@@ -80,6 +81,7 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set TEST_POSTGRES_DSN to run managed document route tests")
 	}
+	require.NoError(t, i18n.Init())
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	require.NoError(t, err)
 	pool, err := db.DB()
@@ -185,6 +187,7 @@ func TestWebRouterPublicSiteDocumentLifecycle(t *testing.T) {
 			{"path=/docs/../guide", "格式"},
 		} {
 			request := httptest.NewRequest(http.MethodGet, "/api/option/public-site-files/check-path?"+tc.query, nil)
+			request.Header.Set("Accept-Language", i18n.LangZhCN)
 			request.Header.Set("New-Api-User", "42")
 			for _, signedCookie := range rootCookies {
 				request.AddCookie(signedCookie)

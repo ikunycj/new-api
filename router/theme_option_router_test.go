@@ -77,6 +77,9 @@ func TestThemeOptionRouteRequiresRoot(t *testing.T) {
 	engine.GET("/test/sign-in/:role", func(c *gin.Context) {
 		role, err := strconv.Atoi(c.Param("role"))
 		require.NoError(t, err)
+		require.NoError(t, tx.Save(&model.User{
+			Id: 42, Username: "theme-test-user", Role: role, Status: common.UserStatusEnabled,
+		}).Error)
 		session := sessions.Default(c)
 		session.Set("username", "theme-test-user")
 		session.Set("role", role)

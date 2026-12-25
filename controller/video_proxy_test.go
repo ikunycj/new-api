@@ -20,6 +20,7 @@ func setupVideoProxyTestDB(t *testing.T) {
 	testDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, testDB.AutoMigrate(&model.Task{}, &model.Channel{}))
+	setupGroupReferences(t, testDB)
 
 	previousDB, previousLogDB := model.DB, model.LOG_DB
 	previousMainType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()

@@ -82,11 +82,15 @@ func logoRouterSessionCookies(t *testing.T, engine *gin.Engine, role int) []*htt
 
 func TestLogoImageManagementRouterRequiresRoot(t *testing.T) {
 	content := prepareLogoImageRouterStorage(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.User{}))
 	engine := gin.New()
 	engine.Use(sessions.Sessions("session", cookie.NewStore([]byte("logo-image-router-test"))))
 	engine.GET("/test/sign-in/:role", func(c *gin.Context) {
 		role, err := strconv.Atoi(c.Param("role"))
 		require.NoError(t, err)
+		require.NoError(t, model.DB.Save(&model.User{
+			Id: 42, Username: "logo-test-user", Role: role, Status: common.UserStatusEnabled,
+		}).Error)
 		session := sessions.Default(c)
 		session.Set("username", "logo-test-user")
 		session.Set("role", role)
