@@ -31,7 +31,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { toIntlLocale } from '@/i18n/languages'
+import { toContentLocale, toIntlLocale } from '@/i18n/languages'
 import { getUserGroups } from '@/lib/api'
 import dayjs from '@/lib/dayjs'
 import { formatQuota } from '@/lib/format'
@@ -59,10 +59,12 @@ function useGroupCatalog(): {
   ratios: Record<string, number>
   labels: Record<string, string>
 } {
+  const { i18n } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const { data } = useQuery({
-    queryKey: ['user-groups', userId],
-    queryFn: getUserGroups,
+    queryKey: ['user-groups', userId, contentLocale],
+    queryFn: () => getUserGroups(contentLocale),
     staleTime: 0,
     select: (res) => {
       if (!res.success || !res.data) return { ratios: {}, labels: {} }

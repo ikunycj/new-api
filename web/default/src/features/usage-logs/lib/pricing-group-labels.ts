@@ -18,8 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { getPricingGroups } from '@/features/channels/api'
+import { toContentLocale } from '@/i18n/languages'
 import { getUserGroups } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -36,16 +38,18 @@ function labelsFromUserGroups(
 
 /** Resolve display labels while retaining pricing-group keys for all requests. */
 export function usePricingGroupLabels(adminView: boolean) {
+  const { i18n } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const adminQuery = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     enabled: adminView,
     staleTime: 0,
   })
   const userQuery = useQuery({
-    queryKey: ['user-groups', userId],
-    queryFn: getUserGroups,
+    queryKey: ['user-groups', userId, contentLocale],
+    queryFn: () => getUserGroups(contentLocale),
     enabled: !adminView,
     staleTime: 0,
   })

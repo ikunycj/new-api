@@ -53,6 +53,7 @@ import {
 } from '@/components/ui/tooltip'
 import { getPricingGroups } from '@/features/channels/api'
 import { useIsAdmin } from '@/hooks/use-admin'
+import { toContentLocale } from '@/i18n/languages'
 import { getUserGroups } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -72,18 +73,19 @@ type GroupStatusPanelProps = {
 }
 
 export function GroupStatusPanel(props: GroupStatusPanelProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
   const isAdmin = useIsAdmin()
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const userGroupsQuery = useQuery({
-    queryKey: ['user-groups', userId],
-    queryFn: getUserGroups,
+    queryKey: ['user-groups', userId, contentLocale],
+    queryFn: () => getUserGroups(contentLocale),
     enabled: !isAdmin,
     staleTime: 0,
   })
   const pricingGroupsQuery = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     enabled: isAdmin,
     staleTime: 0,
   })

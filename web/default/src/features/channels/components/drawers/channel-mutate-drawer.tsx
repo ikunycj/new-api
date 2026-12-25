@@ -113,6 +113,7 @@ import {
 } from '@/features/auth/secure-verification'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useHiddenClickUnlock } from '@/hooks/use-hidden-click-unlock'
+import { toContentLocale } from '@/i18n/languages'
 import {
   ADMIN_PERMISSION_ACTIONS,
   ADMIN_PERMISSION_RESOURCES,
@@ -648,7 +649,8 @@ export function ChannelMutateDrawer({
   onOpenChange,
   currentRow,
 }: ChannelMutateDrawerProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const queryClient = useQueryClient()
   const { setOpen } = useChannels()
   const currentUser = useAuthStore((s) => s.auth.user)
@@ -713,8 +715,8 @@ export function ChannelMutateDrawer({
 
   // Fetch available groups
   const { data: groupsData, isLoading: isLoadingGroups } = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',

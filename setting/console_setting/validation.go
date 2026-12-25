@@ -1,6 +1,7 @@
 package console_setting
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -281,6 +282,62 @@ func getPublishTime(item map[string]interface{}) time.Time {
 }
 
 func GetAnnouncements() []map[string]interface{} {
+	return GetAnnouncementsForLocale("")
+}
+
+func announcementSourceHash(item map[string]interface{}) string {
+	sourceLocale, _ := item["locale"].(string)
+	content, _ := item["content"].(string)
+	extra, _ := item["extra"].(string)
+	data, err := common.Marshal([]string{sourceLocale, content, extra})
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+func selectAnnouncementLocale(item map[string]interface{}, requestedLocale string) {
+	item["_source_content"] = item["content"]
+	if extra, exists := item["extra"]; exists {
+		item["_source_extra"] = extra
+	}
+	translations, _ := item["translations"].(map[string]interface{})
+	sourceLocale, _ := item["locale"].(string)
+	candidates := []string{requestedLocale}
+	if requestedLocale == "zh-TW" {
+		candidates = append(candidates, "zh-CN")
+	}
+	if requestedLocale != "en" {
+		candidates = append(candidates, "en")
+	}
+	if sourceLocale != "" {
+		candidates = append(candidates, sourceLocale)
+	}
+	for _, locale := range candidates {
+		if locale == "" || locale == sourceLocale {
+			continue
+		}
+		version, ok := translations[locale].(map[string]interface{})
+		if !ok || version["source_hash"] != announcementSourceHash(item) {
+			continue
+		}
+		content, ok := version["content"].(string)
+		if !ok || content == "" {
+			continue
+		}
+		item["content"] = content
+		if extra, ok := version["extra"].(string); ok {
+			item["extra"] = extra
+		} else {
+			delete(item, "extra")
+		}
+		item["locale"] = locale
+		break
+	}
+	delete(item, "translations")
+}
+
+func GetAnnouncementsForLocale(locale string) []map[string]interface{} {
 	list := getJSONList(GetConsoleSetting().Announcements)
 	now := time.Now()
 	published := list[:0]
@@ -303,6 +360,7 @@ func GetAnnouncements() []map[string]interface{} {
 			}
 			item["importance"] = importance
 		}
+		selectAnnouncementLocale(item, locale)
 		published = append(published, item)
 	}
 	sort.SliceStable(published, func(i, j int) bool {

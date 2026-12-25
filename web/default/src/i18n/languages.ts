@@ -100,3 +100,20 @@ export function toIntlLocale(value?: string | null): string | undefined {
     return undefined
   }
 }
+
+/**
+ * Convert the interface language used by i18next to the locale contract used
+ * by dynamic content APIs.
+ */
+export function toContentLocale(value?: string | null): string {
+  const detected = value ? convertDetectedLanguage(value) : value
+  const normalized = normalizeInterfaceLanguage(detected)
+  switch (normalized) {
+    case 'zhCN':
+      return 'zh-CN'
+    case 'zhTW':
+      return 'zh-TW'
+    default:
+      return normalized
+  }
+}

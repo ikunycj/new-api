@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
+import { toContentLocale } from '@/i18n/languages'
 
 import {
   editTagChannels,
@@ -56,7 +57,8 @@ type EditTagDialogProps = {
 }
 
 export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const { currentTag } = useChannels()
   const queryClient = useQueryClient()
 
@@ -98,8 +100,8 @@ export function EditTagDialog({ open, onOpenChange }: EditTagDialogProps) {
 
   // Fetch groups
   const { data: groupsData } = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     enabled: open,
     staleTime: Infinity,
     gcTime: 0,

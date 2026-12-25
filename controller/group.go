@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
@@ -71,14 +72,48 @@ func GetPricingGroups(c *gin.Context) {
 	displayNames := make(map[string]string, len(groups))
 	groupRemarks := make(map[string]string, len(groups))
 	groupTags := make(map[string][]ratio_setting.PricingGroupTag, len(groups))
+	locale := c.Query("locale")
+	if locale == "" {
+		locale = c.GetString(string(constant.ContextKeyLanguage))
+	}
+	if locale == "" {
+		locale = "en"
+	}
+	locale, err = model.NormalizeContentLocale(locale)
+	if err != nil {
+		common.ApiErrorMsg(c, "内容语言无效")
+		return
+	}
+	groupIDs := make([]int, 0, len(groups))
+	for _, group := range groups {
+		if id := ratio_setting.PricingGroupID(group); id > 0 {
+			groupIDs = append(groupIDs, id)
+		}
+	}
+	translations, err := model.GetPricingGroupTranslations(locale, groupIDs)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 
 	availableToNewUsers := make([]string, 0, len(groups))
 	for _, group := range groups {
-		displayNames[group] = ratio_setting.GetPricingGroupDisplayNameOrName(group)
-		if remark := ratio_setting.GetPricingGroupRemark(group); remark != "" {
+		displayName := ratio_setting.GetPricingGroupDisplayNameOrName(group)
+		remark := ratio_setting.GetPricingGroupRemark(group)
+		tags := ratio_setting.GetPricingGroupTags(group)
+		if id := ratio_setting.PricingGroupID(group); id > 0 {
+			if translated, ok := translations[id]; ok {
+				displayName = translated.Name
+				if translated.Description != "" {
+					remark = translated.Description
+				}
+			}
+		}
+		displayNames[group] = displayName
+		if remark != "" {
 			groupRemarks[group] = remark
 		}
-		groupTags[group] = ratio_setting.GetPricingGroupTags(group)
+		groupTags[group] = tags
 		if service.SubscriptionAccess(nil).ValidateTokenGroup(defaultUserGroup, group) == nil {
 			availableToNewUsers = append(availableToNewUsers, group)
 		}
@@ -186,14 +221,47 @@ func GetUserGroups(c *gin.Context) {
 	}
 	pricingGroups := access.PricingGroups(userGroup, false)
 	types := ratio_setting.GetPricingGroupTypesCopy()
+	locale := c.Query("locale")
+	if locale == "" {
+		locale = c.GetString(string(constant.ContextKeyLanguage))
+	}
+	if locale == "" {
+		locale = "en"
+	}
+	locale, err = model.NormalizeContentLocale(locale)
+	if err != nil {
+		common.ApiErrorMsg(c, "内容语言无效")
+		return
+	}
+	groupIDs := make([]int, 0, len(orderNames))
+	for _, groupName := range orderNames {
+		if id := ratio_setting.PricingGroupID(groupName); id > 0 {
+			groupIDs = append(groupIDs, id)
+		}
+	}
+	translations, err := model.GetPricingGroupTranslations(locale, groupIDs)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	for order, groupName := range orderNames {
 		if _, ok := pricingGroups[groupName]; ok {
 			remark := ratio_setting.GetPricingGroupRemark(groupName)
+			displayName := ratio_setting.GetPricingGroupDisplayNameOrName(groupName)
+			tags := ratio_setting.GetPricingGroupTags(groupName)
+			if id := ratio_setting.PricingGroupID(groupName); id > 0 {
+				if translated, ok := translations[id]; ok {
+					displayName = translated.Name
+					if translated.Description != "" {
+						remark = translated.Description
+					}
+				}
+			}
 			usableGroups[groupName] = map[string]interface{}{
 				"ratio":      ratio_setting.GetGroupRatio(groupName),
-				"desc":       ratio_setting.GetPricingGroupDisplayNameOrName(groupName),
+				"desc":       displayName,
 				"remark":     remark,
-				"tags":       ratio_setting.GetPricingGroupTags(groupName),
+				"tags":       tags,
 				"order":      order,
 				"group_type": types[groupName],
 			}

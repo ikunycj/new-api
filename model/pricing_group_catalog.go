@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -185,11 +186,14 @@ func checkPricingGroupBinding(tx *gorm.DB, id int, nextType string) error {
 }
 
 func DeletePricingGroup(id int) (*PricingGroupCatalog, error) {
-	return persistPricingGroups(func(tx *gorm.DB) error {
+	catalog, err := persistPricingGroups(func(tx *gorm.DB) error {
 		if err := checkPricingGroupBinding(tx, id, ""); err != nil {
 			return err
 		}
 		if err := tx.Model(&PricingGroup{}).Where("id = ?", id).Updates(map[string]any{"enabled": false, "deleted_at": time.Now()}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("resource_type = ? AND resource_id = ?", ContentResourcePricingGroup, strconv.Itoa(id)).Delete(&ContentTranslation{}).Error; err != nil {
 			return err
 		}
 		if err := replacePricingGroupTags(tx, id, nil); err != nil {
@@ -197,6 +201,13 @@ func DeletePricingGroup(id int) (*PricingGroupCatalog, error) {
 		}
 		return deletePricingGroupMonitors(tx, id)
 	})
+	if err != nil {
+		return nil, err
+	}
+	if err := RefreshContentTranslationCache(); err != nil {
+		common.SysError("failed to refresh content translation cache after deleting pricing group: " + err.Error())
+	}
+	return catalog, nil
 }
 
 func replacePricingGroupTags(tx *gorm.DB, groupID int, tagIDs []int) error {

@@ -228,6 +228,7 @@ func SetApiRouter(router *gin.Engine) {
 		optionRoute := apiRouter.Group("/option")
 		optionRoute.Use(middleware.RootAuth())
 		{
+			optionRoute.GET("/content-translations", controller.ListContentTranslations)
 			optionRoute.GET("/logo-images", controller.ListLogoImages)
 			optionRoute.POST("/logo-images", controller.UploadLogoImage)
 			optionRoute.DELETE("/logo-images/:name", controller.DeleteLogoImage)
@@ -250,6 +251,7 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.GET("/pricing-groups", controller.GetPricingGroupConfiguration)
 			optionRoute.POST("/pricing-groups", controller.SavePricingGroup)
 			optionRoute.PUT("/pricing-groups/order", controller.ReorderPricingGroups)
+			optionRoute.PUT("/pricing-groups/:id/translations/:field", controller.SavePricingGroupTranslations)
 			optionRoute.PUT("/pricing-groups/:id", controller.SavePricingGroup)
 			optionRoute.GET("/pricing-groups/:id/iq-test", controller.GetPricingGroupIQTest)
 			optionRoute.POST("/pricing-groups/:id/iq-test", controller.RunPricingGroupIQTest)

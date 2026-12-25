@@ -14,7 +14,7 @@ import (
 
 func setupPricingGroupDB(t *testing.T) {
 	t.Helper()
-	setupPostgresAnalyticsTestDB(t, &Option{}, &PricingGroup{}, &PricingGroupStrategy{}, &PricingGroupTag{}, &PricingGroupTagBinding{}, &SubscriptionPlan{}, &ChannelMonitor{}, &ChannelMonitorHistory{})
+	setupPostgresAnalyticsTestDB(t, &Option{}, &PricingGroup{}, &PricingGroupStrategy{}, &PricingGroupTag{}, &PricingGroupTagBinding{}, &SubscriptionPlan{}, &ChannelMonitor{}, &ChannelMonitorHistory{}, &ContentTranslation{})
 	require.NoError(t, seedPricingGroups(DB))
 	preservePricingGroupConfiguration(t)
 }

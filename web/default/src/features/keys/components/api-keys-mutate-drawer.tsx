@@ -75,6 +75,7 @@ import {
   subscriptionSettingsKey,
 } from '@/features/subscriptions/api'
 import { useModelLeaderboards } from '@/hooks/use-model-leaderboards'
+import { toContentLocale } from '@/i18n/languages'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { sortModelsByRank } from '@/lib/model-sort'
@@ -109,18 +110,19 @@ export function ApiKeysMutateDrawer({
   onOpenChange,
   currentRow,
 }: ApiKeyMutateDrawerProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const isUpdate = !!currentRow
   const { triggerRefresh } = useApiKeys()
   const userId = useAuthStore((state) => state.auth.user?.id)
   const accountGroup = useAuthStore((state) => state.auth.user?.group ?? '')
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
 
   // Fetch groups
   const { data: groupsData } = useQuery({
-    queryKey: ['user-groups', userId],
-    queryFn: getUserGroups,
+    queryKey: ['user-groups', userId, contentLocale],
+    queryFn: () => getUserGroups(contentLocale),
     enabled: open,
     staleTime: 0,
   })

@@ -23,6 +23,7 @@ import { toast } from 'sonner'
 
 import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
+import { toContentLocale } from '@/i18n/languages'
 
 import { getUserGroups, getUserModels } from '../api'
 import {
@@ -53,8 +54,9 @@ export function usePlaygroundOptions({
   setModels,
   updateConfig,
 }: UsePlaygroundOptionsParams) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const defaultModelOrder = useSystemConfigStore(
     (state) => state.config.defaultModelOrder
   )
@@ -76,8 +78,8 @@ export function usePlaygroundOptions({
     error: groupsError,
     isError: isGroupsError,
   } = useQuery({
-    queryKey: ['playground-groups', userId],
-    queryFn: getUserGroups,
+    queryKey: ['playground-groups', userId, contentLocale],
+    queryFn: () => getUserGroups(contentLocale),
     staleTime: 0,
   })
 

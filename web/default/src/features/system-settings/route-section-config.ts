@@ -81,6 +81,7 @@ export const SITE_SECTION_IDS: readonly string[] = [
   'system-info',
   'setdocs',
   'notice',
+  'translations',
   'header-navigation',
   'sidebar-modules',
 ]

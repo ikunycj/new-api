@@ -99,3 +99,19 @@ func TestAnnouncementInvalidImportance(t *testing.T) {
 		assert.ErrorContains(t, err, "重要程度必须是1到5之间的整数", value)
 	}
 }
+
+func TestAnnouncementLocaleSelection(t *testing.T) {
+	config := GetConsoleSetting()
+	previous := config.Announcements
+	t.Cleanup(func() { config.Announcements = previous })
+	source := map[string]interface{}{"locale": "zh-CN", "content": "原文标题", "extra": "原文正文"}
+	hash := announcementSourceHash(source)
+	config.Announcements = `[{"id":"translated","locale":"zh-CN","content":"原文标题","extra":"原文正文","publishDate":"2020-01-01T00:00:00Z","translations":{"en":{"content":"Translated title","extra":"Translated body","source_hash":"` + hash + `"} }},{"id":"stale","locale":"zh-CN","content":"更新后的原文","publishDate":"2020-01-02T00:00:00Z","translations":{"en":{"content":"Old title","source_hash":"old"}}}]`
+	items := GetAnnouncementsForLocale("en")
+	require.Len(t, items, 2)
+	assert.Equal(t, "更新后的原文", items[0]["content"])
+	assert.Equal(t, "Translated title", items[1]["content"])
+	assert.Equal(t, "Translated body", items[1]["extra"])
+	assert.Equal(t, "en", items[1]["locale"])
+	assert.NotContains(t, items[1], "translations")
+}

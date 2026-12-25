@@ -152,22 +152,38 @@ func GetStatus(c *gin.Context) {
 		data["api_info"] = console_setting.GetApiInfo()
 	}
 	if cs.AnnouncementsEnabled {
-		announcements := console_setting.GetAnnouncements()
+		announcements := console_setting.GetAnnouncementsForLocale(c.Query("locale"))
 		if c.Query("announcement_view") == "header" {
 			popups := make([]map[string]interface{}, 0)
 			index := make([]map[string]interface{}, 0, len(announcements))
 			for _, item := range announcements {
 				if pinned, _ := item["pinned"].(bool); pinned {
-					popups = append(popups, item)
+					popup := make(map[string]interface{}, len(item))
+					for key, value := range item {
+						if key != "_source_content" && key != "_source_extra" {
+							popup[key] = value
+						}
+					}
+					popups = append(popups, popup)
 				}
 				entry := make(map[string]interface{})
 				if id, exists := item["id"]; exists && id != nil {
 					entry["id"] = id
 				} else {
-					for _, key := range []string{"publishDate", "content", "extra", "type"} {
+					for _, key := range []string{"publishDate", "type"} {
 						if value, ok := item[key]; ok {
 							entry[key] = value
 						}
+					}
+					if value, ok := item["_source_content"]; ok {
+						entry["content"] = value
+					} else {
+						entry["content"] = item["content"]
+					}
+					if value, ok := item["_source_extra"]; ok {
+						entry["extra"] = value
+					} else if value, ok := item["extra"]; ok {
+						entry["extra"] = value
 					}
 				}
 				if expiresAt, ok := item["expiresAt"]; ok {
@@ -178,7 +194,13 @@ func GetStatus(c *gin.Context) {
 			data["announcements"] = popups
 			data["announcement_index"] = index
 		} else {
-			data["announcements"] = announcements
+			publicAnnouncements := make([]map[string]interface{}, 0, len(announcements))
+			for _, item := range announcements {
+				delete(item, "_source_content")
+				delete(item, "_source_extra")
+				publicAnnouncements = append(publicAnnouncements, item)
+			}
+			data["announcements"] = publicAnnouncements
 		}
 	}
 	// Add enabled custom OAuth providers
@@ -226,7 +248,7 @@ func GetAnnouncements(c *gin.Context) {
 	items := []map[string]interface{}{}
 	common.OptionMapRWMutex.RLock()
 	if console_setting.GetConsoleSetting().AnnouncementsEnabled {
-		items = console_setting.GetAnnouncements()
+		items = console_setting.GetAnnouncementsForLocale(c.Query("locale"))
 	}
 	common.OptionMapRWMutex.RUnlock()
 

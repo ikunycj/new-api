@@ -29,6 +29,7 @@ import { SidebarModulesSection } from '../maintenance/sidebar-modules-section'
 import type { SiteSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
 import { PublicSiteFilesSection } from './public-site-files-section'
+import { TranslationCenterSection } from './translation-center-section'
 
 const SITE_SECTIONS = [
   {
@@ -67,6 +68,11 @@ const SITE_SECTIONS = [
         enabled={settings['console_setting.announcements_enabled']}
       />
     ),
+  },
+  {
+    id: 'translations',
+    titleKey: 'Translation center',
+    build: () => <TranslationCenterSection />,
   },
   {
     id: 'header-navigation',

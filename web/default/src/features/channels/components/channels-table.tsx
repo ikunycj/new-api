@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/tooltip'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { toContentLocale } from '@/i18n/languages'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -108,7 +109,8 @@ function isDisabledChannelRow(channel: Channel) {
 }
 
 export function ChannelsTable() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const userId = useAuthStore((state) => state.auth.user?.id)
   const {
     enableTagMode,
@@ -238,8 +240,8 @@ export function ChannelsTable() {
 
   // Fetch groups for filter
   const { data: groupsData } = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',

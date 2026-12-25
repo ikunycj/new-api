@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
 
+import { toContentLocale } from '@/i18n/languages'
 import { api, type ApiRequestConfig } from '@/lib/api'
 import type { PricingGroupTag } from '@/lib/group-tags'
 
@@ -728,7 +729,7 @@ export async function getOllamaVersion(
 /**
  * Get pricing groups available for channel access.
  */
-export async function getPricingGroups(): Promise<{
+export async function getPricingGroups(locale?: string): Promise<{
   success: boolean
   message?: string
   data?: string[]
@@ -736,7 +737,11 @@ export async function getPricingGroups(): Promise<{
   group_remarks?: Record<string, string>
   group_tags?: Record<string, PricingGroupTag[]>
 }> {
-  const res = await api.get('/api/group/pricing-groups')
+  const contentLocale =
+    locale || toContentLocale(i18next.resolvedLanguage || i18next.language)
+  const res = await api.get('/api/group/pricing-groups', {
+    params: { locale: contentLocale },
+  })
   return res.data
 }
 

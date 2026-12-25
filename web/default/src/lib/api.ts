@@ -17,8 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import axios, { type AxiosRequestConfig } from 'axios'
-import { t } from 'i18next'
+import i18next, { t } from 'i18next'
 
+import { toContentLocale } from '@/i18n/languages'
 import type { PricingGroupTag } from '@/lib/group-tags'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -239,7 +240,7 @@ export async function getUserModels(group?: string): Promise<{
 }
 
 // Get user groups with remarks and ratios
-export async function getUserGroups(): Promise<{
+export async function getUserGroups(locale?: string): Promise<{
   success: boolean
   message?: string
   data?: Record<
@@ -254,7 +255,11 @@ export async function getUserGroups(): Promise<{
     }
   >
 }> {
-  const res = await api.get('/api/user/self/groups')
+  const contentLocale =
+    locale || toContentLocale(i18next.resolvedLanguage || i18next.language)
+  const res = await api.get('/api/user/self/groups', {
+    params: { locale: contentLocale },
+  })
   return res.data
 }
 
@@ -265,7 +270,10 @@ export async function getUserGroups(): Promise<{
 // Get system status
 export async function getStatus() {
   const res = await api.get('/api/status', {
-    params: { announcement_view: 'header' },
+    params: {
+      announcement_view: 'header',
+      locale: toContentLocale(i18next.resolvedLanguage || i18next.language),
+    },
   })
   return res.data?.data as Record<string, unknown>
 }

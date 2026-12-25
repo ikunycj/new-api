@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 
 import { DataTablePage, useDataTable } from '@/components/data-table'
 import { getPricingGroups } from '@/features/channels/api'
+import { toContentLocale } from '@/i18n/languages'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 
@@ -40,7 +41,8 @@ import { useModels } from './models-provider'
 const route = getRouteApi('/_authenticated/models/$section')
 
 export function ModelsTable() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const { selectedVendor } = useModels()
   const isMobile = useMediaQuery('(max-width: 640px)')
 
@@ -83,8 +85,8 @@ export function ModelsTable() {
     queryFn: () => getVendors({ page_size: 1000 }),
   })
   const { data: pricingGroupsData } = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     staleTime: 0,
   })
 

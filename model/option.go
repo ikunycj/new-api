@@ -363,7 +363,7 @@ func loadOptionsFromDatabase() error {
 		return err
 	}
 	publishPricingGroups(configuration, values)
-	return nil
+	return RefreshContentTranslationCache()
 }
 
 func SyncOptions(frequency int) {

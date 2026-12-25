@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { getGroupStatus } from '@/features/channel-monitors/api'
 import { getPricingGroups } from '@/features/channels/api'
 import { useIsAdmin } from '@/hooks/use-admin'
+import { toContentLocale } from '@/i18n/languages'
 import { getUserGroups } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -39,7 +40,7 @@ const choiceClass =
   'flex h-[30px] min-w-0 items-center justify-center rounded-md text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-card aria-pressed:shadow-sm pointer-coarse:h-10'
 
 export function PerformanceHealthPanel() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const periods = [
     { hours: 24, label: t('24 hours') },
     { hours: 168, label: t('7 days') },
@@ -48,16 +49,17 @@ export function PerformanceHealthPanel() {
   const [windowHours, setWindowHours] = useState<number>(24)
   const [layout, setLayout] = useState<'cards' | 'list'>('cards')
   const userId = useAuthStore((state) => state.auth.user?.id)
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const isAdmin = useIsAdmin()
   const userGroupsQuery = useQuery({
-    queryKey: ['user-groups', userId],
-    queryFn: getUserGroups,
+    queryKey: ['user-groups', userId, contentLocale],
+    queryFn: () => getUserGroups(contentLocale),
     enabled: !isAdmin,
     staleTime: 0,
   })
   const pricingGroupsQuery = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     enabled: isAdmin,
     staleTime: 0,
   })

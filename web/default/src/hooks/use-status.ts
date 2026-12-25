@@ -17,9 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
+import i18next from 'i18next'
 import { useEffect, useState } from 'react'
 
 import type { SystemStatus } from '@/features/auth/types'
+import { toContentLocale } from '@/i18n/languages'
 import { getStatus } from '@/lib/api'
 import { getInitialSiteTheme, getPublicBootstrap } from '@/lib/public-bootstrap'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -56,9 +58,10 @@ export function useStatus(options?: {
   const hasBootstrapStatus = !!getPublicBootstrap()?.status
   const [networkEnabled, setNetworkEnabled] = useState(!hasBootstrapStatus)
   const refreshAfterHydration = options?.refreshAfterHydration === true
+  const locale = toContentLocale(i18next.resolvedLanguage || i18next.language)
   const setLoading = useSystemConfigStore((state) => state.setLoading)
   const { data, dataUpdatedAt, isLoading, error } = useQuery({
-    queryKey: ['status'],
+    queryKey: ['status', locale],
     queryFn: async () => {
       const status = await getStatus()
       try {

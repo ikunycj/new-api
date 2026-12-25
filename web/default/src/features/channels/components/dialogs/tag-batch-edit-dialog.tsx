@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
+import { toContentLocale } from '@/i18n/languages'
 import { MultiSelect } from '@/components/multi-select'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -51,7 +52,8 @@ export function TagBatchEditDialog({
   open,
   onOpenChange,
 }: TagBatchEditDialogProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const { currentTag } = useChannels()
   const queryClient = useQueryClient()
   const [isLoading, setIsLoading] = useState(false)
@@ -65,8 +67,8 @@ export function TagBatchEditDialog({
 
   // Fetch available groups
   const { data: groupsData, isLoading: isLoadingGroups } = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     staleTime: Infinity,
     gcTime: 0,
     refetchOnMount: 'always',

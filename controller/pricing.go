@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -71,6 +72,29 @@ func GetPricing(c *gin.Context) {
 	// default account group's configured visibility rather than the viewer's
 	// permissions or each model's currently enabled abilities.
 	usableGroup := access.PricingGroups(model.DefaultUserGroup, true)
+	locale := c.Query("locale")
+	if locale == "" {
+		locale = c.GetString(string(constant.ContextKeyLanguage))
+	}
+	if locale == "" {
+		locale = "en"
+	}
+	locale, err = model.NormalizeContentLocale(locale)
+	if err != nil {
+		common.ApiErrorMsg(c, "内容语言无效")
+		return
+	}
+	groupIDs := make([]int, 0, len(usableGroup))
+	for group := range usableGroup {
+		if id := ratio_setting.PricingGroupID(group); id > 0 {
+			groupIDs = append(groupIDs, id)
+		}
+	}
+	translations, err := model.GetPricingGroupTranslations(locale, groupIDs)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	groupRatio := ratio_setting.GetGroupRatioCopy()
 	groupRemarks := make(map[string]string)
 	groupLogoTypes := make(map[string]int, len(usableGroup))
@@ -80,11 +104,21 @@ func GetPricing(c *gin.Context) {
 			delete(groupRatio, group)
 			continue
 		}
-		usableGroup[group] = ratio_setting.GetPricingGroupDisplayNameOrName(group)
-		groupLogoTypes[group] = ratio_setting.GetPricingGroupLogoType(group)
+		displayName := ratio_setting.GetPricingGroupDisplayNameOrName(group)
+		groupRemark := ratio_setting.GetPricingGroupRemark(group)
 		groupTags[group] = ratio_setting.GetPricingGroupTags(group)
-		if remark := ratio_setting.GetPricingGroupRemark(group); remark != "" {
-			groupRemarks[group] = remark
+		if id := ratio_setting.PricingGroupID(group); id > 0 {
+			if translated, ok := translations[id]; ok {
+				displayName = translated.Name
+				if translated.Description != "" {
+					groupRemark = translated.Description
+				}
+			}
+		}
+		usableGroup[group] = displayName
+		groupLogoTypes[group] = ratio_setting.GetPricingGroupLogoType(group)
+		if groupRemark != "" {
+			groupRemarks[group] = groupRemark
 		}
 	}
 

@@ -22,6 +22,7 @@ func mainSchemaModels() []any {
 		&PricingGroup{},
 		&PricingGroupTag{},
 		&PricingGroupTagBinding{},
+		&ContentTranslation{},
 		&PublicSiteFile{},
 		&PublicSiteDocumentImage{},
 		&Redemption{},
@@ -77,7 +78,10 @@ func mainSchemaModels() []any {
 
 // CreateMainSchema installs the current business tables in an empty schema.
 func CreateMainSchema(db *gorm.DB) error {
-	return db.Migrator().CreateTable(mainSchemaModels()...)
+	if err := db.Migrator().CreateTable(mainSchemaModels()...); err != nil {
+		return err
+	}
+	return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_content_translation_source_locale ON content_translations (resource_type, resource_id, field) WHERE method = 'source'").Error
 }
 
 // MigrateMainSchema reconciles the current tables, columns, constraints and
@@ -120,9 +124,22 @@ func migrateMainSchema(tx *gorm.DB, canCreate bool) error {
 		if hasPresetOnlyColor {
 			return errors.New("请由数据库所有者离线升级 pricing_group_tags 的颜色约束")
 		}
-		return verifySchema(tx, mainSchemaModels())
+		if err := verifySchema(tx, mainSchemaModels()); err != nil {
+			return err
+		}
+		var hasSourceIndex bool
+		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'content_translations' AND indexname = 'idx_content_translation_source_locale')").Scan(&hasSourceIndex).Error; err != nil {
+			return err
+		}
+		if !hasSourceIndex {
+			return errors.New("请由数据库所有者离线升级，缺少索引 content_translations.idx_content_translation_source_locale")
+		}
+		return nil
 	}
 	if err := tx.AutoMigrate(mainSchemaModels()...); err != nil {
+		return err
+	}
+	if err := tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_content_translation_source_locale ON content_translations (resource_type, resource_id, field) WHERE method = 'source'").Error; err != nil {
 		return err
 	}
 	if hasPresetOnlyColor {

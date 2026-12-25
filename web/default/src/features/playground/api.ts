@@ -16,6 +16,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import i18next from 'i18next'
+
+import { toContentLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 
 import { API_ENDPOINTS } from './constants'
@@ -75,8 +78,12 @@ export async function getUserModels(group: string): Promise<ModelOption[]> {
 /**
  * Get user groups
  */
-export async function getUserGroups(): Promise<GroupOption[]> {
-  const res = await api.get(API_ENDPOINTS.USER_GROUPS)
+export async function getUserGroups(locale?: string): Promise<GroupOption[]> {
+  const contentLocale =
+    locale || toContentLocale(i18next.resolvedLanguage || i18next.language)
+  const res = await api.get(API_ENDPOINTS.USER_GROUPS, {
+    params: { locale: contentLocale },
+  })
   const { data } = res
 
   if (!data.success || !data.data) {

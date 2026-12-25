@@ -1,5 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 
+import { toContentLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 
 import type { AnnouncementItem } from '../types'
@@ -12,8 +14,10 @@ interface AnnouncementPage {
 }
 
 export function useAnnouncementPages(enabled: boolean, pageSize = 10) {
+  const { i18n } = useTranslation()
+  const locale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   return useInfiniteQuery({
-    queryKey: ['announcement-pages', pageSize],
+    queryKey: ['announcement-pages', pageSize, locale],
     enabled,
     initialPageParam: 1,
     queryFn: async ({ pageParam, signal }) => {
@@ -22,7 +26,7 @@ export function useAnnouncementPages(enabled: boolean, pageSize = 10) {
         data: AnnouncementPage
         message?: string
       }>('/api/announcements', {
-        params: { p: pageParam, page_size: pageSize },
+        params: { p: pageParam, page_size: pageSize, locale },
         signal,
         skipErrorHandler: true,
       })

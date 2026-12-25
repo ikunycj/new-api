@@ -38,6 +38,7 @@ import {
 } from '@/features/admin-console/cache-trend'
 import { formatChannelDisplayName } from '@/features/admin-console/channel-display'
 import { getPricingGroups } from '@/features/channels/api'
+import { toContentLocale } from '@/i18n/languages'
 import { processChartData } from '@/features/dashboard/lib'
 import type {
   ConsoleChartRange,
@@ -69,7 +70,8 @@ interface UsageTooltipItem {
 }
 
 export function DimensionUsageChart(props: DimensionUsageChartProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const contentLocale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   const { resolvedTheme } = useTheme()
   const { customization } = useThemeCustomization()
   const chartRadius = useThemeRadiusPx(
@@ -82,8 +84,8 @@ export function DimensionUsageChart(props: DimensionUsageChartProps) {
     (typeof import('@visactor/vchart'))['ThemeManager'] | null
   >(null)
   const pricingGroupsQuery = useQuery({
-    queryKey: ['pricing-groups'],
-    queryFn: getPricingGroups,
+    queryKey: ['pricing-groups', contentLocale],
+    queryFn: () => getPricingGroups(contentLocale),
     enabled: props.dimension === 'group',
     staleTime: Infinity,
     gcTime: 0,

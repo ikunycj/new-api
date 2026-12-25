@@ -132,13 +132,13 @@ for (const role of [ROLE.USER, ROLE.ADMIN]) {
       ['group-status', 1],
       [{ ...monitor, id: 41, pricing_group: '6', can_test: false }, monitor]
     )
-    client.setQueryData(['pricing-groups'], {
+    client.setQueryData(['pricing-groups', 'zh-CN'], {
       success: true,
       display_names: { '6': '隐藏分组', '7': '通用组' },
       group_tags: { '7': tags },
       group_remarks: { '6': '隐藏说明', '7': '管理员目录说明' },
     })
-    client.setQueryData(['user-groups', 1], {
+    client.setQueryData(['user-groups', 1, 'zh-CN'], {
       success: true,
       data: {
         '6': { desc: '隐藏分组', remark: '隐藏说明' },
