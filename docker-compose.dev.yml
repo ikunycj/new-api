@@ -1,9 +1,8 @@
 # Frontend Development - Backend built from local source
 #
 # Usage:
-#   1. Only on an empty database, run make dev-db-init once.
-#   2. make dev
-#   3. Open http://localhost:5173 (Rsbuild dev server, API auto-proxied to :3000)
+#   1. make dev
+#   2. Open http://localhost:5173 (Rsbuild dev server, API auto-proxied to :3000)
 #
 # Rebuild backend after Go code changes:
 #   docker compose -f docker-compose.dev.yml up -d --build new-api
@@ -63,7 +62,7 @@ services:
     networks:
       - dev-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U root -d new-api"]
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
       timeout: 3s
       retries: 5

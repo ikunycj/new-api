@@ -1,6 +1,5 @@
 # New API with PostgreSQL and Redis
-# On an empty database, follow the steps in README.md to run /db-init once.
-# Start services with docker compose up -d after initialization.
+# Start with docker compose up -d --build. The master initializes an empty schema.
 
 services:
   new-api:
@@ -38,8 +37,10 @@ services:
 #      - UMAMI_SCRIPT_URL=https://analytics.umami.is/script.js  # Umami 脚本 URL，默认为官方地址 (Umami Script URL, defaults to official URL)
 
     depends_on:
-      - redis
-      - postgres
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     networks:
       - new-api-network
     healthcheck:
@@ -68,6 +69,11 @@ services:
       - pg_data:/var/lib/postgresql/data
     networks:
       - new-api-network
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 5
 #    ports:
 #      - "5432:5432"  # Uncomment if you need to access PostgreSQL from outside Docker
 

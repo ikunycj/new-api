@@ -324,13 +324,17 @@ func InitResources() error {
 		common.FatalLog("failed to initialize database: " + err.Error())
 		return err
 	}
-	if common.IsMasterNode {
-		common.SysLog("database schema checks started")
-		if err := model.MigrateMainSchema(model.DB); err != nil {
-			return fmt.Errorf("failed to migrate main database: %w", err)
-		}
-		common.SysLog("main database schema ready")
+	if err = model.InitLogDB(); err != nil {
+		return err
 	}
+	mode := model.SchemaVerify
+	if common.IsMasterNode {
+		mode = model.SchemaMigrate
+	}
+	if err := model.PrepareDatabase(model.DB, model.LOG_DB, mode, authz.SeedBuiltInRoles); err != nil {
+		return fmt.Errorf("failed to prepare database: %w", err)
+	}
+	common.SysLog("main and log database schemas ready")
 	if err = authz.Init(model.DB); err != nil {
 		common.FatalLog("failed to initialize authorization: " + err.Error())
 		return err
@@ -348,17 +352,6 @@ func InitResources() error {
 	// 清理旧的磁盘缓存文件
 	common.CleanupOldCacheFiles()
 
-	// Initialize SQL Database
-	err = model.InitLogDB()
-	if err != nil {
-		return err
-	}
-	if common.IsMasterNode {
-		if err := model.MigrateLogSchema(model.LOG_DB); err != nil {
-			return fmt.Errorf("failed to migrate log database: %w", err)
-		}
-		common.SysLog("log database schema ready")
-	}
 	// Initialize Redis
 	err = common.InitRedisClient()
 	if err != nil {

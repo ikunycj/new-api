@@ -17,7 +17,7 @@ cd default
 bun run build
 ```
 
-首次使用空库时，先按下文完成数据库初始化。后端从仓库根目录启动。
+确认 PostgreSQL 可用后，从仓库根目录启动后端。单机首次启动会[自动初始化空库](#空库初始化与发布检查)。
 
 ```bash
 go run main.go
@@ -39,13 +39,13 @@ bun run dev
 
 ### 空库初始化与发布检查
 
-服务要求 PostgreSQL。新建空库时，向独立建库进程提供 `SQL_DSN` 和业务时区 `TZ`。分库部署还需提供 `LOG_SQL_DSN`。省略日志库连接时复用主库。在仓库根目录执行一次以下命令，命令不会加载本地 `.env`。
+配置 PostgreSQL 主库 `SQL_DSN` 和业务时区 `TZ`。默认复用主库保存日志，分库时另设 `LOG_SQL_DSN`。
 
-```bash
-go run ./cmd/db-init
-```
+- **单机**直接启动。主节点在当前 schema 内没有普通表时自动建表、建索引，写入默认用户组、定价分组、调度策略、内置角色、权限和统计起点。首个管理员通过站点设置创建。新站点的文档目录为空，管理员可在后台[发布文档和图片](../development/frontend-docs.md)。
+- **多实例**先启动主节点，确认 `/api/status` 正常后，再启动共享同一套库的从节点（`NODE_TYPE=slave`）。从节点取得迁移锁后只校验结构。若从节点先取得锁且数据库尚未就绪，启动会失败，主节点完成后重启该从节点。
+- **主库和日志库分开配置**时，只有两个目标 schema 都没有普通表才会自动初始化。仅一边为空时服务拒绝启动，请先核对目标库和 schema。省略 `LOG_SQL_DSN` 时共用一个事务。显式配置时先提交日志库，再提交主库，部分失败后需核对两边。
 
-初始化负责创建当前表、索引、默认用户组、内置权限和统计进度。首个管理员通过站点设置创建。新站点的文档目录为空，管理员可在后台[发布文档和图片](../development/frontend-docs.md)。重复执行建库会报错，定价配置转换和历史用量切换按[存量环境切换流程](../design/database-usage-design.md)离线处理。分库时两个事务独立提交，部分失败后需同时核对两边。
+需要分离建库和运行权限时，可由所有者提前执行 `go run ./cmd/db-init` 或镜像中的 `/db-init`。命令只读取进程环境，不加载本地 `.env`，只接受全新空库，重复执行会报错。
 
 主节点对主库和日志库分别检查当前 schema 的 `CREATE` 权限。具备该权限的账号沿用自动迁移，还需有改表、建索引权限。无此权限时，由所有者在停写并验证可恢复备份后离线升级，给运行账号授予业务表读写及所需的序列权限。启动时保留离线切换检查，核对模型列可见性、主键、声明的索引、唯一约束和检查约束，缺项即停止。字段类型、默认值、索引具体表达式和实际写入权限仍须在发布演练中核对。
 
@@ -67,7 +67,7 @@ go run ./cmd/db-init
 
 部署官方发行版时，使用上游仓库的 `docker-compose.yml`，配置 PostgreSQL 和 Redis 密码及 `SESSION_SECRET` 后执行 `docker compose up -d`。官方模板同时启动 New API、PostgreSQL 和 Redis，生产环境应从官方 Releases 选定镜像版本。[New API 官方 Docker Compose 指南](https://docs.newapi.ai/en/docs/installation/deployment-methods/docker-compose-installation)
 
-运行当前分支的代码时，使用本仓库根目录的 `docker-compose.yml` 从源码构建镜像。首次部署空库时，等待 PostgreSQL 就绪，再通过 `docker compose run --rm --no-deps --entrypoint /db-init new-api` 初始化，成功后启动服务。根目录的 `docker-compose.yml` 和 `docker-compose.dev.yml` 均支持通过 `GENERATE_DEFAULT_TOKEN=true` 为账号密码注册的新用户创建初始 API 密钥。[README 的 Compose 步骤](../../README.md#docker-compose完整本地服务)
+在本地运行当前分支时，从本仓库根目录执行 `docker compose up -d --build`。Compose 等待 PostgreSQL 就绪后启动应用，主节点自动初始化空库。根目录的 `docker-compose.yml` 和 `docker-compose.dev.yml` 均支持通过 `GENERATE_DEFAULT_TOKEN=true` 为账号密码注册的新用户创建初始 API 密钥。[README 的 Compose 步骤](../../README.md#docker-compose完整本地服务)
 
 在「系统管理 → 计费与支付 → 用户初始值」中，可以通过「默认 API 分组」为自动创建的初始密钥添加多个定价分组，并调整优先顺序。默认选项为「跟随用户分组」。
 

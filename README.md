@@ -74,14 +74,10 @@ SESSION_SECRET=replace-with-a-stable-random-secret
 CRYPTO_SECRET=replace-with-another-stable-random-secret
 ```
 
-不要把真实密钥提交到 Git。首次使用空库时，先构建镜像并等待 PostgreSQL 就绪。`/db-init` 只在新库运行一次。主节点每次启动会自动补齐当前模型的结构性迁移，定价配置转换和历史用量切换仍参照[离线切换流程](docs/design/database-usage-design.md)。
+不要把真实密钥提交到 Git。直接启动完整服务，Compose 会等待 PostgreSQL 就绪。单机或主节点首次启动时自动初始化空库，后续启动时按权限升级或校验表结构。多实例先启动主节点，再启动从节点。旧版定价配置转换和历史用量切换仍参照[离线切换流程](docs/design/database-usage-design.md)。
 
 ```bash
-docker compose build new-api
-docker compose up -d postgres redis
-docker compose exec postgres pg_isready
-docker compose run --rm --no-deps --entrypoint /db-init new-api
-docker compose up -d new-api
+docker compose up -d --build
 ```
 
 打开 <http://localhost:3000>。查看状态和日志：
@@ -123,7 +119,7 @@ bun run build
 cd ../..
 ```
 
-全新空库按[初始化说明](./docs/deployment/README.md#空库初始化与发布检查)向进程注入连接配置并执行一次 `go run ./cmd/db-init`。随后启动后端，默认地址为 `http://127.0.0.1:3000`。
+从仓库根目录启动后端，默认地址为 `http://127.0.0.1:3000`。首次启动可直接使用空库。分库、低权限账号和多实例部署见[初始化与发布检查](./docs/deployment/README.md#空库初始化与发布检查)。
 
 ```bash
 go run main.go
@@ -143,8 +139,6 @@ Rsbuild 会把 `/api`、`/mj` 和 `/pg` 请求代理到本地 Go 服务。前端
 该方式让 Docker 运行 PostgreSQL、Redis 和后端，前端仍在本机运行，适合前端开发和接口联调：
 
 ```bash
-# 仅在开发环境首次使用空库时执行
-make dev-db-init
 make dev-api
 cd web
 bun install --frozen-lockfile
@@ -168,7 +162,7 @@ docker compose -f docker-compose.dev.yml down
 
 | 命令 | 作用 |
 | --- | --- |
-| `make dev-db-init` | 构建后端并初始化空的 Docker 开发库，仅首次执行 |
+| `make dev-db-init` | 可选，单独初始化空的 Docker 开发库，非空库会报错 |
 | `make dev-api` | 启动 Docker 开发后端、PostgreSQL 和 Redis |
 | `make dev-api-rebuild` | 重建并启动开发后端 |
 | `make start-api` | 本机启动 Go 后端 |

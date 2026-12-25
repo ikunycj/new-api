@@ -1,6 +1,7 @@
 package model
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -13,6 +14,82 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
+
+func TestPrepareDatabaseStartupPostgres(t *testing.T) {
+	for _, split := range []bool{false, true} {
+		t.Run(fmt.Sprintf("split=%t", split), func(t *testing.T) {
+			setupUsageDatabases(t, split)
+			seed := func(tx *gorm.DB) error {
+				return tx.Create(&AuthzRole{Key: "admin", Name: "Admin", Enabled: true}).Error
+			}
+			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, seed), "先启动主节点")
+			assert.False(t, DB.Migrator().HasTable(&UserGroup{}))
+			assert.False(t, LOG_DB.Migrator().HasTable(&Log{}))
+
+			// Two processes may reach the same empty installation together.
+			results := make(chan error, 2)
+			for range 2 {
+				go func() { results <- PrepareDatabase(DB, LOG_DB, SchemaMigrate, seed) }()
+			}
+			first, second := <-results, <-results
+			require.NoError(t, first)
+			require.NoError(t, second)
+			require.NoError(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, seed))
+			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaCreate, seed), "仅适用于空库")
+			var users, pricing []string
+			require.NoError(t, DB.Model(&UserGroup{}).Pluck("name", &users).Error)
+			assert.Equal(t, []string{DefaultUserGroup}, users)
+			require.NoError(t, DB.Model(&PricingGroup{}).Order("id").Pluck("name", &pricing).Error)
+			assert.Equal(t, []string{"default", "vip", "svip"}, pricing)
+			var before, after usageProgress
+			require.NoError(t, LOG_DB.First(&before, 1).Error)
+			assert.Positive(t, before.FromAt)
+			assert.Equal(t, before.FromAt, before.UntilAt)
+
+			// Even an owner connection must not apply DDL in slave mode.
+			require.NoError(t, DB.Model(&AuthzRole{}).Where("key = ?", "admin").Update("enabled", false).Error)
+			require.NoError(t, DB.Exec("ALTER TABLE subscription_orders DROP COLUMN payment_currency").Error)
+			require.NoError(t, LOG_DB.Exec("DROP INDEX idx_usage_span").Error)
+			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, seed), "payment_currency")
+			assert.False(t, DB.Migrator().HasColumn(&SubscriptionOrder{}, "payment_currency"))
+			assert.False(t, LOG_DB.Migrator().HasIndex(&UsageEvent{}, "idx_usage_span"))
+			require.NoError(t, PrepareDatabase(DB, LOG_DB, SchemaMigrate, seed))
+			require.NoError(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, seed))
+			var role AuthzRole
+			require.NoError(t, DB.Where("key = ?", "admin").First(&role).Error)
+			assert.False(t, role.Enabled)
+			require.NoError(t, LOG_DB.First(&after, 1).Error)
+			assert.Equal(t, before, after)
+		})
+	}
+}
+
+func TestPrepareDatabaseRejectsPartialInstallationPostgres(t *testing.T) {
+	setupUsageDatabases(t, true)
+	seed := func(*gorm.DB) error { return errors.New("role seed failed") }
+	require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaMigrate, seed), "role seed failed")
+	assert.False(t, DB.Migrator().HasTable(&PricingGroup{}))
+	assert.False(t, LOG_DB.Migrator().HasTable(&usageProgress{}))
+	require.NoError(t, CreateMainSchema(DB))
+	require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaMigrate, seed), "只有一方为空")
+	assert.False(t, LOG_DB.Migrator().HasTable(&usageProgress{}))
+}
+
+func TestPrepareDatabasePreservesIncompleteLogStorePostgres(t *testing.T) {
+	for _, split := range []bool{false, true} {
+		t.Run(fmt.Sprintf("split=%t", split), func(t *testing.T) {
+			setupUsageDatabases(t, split)
+			require.NoError(t, CreateMainSchema(DB))
+			require.NoError(t, LOG_DB.Exec("CREATE TABLE usage_events (event_id text PRIMARY KEY)").Error)
+			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, nil), "离线用量切换")
+			require.NoError(t, DB.Exec("ALTER TABLE subscription_orders DROP COLUMN payment_currency").Error)
+			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaMigrate, nil), "离线用量切换")
+			assert.False(t, DB.Migrator().HasColumn(&SubscriptionOrder{}, "payment_currency"))
+			assert.True(t, LOG_DB.Migrator().HasTable("usage_events"))
+			assert.False(t, LOG_DB.Migrator().HasTable(&usageProgress{}))
+		})
+	}
+}
 
 func TestMigrateMainSchemaRequiresPricingDataCutover(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &Option{})
@@ -44,6 +121,10 @@ func TestMigrateSchemaWithRestrictedRuntimeRole(t *testing.T) {
 	require.NoError(t, tx.Exec("SET LOCAL ROLE "+role).Error)
 	require.NoError(t, MigrateMainSchema(tx))
 	require.NoError(t, MigrateLogSchema(tx))
+	require.NoError(t, tx.SavePoint("before_missing_progress").Error)
+	require.NoError(t, tx.Delete(&usageProgress{}, 1).Error)
+	require.ErrorContains(t, MigrateLogSchema(tx), "usage_progress")
+	require.NoError(t, tx.RollbackTo("before_missing_progress").Error)
 
 	require.NoError(t, tx.Exec("RESET ROLE").Error)
 	require.NoError(t, tx.Exec("ALTER TABLE usage_events DROP CONSTRAINT usage_events_pkey").Error)

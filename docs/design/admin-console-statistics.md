@@ -93,7 +93,7 @@ psql -X -d "$LOG_DB" -v cutover="$CUTOVER" -v apply=on -f scripts/migrate-usage-
 
 按次模式的估算成本为成功 API 请求次数乘渠道单次扣费（人民币），与渠道价格倍率无关。一次请求生成多张图片也只计一次。异步任务在成功提交时计一次，后续差额结算不重复计数。
 
-新库由 `db-init` 创建单价字段。已有环境若缺少该字段，在部署前按[存量库切换流程](database-usage-design.md)停写并确认备份可恢复，再在主库执行以下升级。原有渠道的充值方式保持不变，启用按次模式时需填写正数单价。
+新库初始化时自动创建单价字段。已有环境若缺少该字段，在部署前按[存量库切换流程](database-usage-design.md)停写并确认备份可恢复，再在主库执行以下升级。原有渠道的充值方式保持不变，启用按次模式时需填写正数单价。
 
 ```sql
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS price_per_request_cny double precision NOT NULL DEFAULT 0;
