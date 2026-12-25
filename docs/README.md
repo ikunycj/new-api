@@ -18,6 +18,7 @@
 | [自动探测](channel/probes.md) | 探测周期、任务租约、禁用与恢复 |
 | [错误码与故障转移](channel/error-code-routing.md) | 分组预算、渠道重试、错误来源和稳定错误码 |
 | [动态调度设计](design/pricing-group-dynamic-routing-strategy-design.md) | 策略目标、评分与候选池；实施状态和后续增强见文首说明 |
+| [定价分组内渠道调度设计方案](design/channel-routing-optimization.md) | 待实施。由数据库策略控制渠道准入、成本与性能权衡、新会话分流及对话粘性 |
 
 ## 计费与接口
 

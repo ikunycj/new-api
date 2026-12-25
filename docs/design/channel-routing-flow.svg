@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="938" viewBox="0 0 920 938" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">分组内渠道调度流程</title>
+  <desc id="desc">策略或指标更新时生成渠道评分、排序和基础份额快照。请求先检查可复用绑定，合格时直接复用并跳过全量评分。新会话从快照取分并结合实时状态计算份额。近十五分钟指标使用三个五分钟统计桶。</desc>
+  <defs>
+    <style>
+      text { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; text-anchor: middle; fill: #172e40; font-size: 20px }
+      .title { font-size: 29px; font-weight: 700 }
+      .heading { font-size: 23px; font-weight: 600 }
+      .detail { font-size: 18px; fill: #42596a }
+      .bold { font-weight: 600 }
+      .green { fill: #076756 }
+      .blue { fill: #174ea6 }
+      .red { fill: #963b28 }
+      .line { fill: none; stroke: #637888; stroke-width: 2.4; stroke-linejoin: round; marker-end: url(#arrow) }
+    </style>
+    <marker id="arrow" orient="auto" markerWidth="10" markerHeight="12" refX="9" refY="6" markerUnits="userSpaceOnUse">
+      <path fill="#637888" d="M0 0 10 6 0 12Z"/>
+    </marker>
+  </defs>
+  <rect width="920" height="938" fill="#fafcfe"/>
+  <text x="460" y="44" class="title">组内渠道如何分流</text>
+  <text x="460" y="76" class="detail">指标或策略更新时计算快照 · 15 分钟统计窗按 5 分钟粒度刷新</text>
+  <rect x="22" y="120" width="126" height="52" rx="26" fill="#19384c"/>
+  <text x="85" y="153" class="bold" style="fill:white">收到请求</text>
+  <path d="M148 146H198" class="line"/>
+  <rect x="202" y="100" width="478" height="92" rx="8" fill="white" stroke="#99adbb" stroke-width="1.5"/>
+  <text x="441" y="136" class="heading">读取版本化的分组调度快照</text>
+  <text x="441" y="168" class="detail">指标刷新时已计算评分、顺序和健康基础份额</text>
+  <path d="M680 146H746" class="line"/>
+  <rect x="750" y="106" width="148" height="80" rx="8" fill="#fff2ea" stroke="#e8b59e"/>
+  <text x="824" y="139" class="red bold">无可用渠道</text>
+  <text x="824" y="166" class="red detail">本组不发送</text>
+  <path d="M441 192V240" class="line"/>
+  <text x="511" y="223" class="detail">有可用渠道</text>
+  <path d="M227 278 265 244H617L655 278 617 312H265Z" fill="#e8eff4" stroke="#96aebb" stroke-width="1.5"/>
+  <text x="441" y="286" class="heading">这段对话有可复用的原渠道吗？</text>
+  <path d="M227 278H180V354" class="line"/>
+  <path d="M655 278H674V354" class="line"/>
+  <text x="146" y="333" class="green bold">有</text>
+  <text x="720" y="333" class="blue bold">没有</text>
+
+  <rect x="22" y="358" width="316" height="194" rx="8" fill="#e8f7f2" stroke="#72b8a9" stroke-width="1.5"/>
+  <text x="180" y="400" class="green heading">校验后直接复用</text>
+  <text x="180" y="444" class="bold">上次走 C，这次仍走 C</text>
+  <text x="180" y="483" class="detail">仍合格、有实时名额即可使用</text>
+  <text x="180" y="515" class="detail">跳过全组评分和新会话轮询</text>
+
+  <rect x="366" y="358" width="532" height="194" rx="8" fill="#edf4ff" stroke="#87aeee" stroke-width="1.5"/>
+  <text x="632" y="393" class="blue heading">用快照分数，结合实时状态算份额</text>
+  <text x="632" y="426" class="detail">A 94 分，B 90 分，C 70 分，分流宽度 10 分</text>
+  <text x="450" y="470" class="detail">正常分配</text>
+  <text x="450" y="519" class="detail">A 减半</text>
+  <g transform="translate(520 446)">
+    <rect width="245" height="34" fill="#245bb0"/>
+    <rect x="245" width="105" height="34" fill="#8b5311"/>
+    <rect y="49" width="122.5" height="34" fill="#245bb0"/>
+    <rect y="49" x="122.5" width="227.5" height="34" fill="#8b5311"/>
+    <text x="122.5" y="24" class="bold" style="fill:white">A 70%</text>
+    <text x="297.5" y="24" class="bold" style="fill:white">B 30%</text>
+    <text x="61.25" y="73" class="bold" style="fill:white">A 35%</text>
+    <text x="236.25" y="73" class="bold" style="fill:white">B 65%</text>
+  </g>
+  <path d="M180 552V621H234" class="line"/>
+  <path d="M713 552V621H686" class="line"/>
+  <rect x="238" y="583" width="444" height="76" rx="8" fill="#19384c"/>
+  <text x="460" y="614" class="heading" style="fill:white">确认名额，发送并记录结果</text>
+  <text x="460" y="643" class="detail" style="fill:#d6e8ef">成功后按规则更新绑定，失败先判断能否重试</text>
+  <path d="M460 659V720" class="line"/>
+  <text x="600" y="696" class="detail">每次上游尝试都提供反馈</text>
+  <rect x="22" y="724" width="876" height="182" rx="8" fill="white" stroke="#99adbb" stroke-width="1.5"/>
+  <text x="460" y="760" class="heading">更新后续请求的分配</text>
+  <path d="M300 779V888M620 779V888" stroke="#ccd7df"/>
+  <text x="161" y="804" class="green bold">运行稳定</text>
+  <text x="161" y="842" class="detail">700 / 1,000 并发</text>
+  <text x="161" y="873" class="detail">不因占用率扣分</text>
+  <text x="460" y="804" class="blue bold">限流或响应变慢</text>
+  <text x="460" y="842" class="detail">暂时减少新对话</text>
+  <text x="460" y="873" class="detail">持续 429 再限制发送速率</text>
+  <text x="759" y="804" class="red bold">严重异常</text>
+  <text x="759" y="842" class="detail">冷却期间暂停发送</text>
+  <text x="759" y="873" class="detail">试用成功后逐步恢复</text>
+</svg>

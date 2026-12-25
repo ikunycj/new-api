@@ -7,6 +7,7 @@
 | [全站动态内容多语言](content-localization.md) | 待实施。系统信息、分组、文档与公告共用选版和翻译流程，涵盖错误自查指南、图片复用与缓存 |
 | [控制台与渠道用量统计](admin-console-statistics.md) | 刻钟与自然日汇总、数据覆盖范围、利润口径和日志清理保护 |
 | [数据库初始化与用量架构](database-usage-design.md) | 当前实现、主库与日志库边界、离线导入、历史取舍和切换验证 |
+| [定价分组内渠道调度设计方案](channel-routing-optimization.md) | 待实施。八项评分、生成 TPS、会话粘性、上游限流与故障分流、策略预览、迁移和验收 |
 | [定价分组动态调度](pricing-group-dynamic-routing-strategy-design.md) | 首版设计及后续增强；实现核对入口见文首，具体字段以当前源码为准 |
 | [历史设计目录](../archive/README.md) | 已有实现、已被后续修改或以旧基线为前提的计费、返现、引导、性能和协议方案 |
 
