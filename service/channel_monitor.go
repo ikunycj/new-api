@@ -330,10 +330,14 @@ func runChannelMonitorIQTest(ctx context.Context, monitor *model.ChannelMonitor,
 	if err != nil {
 		return nil, channelMonitorIQTestError(err)
 	}
-	if channel == nil || !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
+	if channel == nil {
 		return nil, ErrChannelMonitorUserTestUnavailable
 	}
-	defer ReleaseChannelConcurrency(channel.Id)
+	lease, acquired := TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
+	if !acquired {
+		return nil, ErrChannelMonitorUserTestUnavailable
+	}
+	defer lease.Release()
 
 	// Neither a personal test nor a group preview is a shared health sample.
 	run, err := runner(context.WithValue(ctx, customMonitorTestKey{}, true), channel, monitor)
@@ -477,12 +481,13 @@ func runChannelMonitorCheck(parent context.Context, monitor *model.ChannelMonito
 				lastErr = fmt.Errorf("no enabled channel for pricing group %q and model %q", monitor.PricingGroup, monitor.TestModel)
 				break
 			}
-			if !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
+			lease, acquired := TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
+			if !acquired {
 				retryParam.ExcludeChannel(channel.Id)
 				continue
 			}
 			result.StatusCode, result.LatencyMs, lastErr = func() (int, int, error) {
-				defer ReleaseChannelConcurrency(channel.Id)
+				defer lease.Release()
 				return probe(ctx, channel, monitor)
 			}()
 			retryParam.MarkChannelAttempted(channel.Id)

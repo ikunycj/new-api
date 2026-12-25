@@ -20,7 +20,11 @@ func setupMidjourneyChannel(t *testing.T, channelID int, maxConcurrency int) {
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
 	common.MemoryCacheEnabled = true
 	channelConcurrencyStates.Delete(channelID)
-	require.NoError(t, model.DB.AutoMigrate(&model.Ability{}))
+	require.NoError(t, model.DB.AutoMigrate(
+		&model.Ability{},
+		&model.BillingGroupRoute{},
+		&model.BillingGroupChannel{},
+	))
 	require.NoError(t, model.DB.Where("id = ?", channelID).Delete(&model.Channel{}).Error)
 	require.NoError(t, model.DB.Create(&model.Channel{
 		Id:             channelID,
@@ -65,8 +69,9 @@ func TestDoMidjourneyHttpRequestFailsClosedWhenSelectedChannelIsMissing(t *testi
 func TestDoMidjourneyHttpRequestLeavesRoutingSelectionPendingWhenConcurrencyIsFull(t *testing.T) {
 	const channelID = 995001
 	setupMidjourneyChannel(t, channelID, 1)
-	require.True(t, TryAcquireChannelConcurrency(channelID, 1))
-	t.Cleanup(func() { ReleaseChannelConcurrency(channelID) })
+	lease, acquired := TryAcquireChannelConcurrency(channelID, 1)
+	require.True(t, acquired)
+	t.Cleanup(lease.Release)
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/mj/submit", nil)

@@ -172,10 +172,11 @@ func DoMidjourneyHttpRequest(c *gin.Context, timeout time.Duration, fullRequestU
 			logger.LogError(c, "selected Midjourney channel is no longer available")
 			return MidjourneyErrorWithStatusCodeWrapper(constant.MjErrorUnknown, "channel_unavailable", http.StatusServiceUnavailable), nullBytes, nil
 		}
-		if !TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency()) {
+		lease, acquired := TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
+		if !acquired {
 			return MidjourneyErrorWithStatusCodeWrapper(30, "channel_concurrency_limit", http.StatusTooManyRequests), nullBytes, nil
 		}
-		defer ReleaseChannelConcurrency(channel.Id)
+		defer lease.Release()
 	}
 	//var requestBody io.Reader
 	//requestBody = c.Request.Body
