@@ -76,14 +76,19 @@ export async function renderHome(locale: string): Promise<string> {
     defaultPreload: 'intent',
     defaultPreloadStaleTime: 0,
   })
-  await router.load()
-  initializePublicBootstrap()
+  try {
+    await router.load()
+    initializePublicBootstrap()
 
-  return renderToString(
-    <QueryClientProvider client={queryClient}>
-      <FontProvider>
-        <RouterProvider router={router} />
-      </FontProvider>
-    </QueryClientProvider>
-  )
+    return renderToString(
+      <QueryClientProvider client={queryClient}>
+        <FontProvider>
+          <RouterProvider router={router} />
+        </FontProvider>
+      </QueryClientProvider>
+    )
+  } finally {
+    // Each locale owns its query cache. Release its timers after rendering.
+    queryClient.clear()
+  }
 }
