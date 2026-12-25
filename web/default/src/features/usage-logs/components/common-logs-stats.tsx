@@ -25,8 +25,8 @@ import { formatLogQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import { getLogStats, getUserLogStats } from '../api'
-import { DEFAULT_LOG_STATS } from '../constants'
 import { buildApiParams } from '../lib/utils'
+import type { GetLogStatsResponse } from '../types'
 import { useLogsViewScope, useUsageLogsContext } from './usage-logs-provider'
 
 const route = getRouteApi('/_authenticated/usage-logs/$section')
@@ -48,14 +48,13 @@ function StatBadge(props: {
 }
 
 export function CommonLogsStats() {
-  const { t } = useTranslation()
   const { isAdminView: isAdmin } = useLogsViewScope()
   const searchParams = route.useSearch()
   const { sensitiveVisible } = useUsageLogsContext()
 
-  const { data: stats, isLoading } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ['usage-logs-stats', isAdmin, searchParams],
-    queryFn: async () => {
+    queryFn: () => {
       const params = buildApiParams({
         page: 1,
         pageSize: 1,
@@ -64,13 +63,7 @@ export function CommonLogsStats() {
         isAdmin,
       })
 
-      const result = isAdmin
-        ? await getLogStats(params)
-        : await getUserLogStats(params)
-
-      return result.success
-        ? result.data || DEFAULT_LOG_STATS
-        : DEFAULT_LOG_STATS
+      return isAdmin ? getLogStats(params) : getUserLogStats(params)
     },
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === isAdmin ? previousData : undefined,
@@ -94,33 +87,48 @@ export function CommonLogsStats() {
     )
   }
 
-  const hasCacheStats = (stats?.cache_input_tokens || 0) > 0
-  const cacheHitRate = hasCacheStats
-    ? `${(stats?.cache_hit_rate || 0).toFixed(1)}%`
-    : '-'
+  return (
+    <LogStatsBadges
+      result={isError ? undefined : data}
+      sensitiveVisible={sensitiveVisible}
+    />
+  )
+}
+
+export function LogStatsBadges(props: {
+  result?: GetLogStatsResponse
+  sensitiveVisible: boolean
+}) {
+  const { t } = useTranslation()
+  const stats = props.result?.data
+  if (!props.result?.success || !stats?.coverage) {
+    return (
+      <span className='text-muted-foreground text-xs'>
+        {t('Usage unavailable')}
+      </span>
+    )
+  }
+
+  const cacheHitRate =
+    stats.cache_input_tokens > 0 ? `${stats.cache_hit_rate.toFixed(1)}%` : '-'
 
   return (
     <div className='flex flex-wrap items-center gap-2'>
       <StatBadge
         label={t('Usage')}
-        value={sensitiveVisible ? formatLogQuota(stats?.quota || 0) : '••••'}
+        value={props.sensitiveVisible ? formatLogQuota(stats.quota) : '••••'}
         accent='bg-sky-500/70'
       />
-      <StatBadge
-        label={t('RPM')}
-        value={stats?.rpm || 0}
-        accent='bg-rose-500/65'
-      />
-      <StatBadge
-        label={t('TPM')}
-        value={stats?.tpm || 0}
-        accent='bg-slate-400/70'
-      />
+      <StatBadge label={t('RPM')} value={stats.rpm} accent='bg-rose-500/65' />
+      <StatBadge label={t('TPM')} value={stats.tpm} accent='bg-slate-400/70' />
       <StatBadge
         label={t('Cache hit rate')}
         value={cacheHitRate}
         accent='bg-emerald-500/70'
       />
+      {(stats.coverage.truncated || stats.coverage.has_incidents) && (
+        <span className='text-warning text-xs'>{t('Partial coverage')}</span>
+      )}
     </div>
   )
 }

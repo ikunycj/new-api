@@ -16,21 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-/** Upstream acquisition cost is already in CNY; never apply wallet FX here. */
 import i18next from 'i18next'
 
-export function formatChannelCostCNY(
+import { formatQuotaWithCurrency } from '@/lib/currency'
+
+export function formatChannelCostQuota(
   amount: number | null,
   locale?: Intl.LocalesArgument
 ): string {
   if (amount == null || !Number.isFinite(amount) || amount < 0) {
     return i18next.t('Estimate unavailable')
   }
-  return new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: 'CNY',
-    currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: amount >= 1 ? 2 : 4,
-  }).format(amount)
+  return formatQuotaWithCurrency(amount, {
+    locale,
+    digitsLarge: 2,
+    digitsSmall: 6,
+  })
 }

@@ -30,7 +30,7 @@ export interface ConsoleChartRange {
 
 export interface BalanceUsage {
   wallet_quota: number
-  official_usd?: number
+  official_quota?: number
 }
 
 export interface QuotaDataItem {

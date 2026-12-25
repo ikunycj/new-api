@@ -213,7 +213,9 @@ export function LogStatCards(props: LogStatCardsProps) {
     const adminData = props.adminData
     const adminStats = adminData.stats
     const unavailable =
-      adminStats?.performance.load_seconds === 0
+      adminStats &&
+      (!adminStats.coverage.performance_available ||
+        adminStats.performance.load_seconds === 0)
         ? t('Historical percentile --')
         : adminData.statsUnavailable
     const realtimeStats = adminData.realtimeStats

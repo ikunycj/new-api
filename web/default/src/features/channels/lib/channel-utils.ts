@@ -647,7 +647,7 @@ export function aggregateChannelsByTag(
         daily_tokens: 0,
         daily_cache_input_tokens: 0,
         daily_cache_read_tokens: 0,
-        daily_cost_cny: 0,
+        daily_cost_quota: 0,
         response_time: 0,
         balance: 0,
         test_time: 0,
@@ -681,6 +681,9 @@ export function aggregateChannelsByTag(
     if (channel.usage_coverage && tagRow.usage_coverage) {
       tagRow.usage_coverage = {
         ...tagRow.usage_coverage,
+        ...(channel.usage_coverage.cost_backfilled && {
+          cost_backfilled: true,
+        }),
         daily_partial:
           tagRow.usage_coverage.daily_partial ||
           channel.usage_coverage.daily_partial,
@@ -688,7 +691,7 @@ export function aggregateChannelsByTag(
     }
     for (const field of [
       'daily_tokens',
-      'daily_cost_cny',
+      'daily_cost_quota',
       'daily_cache_input_tokens',
       'daily_cache_read_tokens',
     ] as const) {

@@ -83,6 +83,7 @@ export interface AdminConsoleSystemLoad {
 
 export interface AdminConsoleCoverage {
   status: 'ready' | 'partial' | 'pending' | 'missing' | 'unavailable'
+  performance_available: boolean
   start: number
   end: number
   revision: number
@@ -109,7 +110,8 @@ export interface AdminConsoleStats {
   users: AdminConsoleUserStats
   tokens: AdminConsoleTokenStats
   net_quota: number
-  estimated_net_profit_cny: number | null
+  cost_backfilled?: boolean
+  estimated_net_profit_quota: number | null
   profit_unavailable_reason?: string
   revenue: AdminConsoleRevenueStats
   performance: AdminConsolePerformanceStats

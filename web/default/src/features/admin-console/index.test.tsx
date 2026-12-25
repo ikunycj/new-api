@@ -17,7 +17,8 @@ const walletEnd = walletStart + 3600
 
 async function renderOverview(
   coverage: Partial<AdminConsoleCoverage>,
-  lng = 'zh'
+  lng = 'zh',
+  performance = {}
 ) {
   const i18n = createInstance()
   await i18n.init({ lng, resources: { en, zh } })
@@ -34,7 +35,7 @@ async function renderOverview(
       },
       api_keys: { total: 15, enabled: 10, active: 0 },
       channels: { total: 2, enabled: 2, auto_disabled: 0, disabled: 0 },
-      performance: {},
+      performance,
       tokens: { total: 512, cache_hit_rate: null },
       requests: { success: 17, failed: 2 },
       net_quota: 400,
@@ -96,6 +97,21 @@ test('shows account totals without claiming a wallet or signup interval', async 
   assert.match(text, /钱包收入--待更新/)
   assert.ok(text.includes('新增用户--活跃 -- / 总共 121'))
   assert.doesNotMatch(text, /订单数|钱包与新增用户/)
+})
+
+test('shows average response time without zero percentiles after log expiry', async () => {
+  const text = await renderOverview(
+    {
+      status: 'partial',
+      start: walletStart,
+      end: walletEnd,
+      performance_available: false,
+    },
+    'en',
+    { average_response_seconds: 2, load_seconds: 3600 }
+  )
+  assert.match(text, /Average response time2.00 sHistorical percentile --/)
+  assert.doesNotMatch(text, /P50 0/)
 })
 
 test('retains trusted totals without presenting incomplete metrics as zero', async () => {

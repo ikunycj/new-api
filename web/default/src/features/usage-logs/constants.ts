@@ -21,26 +21,11 @@ For commercial licensing, please contact support@quantumnous.com
  */
 import type { StatusBadgeProps } from '@/components/status-badge'
 
-import type { LogStatistics, LogCategory } from './types'
+import type { LogCategory } from './types'
 
 // ============================================================================
 // Default Values
 // ============================================================================
-
-/**
- * Default log statistics when no data is available
- */
-export const DEFAULT_LOG_STATS: LogStatistics = {
-  quota: 0,
-  rpm: 0,
-  tpm: 0,
-  cache_input_tokens: 0,
-  cache_read_tokens: 0,
-  cache_write_tokens: 0,
-  cache_hit_requests: 0,
-  cache_eligible_requests: 0,
-  cache_hit_rate: 0,
-}
 
 /**
  * Default empty logs data

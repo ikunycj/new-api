@@ -225,7 +225,7 @@ function ConsoleCardGrid(props: {
     ? t('Update pending')
     : props.data.statsUnavailable
   const logStatus = props.data.statsUnavailable
-  const profit = stats?.estimated_net_profit_cny
+  const profit = stats?.estimated_net_profit_quota
   const items: ConsoleStatItem[] = [
     {
       title: t('API Keys'),
@@ -277,7 +277,9 @@ function ConsoleCardGrid(props: {
           ? undefined
           : (logStatus ?? t('No timing samples')),
       value: formatDuration(stats?.performance.average_response_seconds ?? 0),
-      detail: `P50 ${formatDuration(stats?.performance.response_p50_seconds ?? 0)} / P90 ${formatDuration(stats?.performance.response_p90_seconds ?? 0)} / P99 ${formatDuration(stats?.performance.response_p99_seconds ?? 0)}`,
+      detail: stats?.coverage.performance_available
+        ? `P50 ${formatDuration(stats.performance.response_p50_seconds)} / P90 ${formatDuration(stats.performance.response_p90_seconds)} / P99 ${formatDuration(stats.performance.response_p99_seconds)}`
+        : t('Historical percentile --'),
       icon: Clock01Icon,
       tone: 'chart-4',
     },
@@ -340,19 +342,17 @@ function ConsoleCardGrid(props: {
         <Tooltip>
           <TooltipTrigger className='cursor-help underline decoration-dotted underline-offset-4'>
             {t('Estimated net profit')}{' '}
-            {profit == null
-              ? '--'
-              : profit.toLocaleString(locale, {
-                  style: 'currency',
-                  currency: 'CNY',
-                })}
+            {profit == null ? '--' : formatQuota(profit)}
+            {stats?.cost_backfilled && (
+              <span> · {t('Historical estimate')}</span>
+            )}
           </TooltipTrigger>
           <TooltipContent className='max-w-xs'>
             {stats?.profit_unavailable_reason && (
               <p>{stats.profit_unavailable_reason}</p>
             )}
             {t(
-              'Net charges exclude tests and probes and account for refunds. Estimated profit equals net charges in CNY minus upstream costs, including tests and probes.'
+              'Net charges exclude tests and probes and account for refunds. Estimated profit equals net charges minus upstream costs, including tests and probes.'
             )}
           </TooltipContent>
         </Tooltip>

@@ -87,7 +87,7 @@ function ChannelCardComponent({
   }
 
   const fieldLabels: Record<string, string> = {
-    daily_cost_cny: t('Daily cost (¥)'),
+    daily_cost_quota: t('Daily cost'),
     daily_tokens: t('Daily Usage'),
     daily_cache_hit_rate: t('Daily cache hits'),
     response_time: t('Response'),
@@ -105,7 +105,7 @@ function ChannelCardComponent({
   const nameCell = renderCell('name')
   const statusCell = renderCell('status')
   const actionsCell = renderCell('actions')
-  const costCell = renderCell('daily_cost_cny')
+  const costCell = renderCell('daily_cost_quota')
   const tokenUsageCell = renderCell('daily_tokens')
   const cacheHitCell = renderCell('daily_cache_hit_rate')
   const responseCell = renderCell('response_time')
@@ -161,7 +161,10 @@ function ChannelCardComponent({
             <ChannelMetric label={fieldLabels.test_time}>
               {testCell}
             </ChannelMetric>
-            <ChannelMetric label={fieldLabels.daily_cost_cny} showTitle={false}>
+            <ChannelMetric
+              label={fieldLabels.daily_cost_quota}
+              showTitle={false}
+            >
               {costCell}
             </ChannelMetric>
             <ChannelMetric label={fieldLabels.daily_tokens} showTitle={false}>

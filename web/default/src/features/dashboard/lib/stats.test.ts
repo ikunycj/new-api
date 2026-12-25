@@ -27,7 +27,7 @@ describe('daily balance comparison', () => {
   })
 
   test('converts both amounts once and keeps the discount across currencies', async () => {
-    const usage = { wallet_quota: 640_000, official_usd: 25.6 }
+    const usage = { wallet_quota: 640_000, official_quota: 12_800_000 }
     assert.deepEqual(formatBalanceUsage(usage), {
       spent: '$1.28',
       savings: { official: '$25.60', amount: '$24.32', percent: '95%' },
@@ -44,9 +44,9 @@ describe('daily balance comparison', () => {
     assert.deepEqual(formatBalanceUsage({ wallet_quota: 0 }), {
       spent: '$0.00',
     })
-    for (const official_usd of [undefined, 0, 0.5, 1, 1.001]) {
+    for (const official_quota of [undefined, 0, 250_000, 500_000, 500_500]) {
       assert.deepEqual(
-        formatBalanceUsage({ wallet_quota: 500_000, official_usd }),
+        formatBalanceUsage({ wallet_quota: 500_000, official_quota }),
         {
           spent: '$1.00',
         }
@@ -59,7 +59,7 @@ describe('daily balance comparison', () => {
       },
     })
     assert.deepEqual(
-      formatBalanceUsage({ wallet_quota: 50, official_usd: 2 }),
+      formatBalanceUsage({ wallet_quota: 50, official_quota: 1_000_000 }),
       {
         spent: '50',
       }
@@ -68,7 +68,7 @@ describe('daily balance comparison', () => {
 
   test('keeps small charges visible without claiming 100% savings', () => {
     assert.deepEqual(
-      formatBalanceUsage({ wallet_quota: 1, official_usd: 0.01 }),
+      formatBalanceUsage({ wallet_quota: 1, official_quota: 5000 }),
       {
         spent: '$0.000002',
         savings: { official: '$0.01', amount: '$0.009998', percent: '>99%' },

@@ -86,7 +86,6 @@
   "Most likely model in the last fingerprint test": "Most likely model in the last fingerprint test",
   "Most likely model in the last fingerprint test is {{model}}": "Most likely model in the last fingerprint test is {{model}}",
   "Multipliers must be nonnegative. The minimum cannot exceed the maximum.": "Multipliers must be nonnegative. The minimum cannot exceed the maximum.",
-  "Net charges exclude tests and probes and account for refunds. Estimated profit equals net charges in CNY minus upstream costs, including tests and probes.": "Net charges exclude tests and probes and account for refunds. Estimated profit equals net charges in CNY minus upstream costs, including tests and probes.",
   "No channel requests during the selected period.": "No channel requests during the selected period.",
   "No complete hours in the selected period.": "No complete hours in the selected period.",
   "No matching vendors or models": "No matching vendors or models",

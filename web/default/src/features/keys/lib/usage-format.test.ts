@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import assert from 'node:assert/strict'
 import { afterEach, describe, test } from 'node:test'
 
+import i18next from 'i18next'
+
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { formatApiKeyTokens, formatApiKeyUsageCost } from './usage-format'
@@ -30,7 +32,8 @@ afterEach(() => {
 })
 
 describe('API key usage cost formatting', () => {
-  test('converts raw quota to the configured monetary display', () => {
+  test('converts raw quota to the currency of the selected language', async () => {
+    await i18next.init({ lng: 'zh', resources: {} })
     useSystemConfigStore.setState({
       config: {
         ...originalConfig,
@@ -44,6 +47,8 @@ describe('API key usage cost formatting', () => {
     })
 
     assert.equal(formatApiKeyUsageCost(3_000_000, 'en-US'), '¥43.8')
+    await i18next.changeLanguage('en')
+    assert.equal(formatApiKeyUsageCost(3_000_000, 'en-US'), '$6')
   })
 
   test('keeps cost monetary when general quota display uses tokens', () => {

@@ -241,6 +241,13 @@ export interface LogOtherData {
  * Log statistics data
  */
 export interface LogStatistics {
+  coverage: {
+    available_from: number
+    published_until: number
+    complete: boolean
+    truncated: boolean
+    has_incidents: boolean
+  }
   quota: number
   rpm: number
   tpm: number

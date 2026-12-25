@@ -25,8 +25,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useStatus } from '@/hooks/use-status'
-import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
 
 import {
@@ -41,9 +40,9 @@ type Props = { open: boolean; onOpenChange: (open: boolean) => void }
 type RangeKey = '24h' | '7d' | '30d'
 
 const chartConfig = {
-  user_charge_usd: { color: 'var(--chart-2)' },
-  estimated_cost_usd: { color: 'var(--chart-4)' },
-  actual_cost_usd: { color: 'var(--chart-1)' },
+  user_charge_quota: { color: 'var(--chart-2)' },
+  estimated_cost_quota: { color: 'var(--chart-4)' },
+  actual_cost_quota: { color: 'var(--chart-1)' },
 } satisfies ChartConfig
 
 function rangeFor(key: RangeKey) {
@@ -57,22 +56,15 @@ function rangeFor(key: RangeKey) {
   return { start_timestamp: end - seconds, end_timestamp: end }
 }
 
-function money(value: number | null | undefined, billingUSDToCNYRate: number) {
+function money(value: number | null | undefined) {
   if (value == null) return '--'
-  return formatBillingCurrencyFromUSD(value, {
+  return formatQuotaWithCurrency(value, {
     digitsLarge: 4,
     digitsSmall: 6,
-    billingUSDToCNYRate,
   })
 }
 
-function BucketTable({
-  buckets,
-  billingUSDToCNYRate,
-}: {
-  buckets: ChannelReconciliationBucket[]
-  billingUSDToCNYRate: number
-}) {
+function BucketTable({ buckets }: { buckets: ChannelReconciliationBucket[] }) {
   const { t } = useTranslation()
   if (!buckets.length) {
     return (
@@ -104,12 +96,8 @@ function BucketTable({
                 bucket.prompt_tokens + bucket.completion_tokens
               ).toLocaleString()}
             </TableCell>
-            <TableCell>
-              {money(bucket.estimated_cost_usd, billingUSDToCNYRate)}
-            </TableCell>
-            <TableCell>
-              {money(bucket.actual_cost_usd, billingUSDToCNYRate)}
-            </TableCell>
+            <TableCell>{money(bucket.estimated_cost_quota)}</TableCell>
+            <TableCell>{money(bucket.actual_cost_quota)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -120,7 +108,6 @@ function BucketTable({
 export function ChannelReconciliationDialog(props: Props) {
   const { t } = useTranslation()
   const { currentRow } = useChannels()
-  const { status } = useStatus()
   const [rangeKey, setRangeKey] = useState<RangeKey>('7d')
   const [data, setData] =
     useState<Awaited<ReturnType<typeof getChannelReconciliation>>['data']>()
@@ -161,11 +148,6 @@ export function ChannelReconciliationDialog(props: Props) {
   }, [props.open, load])
 
   const summary = data?.summary
-  const configuredBillingRate = Number(status?.usd_exchange_rate ?? 1)
-  const billingUSDToCNYRate =
-    Number.isFinite(configuredBillingRate) && configuredBillingRate > 0
-      ? configuredBillingRate
-      : 1
   const formValid = useMemo(() => {
     const start = Date.parse(form.start_at)
     const end = Date.parse(form.end_at)
@@ -329,25 +311,18 @@ export function ChannelReconciliationDialog(props: Props) {
                   (summary?.prompt_tokens || 0) +
                     (summary?.completion_tokens || 0),
                 ],
+                [t('User charge'), money(summary?.user_charge_quota || 0)],
                 [
-                  t('User charge'),
-                  money(summary?.user_charge_usd || 0, billingUSDToCNYRate),
+                  summary?.cost_backfilled
+                    ? t('Historical estimate')
+                    : t('Estimated cost'),
+                  money(summary?.estimated_cost_quota),
                 ],
-                [
-                  t('Estimated cost'),
-                  money(summary?.estimated_cost_usd, billingUSDToCNYRate),
-                ],
-                [
-                  t('Actual cost'),
-                  money(summary?.actual_cost_usd || 0, billingUSDToCNYRate),
-                ],
-                [
-                  t('Gross margin'),
-                  money(summary?.gross_margin_usd || 0, billingUSDToCNYRate),
-                ],
+                [t('Actual cost'), money(summary?.actual_cost_quota || 0)],
+                [t('Gross margin'), money(summary?.gross_margin_quota || 0)],
                 [
                   t('Estimate variance'),
-                  money(summary?.estimate_variance_usd, billingUSDToCNYRate),
+                  money(summary?.estimate_variance_quota),
                 ],
                 [
                   t('Average latency'),
@@ -388,33 +363,31 @@ export function ChannelReconciliationDialog(props: Props) {
                     <ChartTooltip
                       content={
                         <ChartTooltipContent
-                          formatter={(value) =>
-                            money(Number(value), billingUSDToCNYRate)
-                          }
+                          formatter={(value) => money(Number(value))}
                         />
                       }
                     />
                     <Line
-                      dataKey='user_charge_usd'
+                      dataKey='user_charge_quota'
                       name={t('User charge')}
                       type='monotone'
-                      stroke='var(--color-user_charge_usd)'
+                      stroke='var(--color-user_charge_quota)'
                       strokeWidth={2}
                       dot={false}
                     />
                     <Line
-                      dataKey='estimated_cost_usd'
+                      dataKey='estimated_cost_quota'
                       name={t('Estimated cost')}
                       type='monotone'
-                      stroke='var(--color-estimated_cost_usd)'
+                      stroke='var(--color-estimated_cost_quota)'
                       strokeWidth={2}
                       dot={false}
                     />
                     <Line
-                      dataKey='actual_cost_usd'
+                      dataKey='actual_cost_quota'
                       name={t('Actual cost')}
                       type='monotone'
-                      stroke='var(--color-actual_cost_usd)'
+                      stroke='var(--color-actual_cost_quota)'
                       strokeWidth={2}
                       dot={false}
                     />
@@ -442,28 +415,16 @@ export function ChannelReconciliationDialog(props: Props) {
                 <TabsTrigger value='daily'>{t('Daily')}</TabsTrigger>
               </TabsList>
               <TabsContent value='models'>
-                <BucketTable
-                  buckets={data.models}
-                  billingUSDToCNYRate={billingUSDToCNYRate}
-                />
+                <BucketTable buckets={data.models} />
               </TabsContent>
               <TabsContent value='inbound'>
-                <BucketTable
-                  buckets={data.inbound_endpoints}
-                  billingUSDToCNYRate={billingUSDToCNYRate}
-                />
+                <BucketTable buckets={data.inbound_endpoints} />
               </TabsContent>
               <TabsContent value='upstream'>
-                <BucketTable
-                  buckets={data.upstream_endpoints}
-                  billingUSDToCNYRate={billingUSDToCNYRate}
-                />
+                <BucketTable buckets={data.upstream_endpoints} />
               </TabsContent>
               <TabsContent value='daily'>
-                <BucketTable
-                  buckets={data.daily}
-                  billingUSDToCNYRate={billingUSDToCNYRate}
-                />
+                <BucketTable buckets={data.daily} />
               </TabsContent>
             </Tabs>
             <div>
@@ -488,9 +449,7 @@ export function ChannelReconciliationDialog(props: Props) {
                           {formatTimestampToDate(entry.start_at)} ~{' '}
                           {formatTimestampToDate(entry.end_at)}
                         </TableCell>
-                        <TableCell>
-                          {money(entry.amount_usd, billingUSDToCNYRate)}
-                        </TableCell>
+                        <TableCell>{money(entry.amount_quota)}</TableCell>
                         <TableCell>{entry.source}</TableCell>
                         <TableCell className='max-w-72 truncate'>
                           {entry.note || '-'}

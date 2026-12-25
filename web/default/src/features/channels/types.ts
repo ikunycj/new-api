@@ -91,12 +91,13 @@ export const channelSchema = z.object({
       daily_from: z.number(),
       until: z.number(),
       daily_partial: z.boolean(),
+      cost_backfilled: z.boolean().optional(),
     })
     .optional(),
   daily_tokens: z.number().nullable().default(null),
   daily_cache_input_tokens: z.number().nullable().default(null),
   daily_cache_read_tokens: z.number().nullable().default(null),
-  daily_cost_cny: z.number().nullable().default(null),
+  daily_cost_quota: z.number().nullable().default(null),
   priority_score: z.number().nullish(),
   force_priority: z.boolean().nullish(),
   force_priority_scope: z
@@ -143,7 +144,7 @@ export type ChannelPageMetrics = Pick<
   | 'daily_tokens'
   | 'daily_cache_input_tokens'
   | 'daily_cache_read_tokens'
-  | 'daily_cost_cny'
+  | 'daily_cost_quota'
   | 'priority_score'
 >
 
@@ -312,9 +313,9 @@ export interface ChannelReconciliationBucket {
   completion_tokens: number
   cache_read_tokens: number
   cache_write_tokens: number
-  user_charge_usd: number
-  estimated_cost_usd: number | null
-  actual_cost_usd: number
+  user_charge_quota: number
+  estimated_cost_quota: number | null
+  actual_cost_quota: number
 }
 
 export interface ChannelCostEntry {
@@ -322,7 +323,7 @@ export interface ChannelCostEntry {
   channel_id: number
   start_at: number
   end_at: number
-  amount_usd: number
+  amount_quota: number
   currency: string
   source: string
   note: string
@@ -343,11 +344,12 @@ export interface ChannelReconciliationResponse {
       completion_tokens: number
       cache_read_tokens: number
       cache_write_tokens: number
-      user_charge_usd: number
-      estimated_cost_usd: number | null
-      actual_cost_usd: number
-      gross_margin_usd: number
-      estimate_variance_usd: number | null
+      user_charge_quota: number
+      estimated_cost_quota: number | null
+      actual_cost_quota: number
+      cost_backfilled?: boolean
+      gross_margin_quota: number
+      estimate_variance_quota: number | null
       average_latency_ms: number | null
       active_days: number
       cost_source: string

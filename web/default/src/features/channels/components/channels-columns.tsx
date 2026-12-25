@@ -73,7 +73,7 @@ import {
   isTagAggregateRow,
   type TagRow,
 } from '../lib'
-import { formatChannelCostCNY } from '../lib/channel-cost'
+import { formatChannelCostQuota } from '../lib/channel-cost'
 import { CHANNEL_FORM_DEFAULT_VALUES } from '../lib/channel-form'
 import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
@@ -1040,14 +1040,19 @@ export function useChannelsColumns(
         enableSorting: false,
       },
 
-      // Estimated upstream acquisition cost in CNY, independent of wallet currency.
       {
-        accessorKey: 'daily_cost_cny',
-        header: t('Daily cost (¥)'),
+        accessorKey: 'daily_cost_quota',
+        header: t('Daily cost'),
         cell: ({ row }) => (
           <DailyMetricCell
             channel={row.original}
-            value={formatChannelCostCNY(row.original.daily_cost_cny, locale)}
+            value={[
+              formatChannelCostQuota(row.original.daily_cost_quota, locale),
+              row.original.usage_coverage?.cost_backfilled &&
+                t('Historical estimate'),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           />
         ),
         size: 114,

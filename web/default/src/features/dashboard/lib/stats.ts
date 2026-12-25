@@ -17,33 +17,29 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { BalanceUsage, QuotaDataItem } from '@/features/dashboard/types'
-import {
-  formatCurrencyFromUSD,
-  formatQuotaWithCurrency,
-  getCurrencyDisplay,
-} from '@/lib/currency'
+import { formatQuotaWithCurrency, getCurrencyDisplay } from '@/lib/currency'
 import { formatPercent } from '@/lib/format'
 
 export function formatBalanceUsage(usage?: BalanceUsage): {
   spent: string
   savings?: { official: string; amount: string; percent: string }
 } {
-  const { config, meta } = getCurrencyDisplay()
+  const { meta } = getCurrencyDisplay()
   const options = { minimumFractionDigits: 2, digitsSmall: 6 }
   const spent = formatQuotaWithCurrency(usage?.wallet_quota, options)
   if (
-    !usage?.official_usd ||
+    !usage?.official_quota ||
     usage.wallet_quota <= 0 ||
     meta.kind === 'tokens'
   ) {
     return { spent }
   }
 
-  const savedUSD = usage.official_usd - usage.wallet_quota / config.quotaPerUnit
-  const official = formatCurrencyFromUSD(usage.official_usd, options)
-  if (savedUSD <= 0 || spent === official) return { spent }
+  const savedQuota = usage.official_quota - usage.wallet_quota
+  const official = formatQuotaWithCurrency(usage.official_quota, options)
+  if (savedQuota <= 0 || spent === official) return { spent }
 
-  const percent = Math.round((savedUSD / usage.official_usd) * 100)
+  const percent = Math.round((savedQuota / usage.official_quota) * 100)
   // Rounding should never imply that a paid request was free.
   let percentDisplay = formatPercent(percent)
   if (percent === 100) percentDisplay = '>99%'
@@ -52,7 +48,7 @@ export function formatBalanceUsage(usage?: BalanceUsage): {
     spent,
     savings: {
       official,
-      amount: formatCurrencyFromUSD(savedUSD, options),
+      amount: formatQuotaWithCurrency(savedQuota, options),
       percent: percentDisplay,
     },
   }
