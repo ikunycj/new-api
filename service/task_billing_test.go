@@ -563,6 +563,10 @@ func TestRecalculate_PositiveDelta(t *testing.T) {
 
 	// User quota should decrease by the delta (1000 additional charge)
 	assert.Equal(t, initQuota-(actualQuota-preConsumed), getUserQuota(t, userID))
+	var user model.User
+	require.NoError(t, model.DB.First(&user, userID).Error)
+	assert.Equal(t, actualQuota-preConsumed, user.UsedQuota)
+	assert.Zero(t, user.RequestCount)
 
 	// Token should also be charged the delta
 	assert.Equal(t, tokenRemain-(actualQuota-preConsumed), getTokenRemainQuota(t, tokenID))

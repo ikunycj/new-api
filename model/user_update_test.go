@@ -100,6 +100,26 @@ func TestUpdateUserUsedQuotaAndRequestCountRecordsLastUsedAt(t *testing.T) {
 	assert.LessOrEqual(t, got.LastUsedAt, afterUpdate)
 }
 
+func TestSupplementaryChargeDoesNotRecordAnotherCall(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &User{})
+	previous := common.BatchUpdateEnabled
+	t.Cleanup(func() { common.BatchUpdateEnabled = previous })
+	user := User{Id: 1, Username: "task-owner", UsedQuota: 100, RequestCount: 1, LastUsedAt: 123}
+	require.NoError(t, DB.Create(&user).Error)
+	for i, batch := range []bool{false, true} {
+		common.BatchUpdateEnabled = batch
+		UpdateUserUsedQuota(user.Id, 20)
+		if batch {
+			batchUpdate()
+		}
+		var got User
+		require.NoError(t, DB.First(&got, user.Id).Error)
+		assert.Equal(t, 100+20*(i+1), got.UsedQuota)
+		assert.Equal(t, 1, got.RequestCount)
+		assert.EqualValues(t, 123, got.LastUsedAt)
+	}
+}
+
 func TestUpdateUserLastLoginAtWithIPRecordsTimestampAndIP(t *testing.T) {
 	setupUserUpdateTestState(t)
 
