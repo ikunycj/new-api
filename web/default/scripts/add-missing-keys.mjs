@@ -9,9 +9,12 @@ const newKeys = {
     '7-day limit': '7-day limit',
     'Resets {{time}}': 'Resets {{time}}',
     'Starts on first use': 'Starts on first use',
-    'Subscription and regular groups cannot be combined on one API key.': 'Subscription and regular groups cannot be combined on one API key.',
-    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.',
-    'Failed to load subscription settings': 'Failed to load subscription settings',
+    'Subscription and regular groups cannot be combined on one API key.':
+      'Subscription and regular groups cannot be combined on one API key.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.':
+      'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.',
+    'Failed to load subscription settings':
+      'Failed to load subscription settings',
     'Saved about {{percent}}': 'Saved about {{percent}}',
     'At official rates ≈ {{price}}': 'At official rates ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -236,8 +239,10 @@ const newKeys = {
     '7-day limit': '7 天限额',
     'Resets {{time}}': '{{time}} 重置',
     'Starts on first use': '首次使用时开始计时',
-    'Subscription and regular groups cannot be combined on one API key.': '同一个 API Key 不能同时选择订阅专属分组和普通分组。',
-    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '订阅专属分组扣除套餐额度。普通分组扣除钱包余额，包括重试时切换到普通分组的请求。',
+    'Subscription and regular groups cannot be combined on one API key.':
+      '同一个 API Key 不能同时选择订阅专属分组和普通分组。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.':
+      '订阅专属分组扣除套餐额度。普通分组扣除钱包余额，包括重试时切换到普通分组的请求。',
     'Failed to load subscription settings': '加载订阅设置失败',
     'Saved about {{percent}}': '约省 {{percent}}',
     'At official rates ≈ {{price}}': '按官方价约 {{price}}',
@@ -458,9 +463,12 @@ const newKeys = {
     '7-day limit': 'Limite sur 7 jours',
     'Resets {{time}}': 'Réinitialisation le {{time}}',
     'Starts on first use': 'Début à la première utilisation',
-    'Subscription and regular groups cannot be combined on one API key.': 'Une même clé API ne peut pas combiner des groupes réservés aux abonnés et des groupes ordinaires.',
-    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Les groupes réservés aux abonnés utilisent le quota du forfait. Les groupes ordinaires débitent le portefeuille, même lors des nouvelles tentatives.',
-    'Failed to load subscription settings': 'Échec du chargement des paramètres d’abonnement',
+    'Subscription and regular groups cannot be combined on one API key.':
+      'Une même clé API ne peut pas combiner des groupes réservés aux abonnés et des groupes ordinaires.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.':
+      'Les groupes réservés aux abonnés utilisent le quota du forfait. Les groupes ordinaires débitent le portefeuille, même lors des nouvelles tentatives.',
+    'Failed to load subscription settings':
+      'Échec du chargement des paramètres d’abonnement',
     'Saved about {{percent}}': 'Économie ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Tarif officiel ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -683,9 +691,12 @@ const newKeys = {
     '7-day limit': '7 日間の上限',
     'Resets {{time}}': '{{time}} にリセット',
     'Starts on first use': '初回利用時に開始',
-    'Subscription and regular groups cannot be combined on one API key.': '1 つの API キーにサブスクリプション専用グループと通常グループを混在させることはできません。',
-    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '専用グループはプランの利用枠を使います。再試行時も含め、通常グループはウォレットから引き落とされます。',
-    'Failed to load subscription settings': 'サブスクリプション設定の読み込みに失敗しました',
+    'Subscription and regular groups cannot be combined on one API key.':
+      '1 つの API キーにサブスクリプション専用グループと通常グループを混在させることはできません。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.':
+      '専用グループはプランの利用枠を使います。再試行時も含め、通常グループはウォレットから引き落とされます。',
+    'Failed to load subscription settings':
+      'サブスクリプション設定の読み込みに失敗しました',
     'Saved about {{percent}}': '約{{percent}}お得',
     'At official rates ≈ {{price}}': '公式料金で約{{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -901,9 +912,12 @@ const newKeys = {
     '7-day limit': 'Лимит на 7 дней',
     'Resets {{time}}': 'Сброс {{time}}',
     'Starts on first use': 'Отсчёт с первого использования',
-    'Subscription and regular groups cannot be combined on one API key.': 'В одном ключе API нельзя совмещать группы по подписке и обычные группы.',
-    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Группы по подписке используют квоту тарифа. В обычных группах средства списываются с кошелька, в том числе при повторных попытках.',
-    'Failed to load subscription settings': 'Не удалось загрузить настройки подписки',
+    'Subscription and regular groups cannot be combined on one API key.':
+      'В одном ключе API нельзя совмещать группы по подписке и обычные группы.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.':
+      'Группы по подписке используют квоту тарифа. В обычных группах средства списываются с кошелька, в том числе при повторных попытках.',
+    'Failed to load subscription settings':
+      'Не удалось загрузить настройки подписки',
     'Saved about {{percent}}': 'Экономия ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Офиц. тариф ≈ {{price}}',
     "At the official rates on file, today's balance-funded usage would cost about {{official}}. You paid {{spent}}, saving about {{saved}}.":
@@ -1122,8 +1136,10 @@ const newKeys = {
     '7-day limit': 'Hạn mức 7 ngày',
     'Resets {{time}}': 'Đặt lại vào {{time}}',
     'Starts on first use': 'Bắt đầu từ lần dùng đầu tiên',
-    'Subscription and regular groups cannot be combined on one API key.': 'Không thể dùng chung nhóm đăng ký và nhóm thông thường trên cùng một khóa API.',
-    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': 'Nhóm đăng ký dùng hạn mức của gói. Nhóm thông thường trừ tiền từ ví, kể cả khi thử lại.',
+    'Subscription and regular groups cannot be combined on one API key.':
+      'Không thể dùng chung nhóm đăng ký và nhóm thông thường trên cùng một khóa API.',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.':
+      'Nhóm đăng ký dùng hạn mức của gói. Nhóm thông thường trừ tiền từ ví, kể cả khi thử lại.',
     'Failed to load subscription settings': 'Không tải được cài đặt đăng ký',
     'Saved about {{percent}}': 'Tiết kiệm ≈ {{percent}}',
     'At official rates ≈ {{price}}': 'Giá niêm yết ≈ {{price}}',
@@ -1342,8 +1358,10 @@ const newKeys = {
     '7-day limit': '7 天限額',
     'Resets {{time}}': '{{time}} 重設',
     'Starts on first use': '首次使用時開始計時',
-    'Subscription and regular groups cannot be combined on one API key.': '同一把 API 金鑰不能同時選擇訂閱專屬群組和一般群組。',
-    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.': '訂閱專屬群組扣除方案額度。一般群組扣除錢包餘額，包括重試時切換至一般群組的請求。',
+    'Subscription and regular groups cannot be combined on one API key.':
+      '同一把 API 金鑰不能同時選擇訂閱專屬群組和一般群組。',
+    'Subscription groups use plan quota. Regular groups charge your wallet, including on retries.':
+      '訂閱專屬群組扣除方案額度。一般群組扣除錢包餘額，包括重試時切換至一般群組的請求。',
     'Failed to load subscription settings': '載入訂閱設定失敗',
     'Saved about {{percent}}': '約省 {{percent}}',
     'At official rates ≈ {{price}}': '按官方價約 {{price}}',
@@ -4669,6 +4687,7 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 
 const retiredKeys = new Set([
   '{{count}} models omitted from the chart due to missing token prices.',
+  'Price-performance frontier',
   'May use your quota',
   'Your test model is remembered in this browser only. Group monitoring stays unchanged.',
   'Wallet First',
@@ -5019,7 +5038,7 @@ const frontierLabels = {
     'Price vs. score',
     'Chart',
     'Score ranking',
-    'Price-performance frontier',
+    'Performance vs. price line chart',
     'Frontier models',
     'Focus on frontier',
     'Full chart',
@@ -5033,7 +5052,7 @@ const frontierLabels = {
     '性价比图',
     '图表',
     '评分榜单',
-    '性价比前沿',
+    '能力/价格折线图',
     '前沿模型',
     '聚焦前沿',
     '全图',
@@ -5047,7 +5066,7 @@ const frontierLabels = {
     '性價比圖',
     '圖表',
     '評分榜單',
-    '性價比前沿',
+    '能力/價格折線圖',
     '前沿模型',
     '聚焦前沿',
     '全圖',
@@ -5061,7 +5080,7 @@ const frontierLabels = {
     'Prix et score',
     'Graphique',
     'Classement',
-    'Frontière prix-performance',
+    'Courbe performance/prix',
     'Modèles optimaux',
     'Frontière seule',
     'Graphique complet',
@@ -5075,7 +5094,7 @@ const frontierLabels = {
     'コスパ比較',
     'グラフ',
     '評価ランキング',
-    '価格と性能の最適ライン',
+    '性能と価格の折れ線グラフ',
     '最適モデル',
     '最適ラインのみ',
     'グラフ全体',
@@ -5089,7 +5108,7 @@ const frontierLabels = {
     'Цена и балл',
     'График',
     'Рейтинг',
-    'Граница цены и качества',
+    'График зависимости качества от цены',
     'Лучшие модели',
     'Только граница',
     'Весь график',
@@ -5103,7 +5122,7 @@ const frontierLabels = {
     'Giá và điểm',
     'Biểu đồ',
     'Xếp hạng',
-    'Đường biên giá và hiệu năng',
+    'Biểu đồ đường hiệu năng và giá',
     'Mô hình tối ưu',
     'Chỉ đường biên',
     'Toàn bộ biểu đồ',
@@ -5241,113 +5260,118 @@ for (const [locale, labels] of Object.entries(tourLabels)) {
 }
 
 const healthLabels = {
-  "This test will use your own balance.": [
-    "测试会消耗您自己的余额",
-    "測試會消耗您自己的餘額",
-    "Le coût de ce test sera déduit de votre solde personnel.",
-    "このテストの料金はご自身の残高から差し引かれます。",
-    "Стоимость теста будет списана с вашего личного баланса.",
-    "Chi phí kiểm tra sẽ được trừ vào số dư của chính bạn."
+  'This test will use your own balance.': [
+    '测试会消耗您自己的余额',
+    '測試會消耗您自己的餘額',
+    'Le coût de ce test sera déduit de votre solde personnel.',
+    'このテストの料金はご自身の残高から差し引かれます。',
+    'Стоимость теста будет списана с вашего личного баланса.',
+    'Chi phí kiểm tra sẽ được trừ vào số dư của chính bạn.',
   ],
-  "This browser could not remember the test model.": [
-    "此浏览器无法保存测试模型。",
-    "此瀏覽器無法儲存測試模型。",
-    "Ce navigateur n’a pas pu mémoriser le modèle de test.",
-    "このブラウザにテスト用モデルを保存できませんでした。",
-    "Не удалось сохранить модель для тестов в этом браузере.",
-    "Trình duyệt này không thể lưu mô hình thử nghiệm."
+  'This browser could not remember the test model.': [
+    '此浏览器无法保存测试模型。',
+    '此瀏覽器無法儲存測試模型。',
+    'Ce navigateur n’a pas pu mémoriser le modèle de test.',
+    'このブラウザにテスト用モデルを保存できませんでした。',
+    'Не удалось сохранить модель для тестов в этом браузере.',
+    'Trình duyệt này không thể lưu mô hình thử nghiệm.',
   ],
-  "{{total}} groups": [
-    "{{total}} 个分组",
-    "{{total}} 個分組",
-    "{{total}} groupes",
-    "{{total}} グループ",
-    "Групп {{total}}",
-    "{{total}} nhóm"
+  '{{total}} groups': [
+    '{{total}} 个分组',
+    '{{total}} 個分組',
+    '{{total}} groupes',
+    '{{total}} グループ',
+    'Групп {{total}}',
+    '{{total}} nhóm',
   ],
-  "{{total}} unhealthy": [
-    "{{total}} 个异常",
-    "{{total}} 個異常",
-    "{{total}} en panne",
-    "異常 {{total}} 件",
-    "Сбоев {{total}}",
-    "{{total}} lỗi"
+  '{{total}} unhealthy': [
+    '{{total}} 个异常',
+    '{{total}} 個異常',
+    '{{total}} en panne',
+    '異常 {{total}} 件',
+    'Сбоев {{total}}',
+    '{{total}} lỗi',
   ],
-  "Unhealthy": [
-    "异常",
-    "異常",
-    "En panne",
-    "異常",
-    "Сбой",
-    "Lỗi"
+  Unhealthy: ['异常', '異常', 'En panne', '異常', 'Сбой', 'Lỗi'],
+  'Availability rate': [
+    '可用率',
+    '可用率',
+    'Disponibilité',
+    '稼働率',
+    'Доступность',
+    'Tỷ lệ khả dụng',
   ],
-  "Availability rate": [
-    "可用率",
-    "可用率",
-    "Disponibilité",
-    "稼働率",
-    "Доступность",
-    "Tỷ lệ khả dụng"
+  'Last 30 checks': [
+    '近 30 次',
+    '近 30 次',
+    '30 derniers tests',
+    '直近30回',
+    '30 проверок',
+    '30 lần gần nhất',
   ],
-  "Last 30 checks": [
-    "近 30 次",
-    "近 30 次",
-    "30 derniers tests",
-    "直近30回",
-    "30 проверок",
-    "30 lần gần nhất"
+  'Latest on the right': [
+    '最新在右',
+    '最新在右',
+    'Plus récent à droite',
+    '最新は右側',
+    'Последняя справа',
+    'Mới nhất bên phải',
   ],
-  "Latest on the right": [
-    "最新在右",
-    "最新在右",
-    "Plus récent à droite",
-    "最新は右側",
-    "Последняя справа",
-    "Mới nhất bên phải"
+  'Next check in {{seconds}}s': [
+    '{{seconds}} 秒后检测',
+    '{{seconds}} 秒後檢測',
+    'Test dans {{seconds}} s',
+    '{{seconds}} 秒後に確認',
+    'Через {{seconds}} с',
+    'Sau {{seconds}} giây',
   ],
-  "Next check in {{seconds}}s": [
-    "{{seconds}} 秒后检测",
-    "{{seconds}} 秒後檢測",
-    "Test dans {{seconds}} s",
-    "{{seconds}} 秒後に確認",
-    "Через {{seconds}} с",
-    "Sau {{seconds}} giây"
+  'Show {{total}} more groups': [
+    '展开其余 {{total}} 组',
+    '展開其餘 {{total}} 組',
+    'Voir {{total}} autres groupes',
+    '残り {{total}} グループを表示',
+    'Ещё групп {{total}}',
+    'Xem thêm {{total}} nhóm',
   ],
-  "Show {{total}} more groups": [
-    "展开其余 {{total}} 组",
-    "展開其餘 {{total}} 組",
-    "Voir {{total}} autres groupes",
-    "残り {{total}} グループを表示",
-    "Ещё групп {{total}}",
-    "Xem thêm {{total}} nhóm"
+  'No IQ tests yet': [
+    '暂无智商测试记录',
+    '暫無智商測試紀錄',
+    'Aucun test de QI',
+    'IQテスト履歴なし',
+    'Нет тестов IQ',
+    'Chưa có bài kiểm tra IQ',
   ],
-  "No IQ tests yet": [
-    "暂无智商测试记录",
-    "暫無智商測試紀錄",
-    "Aucun test de QI",
-    "IQテスト履歴なし",
-    "Нет тестов IQ",
-    "Chưa có bài kiểm tra IQ"
+  'View animation': [
+    '查看动画',
+    '查看動畫',
+    'Voir l’animation',
+    'アニメーションを表示',
+    'Анимация',
+    'Xem hoạt ảnh',
   ],
-  "View animation": [
-    "查看动画",
-    "查看動畫",
-    "Voir l’animation",
-    "アニメーションを表示",
-    "Анимация",
-    "Xem hoạt ảnh"
-  ]
 }
 for (const [key, labels] of Object.entries(healthLabels)) {
   newKeys.en[key] = key
-  for (const [index, locale] of ['zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi'].entries()) {
+  for (const [index, locale] of [
+    'zh',
+    'zh-TW',
+    'fr',
+    'ja',
+    'ru',
+    'vi',
+  ].entries()) {
     newKeys[locale][key] = labels[index]
   }
 }
 
 const groupTagLabels = {
   'Group tags': [
-    '分组标签', '分組標籤', 'Étiquettes de groupe', 'グループタグ', 'Теги групп', 'Thẻ nhóm',
+    '分组标签',
+    '分組標籤',
+    'Étiquettes de groupe',
+    'グループタグ',
+    'Теги групп',
+    'Thẻ nhóm',
   ],
   'All group tags · {{total}}': [
     '全部分组标签 · {{total}}',
@@ -5376,7 +5400,14 @@ const groupTagLabels = {
 }
 for (const [key, labels] of Object.entries(groupTagLabels)) {
   newKeys.en[key] = key
-  for (const [index, locale] of ['zh', 'zh-TW', 'fr', 'ja', 'ru', 'vi'].entries()) {
+  for (const [index, locale] of [
+    'zh',
+    'zh-TW',
+    'fr',
+    'ja',
+    'ru',
+    'vi',
+  ].entries()) {
     newKeys[locale][key] = labels[index]
   }
 }
