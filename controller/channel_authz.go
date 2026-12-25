@@ -187,7 +187,7 @@ var channelReadOnlyFields = map[string]struct{}{
 	"daily_tokens":                {},
 	"daily_cache_input_tokens":    {},
 	"daily_cache_read_tokens":     {},
-	"daily_cost_cny":              {},
+	"daily_cost_quota":            {},
 	"last_24h_probe_success_rate": {},
 	"last_24h_probe_sample_count": {},
 	"last_24h_average_ttft_ms":    {},
@@ -241,8 +241,8 @@ func clearChannelReadOnlyFields(channel *PatchChannel, requestData map[string]an
 	if _, ok := requestData["daily_cache_read_tokens"]; ok {
 		channel.DailyCacheReadTokens = nil
 	}
-	if _, ok := requestData["daily_cost_cny"]; ok {
-		channel.DailyCostCNY = nil
+	if _, ok := requestData["daily_cost_quota"]; ok {
+		channel.DailyCostQuota = nil
 	}
 	if _, ok := requestData["priority_score"]; ok {
 		channel.PriorityScore = nil

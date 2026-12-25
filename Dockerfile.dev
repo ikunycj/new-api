@@ -25,7 +25,8 @@ RUN mkdir -p web/default/dist && \
     echo '<!doctype html><html><head><title>dev</title></head><body>use frontend dev server</body></html>' > web/default/dist/index.html
 
 RUN go build -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api && \
-    go build -ldflags "-s -w" -o db-init ./cmd/db-init
+    go build -ldflags "-s -w" -o db-init ./cmd/db-init && \
+    go build -ldflags "-s -w" -o db-usage-migrate ./cmd/db-usage-migrate
 
 FROM debian:bookworm-slim
 
@@ -34,7 +35,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && update-ca-certificates
 
-COPY --from=builder /build/new-api /build/db-init /
+COPY --from=builder /build/new-api /build/db-init /build/db-usage-migrate /
 COPY LICENSE NOTICE THIRD-PARTY-LICENSES.md /licenses/
 EXPOSE 3000
 WORKDIR /data

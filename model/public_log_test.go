@@ -12,6 +12,7 @@ import (
 func TestUserLogProjectionKeepsInternalRecordAndAccounting(t *testing.T) {
 	original := &Log{
 		Id: 88, ChannelId: 23, ChannelName: "private-supplier", UpstreamRequestId: "upstream-private",
+		EventID: "private-id", NodeName: "private-node", UpstreamPath: "/private/path", PriceError: "private-price-error",
 		Type: LogTypeConsume, Content: "正常消费", RequestId: "req_public", Quota: 250,
 		Other: `{"admin_info":{"use_channel":[23,24]},"channel_name":"private-supplier","error_ref":"CH23","upstream_model_name":"secret-model","po":["replace auth"],"request_conversion":["Claude"],"model_price":0.1,"group_ratio":2,"cache_tokens":35,"subscription_consumed":250}`,
 	}
@@ -24,6 +25,9 @@ func TestUserLogProjectionKeepsInternalRecordAndAccounting(t *testing.T) {
 	assert.Empty(t, logs[0].UpstreamRequestId)
 	assert.Equal(t, "req_public", logs[0].RequestId)
 	assert.Equal(t, "正常消费", logs[0].Content)
+	payload, err := common.Marshal(logs[0])
+	require.NoError(t, err)
+	assert.NotContains(t, string(payload), "private")
 	assert.Equal(t, 250, logs[0].Quota)
 	assert.JSONEq(t, `{"model_price":0.1,"group_ratio":2,"cache_tokens":35,"subscription_consumed":250}`, logs[0].Other)
 }
@@ -155,7 +159,7 @@ func TestLongUpstreamRequestIDPostgres(t *testing.T) {
 }
 
 func TestPublicLogSearchDoesNotProbeChannelOrUpstreamID(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &User{}, &Log{}, &UsageEvent{}, &UsageIncident{})
+	setupPostgresAnalyticsTestDB(t, &User{}, &Channel{}, &Log{}, &UsageIncident{})
 	require.NoError(t, recordUsage(&Log{
 		UserId: 7, ChannelId: 923, ChannelName: "private-supplier", Quota: 39,
 		UpstreamRequestId: "upstream-secret", RequestId: "req_public", Type: LogTypeConsume,

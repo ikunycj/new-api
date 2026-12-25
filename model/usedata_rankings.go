@@ -1,10 +1,6 @@
 package model
 
-import (
-	"fmt"
-
-	"gorm.io/gorm"
-)
+import "gorm.io/gorm"
 
 type RankingQuotaTotal struct {
 	ModelName   string `json:"model_name"`
@@ -17,18 +13,21 @@ type RankingQuotaBucket struct {
 	Tokens    int64  `json:"tokens"`
 }
 
+func rankingUsageRows(startTime, endTime, maxPeriod int64) *gorm.DB {
+	if endTime > 0 {
+		endTime++
+	}
+	return usageRows(LOG_DB, startTime, endTime, maxPeriod).
+		Where("model_name <> '' AND consume_count > 0")
+}
+
 func GetRankingQuotaTotals(startTime int64, endTime int64) ([]RankingQuotaTotal, error) {
 	var rows []RankingQuotaTotal
-	source := LOG_DB.Model(&usageFlow{}).Select("model_name,bucket AS created_at,prompt_tokens+completion_tokens AS token_used")
-	if startTime == 0 && endTime == 0 {
-		source = LOG_DB.Model(&usageModelDay{}).Select("model_name,day AS created_at,token_used")
-	}
-	query := LOG_DB.Table("(?) AS flows", source).Select("model_name,sum(token_used) as total_tokens").
-		Where("model_name <> ''").
+	query := rankingUsageRows(startTime, endTime, 86400).
+		Select("model_name,sum(prompt_tokens+completion_tokens) as total_tokens").
 		Group("model_name").
-		Having("sum(token_used) > 0").
+		Having("sum(prompt_tokens+completion_tokens) > 0").
 		Order("total_tokens DESC")
-	query = applyRankingQuotaTimeRange(query, startTime, endTime)
 	err := query.Find(&rows).Error
 	return rows, err
 }
@@ -37,29 +36,17 @@ func GetRankingQuotaBuckets(startTime int64, endTime int64, bucketSize int64) ([
 	if bucketSize <= 0 {
 		bucketSize = 3600
 	}
-	bucketExpr := rankingBucketExpr(bucketSize)
+	// Ranking buckets start at Unix epoch multiples, which need not match local days.
+	maxPeriod := consoleSliceSeconds
+	if bucketSize%3600 == 0 {
+		maxPeriod = 3600
+	}
 	var rows []RankingQuotaBucket
-	query := LOG_DB.Table("(?) AS flows", LOG_DB.Model(&usageFlow{}).Select("model_name,bucket AS created_at,prompt_tokens+completion_tokens AS token_used")).
-		Select(fmt.Sprintf("model_name, %s as bucket, sum(token_used) as tokens", bucketExpr)).
-		Where("model_name <> ''").
-		Group(fmt.Sprintf("model_name, %s", bucketExpr)).
-		Having("sum(token_used) > 0").
+	query := rankingUsageRows(startTime, endTime, maxPeriod).
+		Select("model_name, (bucket_start / ?) * ? as bucket, sum(prompt_tokens+completion_tokens) as tokens", bucketSize, bucketSize).
+		Group("model_name, bucket").
+		Having("sum(prompt_tokens+completion_tokens) > 0").
 		Order("bucket ASC")
-	query = applyRankingQuotaTimeRange(query, startTime, endTime)
 	err := query.Find(&rows).Error
 	return rows, err
-}
-
-func rankingBucketExpr(bucketSize int64) string {
-	return fmt.Sprintf("(created_at / %d) * %d", bucketSize, bucketSize)
-}
-
-func applyRankingQuotaTimeRange(query *gorm.DB, startTime int64, endTime int64) *gorm.DB {
-	if startTime > 0 {
-		query = query.Where("created_at >= ?", startTime)
-	}
-	if endTime > 0 {
-		query = query.Where("created_at + 900 <= ?", endTime+1)
-	}
-	return query
 }

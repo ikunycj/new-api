@@ -4,18 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
 const (
 	ConsoleProfitGap     = "采集异常，无法估算完整利润"
 	ConsoleProfitPricing = "渠道成本或计价信息不完整"
-	ConsoleProfitRate    = "计价汇率或成本不可用"
 )
 
 type AdminConsoleCoverage struct {
@@ -33,7 +31,8 @@ type AdminConsoleCoverage struct {
 	PublishedAt          int64 `json:"published_at"`
 	AccountsAt           int64 `json:"accounts_at"`
 
-	Reason string `json:"reason"`
+	Reason               string `json:"reason"`
+	PerformanceAvailable bool   `json:"performance_available"`
 }
 
 func consoleReadSnapshot(ctx context.Context, db *gorm.DB, read func(tx *gorm.DB) error) error {
@@ -62,6 +61,7 @@ func readConsoleCoverage(tx *gorm.DB, start, end, bucket int64) (AdminConsoleCov
 		return c, nil
 	}
 	c.Start, c.End = completeConsoleBuckets(max(start, state.FromAt), min(end, state.UntilAt), bucket)
+	c.PerformanceAvailable = c.Start >= state.DetailFrom
 	if c.End == 0 {
 		c.Reason = "所选区间没有已发布的完整统计分片"
 		return c, nil
@@ -69,6 +69,10 @@ func readConsoleCoverage(tx *gorm.DB, start, end, bucket int64) (AdminConsoleCov
 	c.Status = "ready"
 	if c.Start != start || c.End != end {
 		c.Status = "partial"
+	}
+	if !c.PerformanceAvailable {
+		c.Status = "partial"
+		c.Reason = "原始日志已过期，响应、RPM、TPM 和并发分位数不可用"
 	}
 	return c, nil
 }
@@ -115,7 +119,6 @@ type UsageGap struct {
 
 func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleStats, error) {
 	var stats AdminConsoleStats
-	var pricing map[int]*Channel
 	now := time.Now().Unix()
 	err := consoleReadSnapshot(ctx, DB, func(main *gorm.DB) error {
 		if err := main.Table("users").Select("COUNT(*),COUNT(*) FILTER (WHERE created_at>=? AND created_at<?)", start, end).Row().Scan(&stats.Users.Total, &stats.Users.New); err != nil {
@@ -130,13 +133,11 @@ func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleSta
 		}
 		stats.Revenue = revenue
 		var channels []Channel
-		if err := main.Select("id", "status", "price_multiplier", "price_multiplier_mode", "price_per_request_cny").Find(&channels).Error; err != nil {
+		if err := main.Select("status").Find(&channels).Error; err != nil {
 			return err
 		}
-		pricing = make(map[int]*Channel, len(channels))
 		for i := range channels {
 			ch := &channels[i]
-			pricing[ch.Id] = ch
 			stats.Channels.Total++
 			switch ch.Status {
 			case common.ChannelStatusEnabled:
@@ -148,7 +149,7 @@ func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleSta
 			}
 		}
 		if DB == LOG_DB {
-			return readPublishedOverview(main, start, end, pricing, &stats)
+			return readPublishedOverview(main, start, end, &stats)
 		}
 		return nil
 	})
@@ -160,7 +161,7 @@ func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleSta
 	if DB != LOG_DB {
 		accounts := stats
 		err = consoleReadSnapshot(ctx, LOG_DB, func(logs *gorm.DB) error {
-			return readPublishedOverview(logs, start, end, pricing, &stats)
+			return readPublishedOverview(logs, start, end, &stats)
 		})
 		if err != nil {
 			if ctx.Err() != nil {
@@ -176,7 +177,7 @@ func readConsoleOverview(ctx context.Context, start, end int64) (AdminConsoleSta
 	return stats, nil
 }
 
-func readPublishedOverview(tx *gorm.DB, start, end int64, pricing map[int]*Channel, stats *AdminConsoleStats) error {
+func readPublishedOverview(tx *gorm.DB, start, end int64, stats *AdminConsoleStats) error {
 	c, err := readConsoleCoverage(tx, start, end, consoleSliceSeconds)
 	if err != nil {
 		return err
@@ -193,10 +194,10 @@ func readPublishedOverview(tx *gorm.DB, start, end int64, pricing map[int]*Chann
 	}
 	if len(c.Incidents) > 0 {
 		c.Status = "partial"
-		c.Reason = "采集异常，展示已记录的小计，负载分位数排除受影响的刻钟"
+		c.Reason = "采集异常，展示已记录的小计，负载分位数排除受影响的五分钟区间"
 		stats.ProfitUnavailableReason = ConsoleProfitGap
 	}
-	if err := readConsoleUsage(tx, pricing, c, stats); err != nil {
+	if err := readConsoleUsage(tx, c, stats); err != nil {
 		return err
 	}
 	return readConsoleAnalytics(tx, c.Start, c.End, stats)
@@ -210,58 +211,40 @@ func readConsoleWallet(tx *gorm.DB, start, end int64) (AdminConsoleRevenueStats,
 	return result, err
 }
 
-func readConsoleUsage(tx *gorm.DB, pricing map[int]*Channel, coverage AdminConsoleCoverage, stats *AdminConsoleStats) error {
+func readConsoleUsage(tx *gorm.DB, coverage AdminConsoleCoverage, stats *AdminConsoleStats) error {
 	start, end := coverage.Start, coverage.End
-	first := localDayStart(time.Unix(start, 0))
-	if first < start {
-		first = nextLocalDay(first)
-	}
-	last := localDayStart(time.Unix(end, 0))
-	if last < first {
-		first, last = end, end
-	}
-
-	const columns = `bucket_start,channel_id,success,failed,prompt_tokens,completion_tokens,cache_input,cache_read,
-		charged,refunded,base_usd,base_cny,unpriced`
-	daily := `SELECT ` + columns + ` FROM usage_channel_day WHERE bucket_start>=? AND bucket_start<?`
-	var rows []usageChannel
-	selection := tx.Table("("+daily+` UNION ALL SELECT `+columns+` FROM usage_channel_15m WHERE (bucket_start>=? AND bucket_start<?) OR (bucket_start>=? AND bucket_start<?)) selected`, first, last, start, first, last, end)
-	if err := selection.Select(`channel_id,SUM(success) AS success,SUM(failed) AS failed,SUM(prompt_tokens) AS prompt_tokens,
-		SUM(completion_tokens) AS completion_tokens,SUM(cache_input) AS cache_input,SUM(cache_read) AS cache_read,
-		SUM(charged) AS charged,SUM(refunded) AS refunded,SUM(base_usd) AS base_usd,
-		SUM(base_cny) AS base_cny,SUM(unpriced) AS unpriced`).Group("channel_id").Order("channel_id").Scan(&rows).Error; err != nil {
+	var rows []usageBucket
+	if err := usageRows(tx, start, end, 86400).
+		Select("channel_id,SUM(count) AS count,SUM(failed) AS failed,SUM(prompt_tokens) AS prompt_tokens," +
+			"SUM(completion_tokens) AS completion_tokens,SUM(cache_input) AS cache_input,SUM(cache_read) AS cache_read," +
+			"SUM(charged) AS charged,SUM(refunded) AS refunded,SUM(cost_quota) AS cost_quota," +
+			"BOOL_OR(cost_backfilled) AS cost_backfilled,SUM(unpriced) AS unpriced").
+		Group("channel_id").Order("channel_id").Scan(&rows).Error; err != nil {
 		return err
 	}
 	var cacheInput, cacheRead int64
-	var cost float64
-	rate := operation_setting.USDExchangeRate
+	var cost decimal.Decimal
 	for _, row := range rows {
-		stats.Requests.Success += row.Success
+		stats.Requests.Success += row.Count
 		stats.NetQuota += row.Charged - row.Refunded
 		stats.Tokens.Total += row.PromptTokens + row.CompletionTokens
 		stats.Requests.Failed += row.Failed
 		cacheInput += row.CacheInput
 		cacheRead += row.CacheRead
-		if row.Success == 0 && row.Charged == 0 {
-			continue
-		}
-		estimate := pricing[row.ChannelID].EstimateCostCNY(row.BaseUSD.InexactFloat64(), row.BaseCNY.InexactFloat64(), row.Success)
-		if (row.Unpriced > 0 && pricing[row.ChannelID].GetPriceMultiplierMode() != ChannelPriceMultiplierModeCount) || estimate == nil {
+		stats.CostBackfilled = stats.CostBackfilled || row.CostBackfilled
+		if row.Unpriced > 0 || row.CostQuota == nil {
 			stats.ProfitUnavailableReason = ConsoleProfitPricing
 			continue
 		}
-		cost += *estimate
+		cost = cost.Add(*row.CostQuota)
 	}
 	if cacheInput > 0 {
 		rate := 100 * float64(cacheRead) / float64(cacheInput)
 		stats.Tokens.CacheHitRate = &rate
 	}
-	profit := float64(stats.NetQuota)/common.QuotaPerUnit*rate - cost
-	if math.IsNaN(profit) || math.IsInf(profit, 0) || rate <= 0 {
-		stats.ProfitUnavailableReason = ConsoleProfitRate
-	}
 	if stats.ProfitUnavailableReason == "" {
-		stats.EstimatedNetProfitCNY = &profit
+		profit := decimal.NewFromInt(stats.NetQuota).Sub(cost).InexactFloat64()
+		stats.EstimatedNetProfitQuota = &profit
 	}
 	return nil
 }

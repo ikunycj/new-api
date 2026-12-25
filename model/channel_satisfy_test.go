@@ -71,9 +71,14 @@ func TestChannelRoutingMetricsLoadDailyCacheWithAndWithoutMemoryCache(t *testing
 	require.NoError(t, channel.UpdateAbilities(DB))
 	now := time.Now()
 	require.NoError(t, RecordChannelTestSample(channel.Id, UsageProbe, now.UnixMilli(), 980.5))
-	require.NoError(t, LOG_DB.Create(&[]usageChannelDay{
+	require.NoError(t, LOG_DB.Create(&[]usage1d{
 		{BucketStart: localDayStart(now.AddDate(0, 0, -1)), ChannelID: channel.Id, CacheInput: 100, CacheRead: 99},
 		{BucketStart: localDayStart(now), ChannelID: channel.Id, CacheInput: 8, CacheRead: 3},
+	}).Error)
+	// Directly seeded aggregate rows must advance the publication cursor too.
+	// Runtime metrics intentionally ignore rows beyond usage_progress.until_at.
+	require.NoError(t, LOG_DB.Model(&usageProgress{}).Where("id = ?", 1).Updates(map[string]any{
+		"until_at": nextLocalDay(localDayStart(now)),
 	}).Error)
 	previous := common.MemoryCacheEnabled
 	t.Cleanup(func() {

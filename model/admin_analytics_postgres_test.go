@@ -83,18 +83,22 @@ func TestGetLogAnalyticsUsesPostgresPercentilesAndUserSearch(t *testing.T) {
 		{Id: 999, Username: "ghost", Email: "ghost@example.com", AffCode: "ghost"},
 	}).Error)
 	for _, log := range []Log{
-		{UserId: 7, Username: "alice", Type: LogTypeConsume, CreatedAt: 100, UseTime: 2, PromptTokens: 10, CompletionTokens: 5, InputTokensTotal: 20, CacheReadTokens: 5, CacheWriteTokens: 2, Quota: 100, Group: "paid", ModelName: "model-a"},
-		{UserId: 8, Username: "bob", Type: LogTypeConsume, CreatedAt: 200, UseTime: 4, PromptTokens: 20, CompletionTokens: 10, InputTokensTotal: 30, CacheReadTokens: 15, Quota: 200, Group: "free", ModelName: "model-b"},
+		{UserId: 7, Username: "alice", Type: LogTypeConsume, CreatedAt: 100, UseTime: 2, PromptTokens: 10, CompletionTokens: 5, InputTokensTotal: 20, CacheReadTokens: 5, CacheWriteTokens: 2, CacheStatsAvailable: true, Quota: 100, Group: "paid", ModelName: "model-a"},
+		{UserId: 8, Username: "bob", Type: LogTypeConsume, CreatedAt: 200, UseTime: 4, PromptTokens: 20, CompletionTokens: 10, InputTokensTotal: 30, CacheReadTokens: 15, CacheStatsAvailable: true, Quota: 200, Group: "free", ModelName: "model-b"},
 		{UserId: 7, Username: "alice", Type: LogTypeError, CreatedAt: 300, UseTime: 8, Quota: 50, Group: "paid", ModelName: "model-a"},
 		{UserId: 999, Username: "ghost", Type: LogTypeConsume, CreatedAt: 400, PromptTokens: 1, CompletionTokens: 1, Quota: 1},
 		{UserId: 7, Username: "alice", Type: LogTypeConsume, CreatedAt: time.Date(2026, time.August, 22, 15, 30, 0, 0, time.UTC).Unix(), PromptTokens: 1},
 		{UserId: 7, Username: "alice", Type: LogTypeConsume, CreatedAt: time.Date(2026, time.August, 22, 16, 30, 0, 0, time.UTC).Unix(), PromptTokens: 1},
 	} {
+		// A generated timestamp in the request ID can also match the numeric user search.
+		log.RequestId = fmt.Sprintf("request-%d", log.CreatedAt)
 		seedUsage(t, log, UsageCustomer, "", 1)
 	}
 
 	analytics, err := GetLogAnalytics(LogAnalyticsFilters{StartTimestamp: 1, EndTimestamp: 300, Granularity: "day", UserLimit: 10})
 	require.NoError(t, err)
+	assert.False(t, analytics.Coverage.Complete)
+	assert.Positive(t, analytics.Coverage.AvailableFrom)
 	assert.Equal(t, int64(3), analytics.Summary.TotalRequests)
 	assert.Equal(t, int64(2), analytics.Summary.SuccessRequests)
 	assert.Equal(t, int64(1), analytics.Summary.FailedRequests)
@@ -117,6 +121,16 @@ func TestGetLogAnalyticsUsesPostgresPercentilesAndUserSearch(t *testing.T) {
 	assert.Equal(t, int64(1), filtered.Summary.TotalRequests)
 	assert.Equal(t, int64(2), filtered.Summary.TotalTokens)
 
+	var progress usageProgress
+	require.NoError(t, LOG_DB.First(&progress, 1).Error)
+	future, err := GetLogAnalytics(LogAnalyticsFilters{
+		StartTimestamp: progress.UntilAt + 1,
+		EndTimestamp:   progress.UntilAt + 600,
+		UserLimit:      10,
+	})
+	require.NoError(t, err)
+	assert.False(t, future.Coverage.Complete)
+
 	localDay, err := GetLogAnalytics(LogAnalyticsFilters{
 		StartTimestamp: time.Date(2026, time.August, 22, 15, 0, 0, 0, time.UTC).Unix(),
 		EndTimestamp:   time.Date(2026, time.August, 22, 17, 0, 0, 0, time.UTC).Unix(),
@@ -128,6 +142,44 @@ func TestGetLogAnalyticsUsesPostgresPercentilesAndUserSearch(t *testing.T) {
 	require.Len(t, localDay.TokenTrend, 2)
 	assert.Equal(t, time.Date(2026, time.August, 21, 16, 0, 0, 0, time.UTC).Unix(), localDay.TokenTrend[0].Timestamp)
 	assert.Equal(t, time.Date(2026, time.August, 22, 16, 0, 0, 0, time.UTC).Unix(), localDay.TokenTrend[1].Timestamp)
+}
+
+func TestGetLogAnalyticsExcludesUnavailableCacheStats(t *testing.T) {
+	setupConsoleSources(t, true)
+	for _, log := range []Log{
+		{Type: LogTypeConsume, CreatedAt: 100, PromptTokens: 10, InputTokensTotal: 100, CacheReadTokens: 25, CacheWriteTokens: 5, CacheStatsAvailable: true},
+		{Type: LogTypeConsume, CreatedAt: 200, PromptTokens: 20, InputTokensTotal: 900, CacheReadTokens: 900, CacheWriteTokens: 900, CacheStatsAvailable: false},
+	} {
+		seedUsage(t, log, UsageCustomer, "", 1)
+	}
+
+	analytics, err := GetLogAnalytics(LogAnalyticsFilters{StartTimestamp: 1, EndTimestamp: 300, UserLimit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, int64(25), analytics.Summary.CacheReadTokens)
+	assert.Equal(t, int64(5), analytics.Summary.CacheWriteTokens)
+	require.Len(t, analytics.TokenTrend, 1)
+	assert.Equal(t, int64(25), analytics.TokenTrend[0].CacheReadTokens)
+	assert.InDelta(t, 25.0, analytics.TokenTrend[0].CacheHitRate, 0.001)
+}
+
+func TestGetLogAnalyticsUsesSnapshotConnectionForUserSearch(t *testing.T) {
+	setupConsoleSources(t, false)
+	pool, err := LOG_DB.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	require.NoError(t, DB.Create(&User{Id: 7, Username: "alice", Email: "alice@example.com"}).Error)
+	seedUsage(t, Log{UserId: 7, Username: "alice", Type: LogTypeConsume, CreatedAt: 100, PromptTokens: 10}, UsageCustomer, "", 1)
+
+	analytics, err := GetLogAnalytics(LogAnalyticsFilters{
+		Keyword:        "alice",
+		UserKeyword:    "alice",
+		StartTimestamp: 1,
+		EndTimestamp:   300,
+		UserLimit:      10,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), analytics.Summary.TotalRequests)
+	require.Len(t, analytics.UserTrend, 1)
 }
 
 func TestGetLogCacheTrendAggregatesByDimension(t *testing.T) {
@@ -317,12 +369,12 @@ func TestGetAllQuotaDatesUsesStableNameForDeletedChannels(t *testing.T) {
 	old := common.DataExportEnabled
 	common.DataExportEnabled = true
 	t.Cleanup(func() { common.DataExportEnabled = old })
-	require.NoError(t, LOG_DB.Create(&usageFlow{
-
-		ModelName: "gpt-a",
-		ChannelID: 12,
-		Bucket:    3600,
-		Count:     1,
+	require.NoError(t, LOG_DB.Create(&usage1h{
+		ModelName:    "gpt-a",
+		ChannelID:    12,
+		BucketStart:  3600,
+		Count:        1,
+		ConsumeCount: 1,
 	}).Error)
 
 	rows, err := GetAllQuotaDates(3600, 7199, "")
@@ -371,11 +423,11 @@ func TestGetAllQuotaDatesPreservesGroupAndChannelTrendDimensions(t *testing.T) {
 		{Id: 2, Name: "west"},
 	}).Error)
 	require.NoError(t, DB.Create(&[]User{{Id: 1, AffCode: "a1", Username: "alice"}, {Id: 2, AffCode: "b2", Username: "bob"}}).Error)
-	require.NoError(t, LOG_DB.Create(&[]usageFlow{
-		{UserID: 1, ModelName: "gpt-a", UseGroup: "vip", ChannelID: 1, Bucket: 3600, PromptTokens: 40, Quota: 100, Count: 2},
-		{UserID: 1, ModelName: "gpt-a", UseGroup: "vip", ChannelID: 1, Bucket: 3600, TokenID: 2, PromptTokens: 20, Quota: 50, Count: 1},
-		{UserID: 1, ModelName: "gpt-a", UseGroup: "vip", ChannelID: 2, Bucket: 3600, PromptTokens: 10, Quota: 25, Count: 1},
-		{UserID: 2, ModelName: "gpt-b", UseGroup: "default", ChannelID: 1, Bucket: 3600, PromptTokens: 30, Quota: 70, Count: 3},
+	require.NoError(t, LOG_DB.Create(&[]usage1h{
+		{UserID: 1, ModelName: "gpt-a", UseGroup: "vip", ChannelID: 1, BucketStart: 3600, PromptTokens: 40, Quota: 100, Count: 2, ConsumeCount: 2},
+		{UserID: 1, ModelName: "gpt-a", UseGroup: "vip", ChannelID: 1, BucketStart: 3600, TokenID: 2, PromptTokens: 20, Quota: 50, Count: 1, ConsumeCount: 1},
+		{UserID: 1, ModelName: "gpt-a", UseGroup: "vip", ChannelID: 2, BucketStart: 3600, PromptTokens: 10, Quota: 25, Count: 1, ConsumeCount: 1},
+		{UserID: 2, ModelName: "gpt-b", UseGroup: "default", ChannelID: 1, BucketStart: 3600, PromptTokens: 30, Quota: 70, Count: 3, ConsumeCount: 3},
 	}).Error)
 
 	rows, err := GetAllQuotaDates(3600, 7199, "")

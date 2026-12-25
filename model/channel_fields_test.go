@@ -4,6 +4,8 @@ import (
 	"math"
 	"testing"
 
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,47 +31,41 @@ func TestChannelSelectionFieldDefaults(t *testing.T) {
 	assert.Equal(t, ChannelForcePriorityScopeCrossGroup, channel.GetForcePriorityScope())
 }
 
-func TestChannelEstimateCostCNYUsesUpstreamCreditPurchaseMode(t *testing.T) {
+func TestChannelCostQuotaUsesSelectedPrice(t *testing.T) {
+	previous := operation_setting.USDExchangeRate
+	t.Cleanup(func() { operation_setting.USDExchangeRate = previous })
+	event := &Log{Quota: 250000, GroupRatio: decimal.NewFromFloat(0.5)}
 	for _, tt := range []struct {
-		name string
 		mode string
 		want float64
 	}{
-		{"five yuan buys five dollars of credit", ChannelPriceMultiplierModeUSD, 5},
-		{"RMB credit costs the official RMB price times the multiplier", ChannelPriceMultiplierModeCNY, 35},
+		{ChannelPriceMultiplierModeUSD, 500000.0 / 9},
+		{ChannelPriceMultiplierModeCNY, 400000},
+		{ChannelPriceMultiplierModeCount, 500000.0 / 240},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			channel := &Channel{PriceMultiplier: 0.2, PriceMultiplierMode: tt.mode}
-			cost := channel.EstimateCostCNY(25, 175, 10)
+		t.Run(tt.mode, func(t *testing.T) {
+			operation_setting.USDExchangeRate = 7.2
+			channel := Channel{PriceMultiplier: 0.8, PriceMultiplierMode: tt.mode, PricePerRequestCNY: 0.03}
+			price := channel.CostPrice()
+			operation_setting.USDExchangeRate = 8
+			channel.PriceMultiplier = 1.2
+			cost := price.estimate(event)
 			require.NotNil(t, cost)
-			assert.InDelta(t, tt.want, *cost, 1e-9)
+			assert.InDelta(t, tt.want, cost.InexactFloat64(), 1e-9)
 		})
 	}
 }
 
-func TestChannelEstimateCostCNYUsesPerRequestPriceWithoutMultiplier(t *testing.T) {
-	channel := &Channel{
-		PriceMultiplier:     100,
-		PriceMultiplierMode: ChannelPriceMultiplierModeCount,
-		PricePerRequestCNY:  0.005,
+func TestChannelCostQuotaMissingPriceAndZero(t *testing.T) {
+	for _, multiplier := range []float64{0, -1, math.Inf(1), math.NaN()} {
+		channel := Channel{PriceMultiplier: multiplier}
+		assert.Nil(t, channel.CostPrice().estimate(&Log{Quota: 100, GroupRatio: decimal.NewFromInt(1)}))
 	}
-	cost := channel.EstimateCostCNY(25, 175, 10)
+	channel := Channel{PriceMultiplier: 0.2}
+	assert.Nil(t, channel.CostPrice().estimate(&Log{Quota: 100}))
+	cost := channel.CostPrice().estimate(&Log{GroupRatio: decimal.NewFromInt(1)})
 	require.NotNil(t, cost)
-	assert.InDelta(t, 0.05, *cost, 1e-9)
-	assert.Nil(t, channel.EstimateCostCNY(25, 175, -1))
-
-	channel.PricePerRequestCNY = 0
-	assert.Nil(t, channel.EstimateCostCNY(25, 175, 10))
-}
-
-func TestChannelEstimateCostCNYRejectsInvalidAmounts(t *testing.T) {
-	channel := &Channel{PriceMultiplier: 0.2}
-	for _, base := range []float64{-1, math.Inf(1), math.NaN()} {
-		assert.Nil(t, channel.EstimateCostCNY(base, base, 1))
-	}
-	cost := channel.EstimateCostCNY(0, 0, 1)
-	require.NotNil(t, cost)
-	assert.Zero(t, *cost)
+	assert.True(t, cost.IsZero())
 }
 
 func TestChannelGetTestModel(t *testing.T) {

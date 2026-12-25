@@ -113,7 +113,7 @@ func TestClearChannelReadOnlyFields(t *testing.T) {
 		Balance:               44.5,
 		BalanceUpdatedTime:    55,
 		UsedQuota:             66,
-		DailyCostCNY:          &cost,
+		DailyCostQuota:        &cost,
 		DailyCacheInputTokens: &input,
 		DailyCacheReadTokens:  &read,
 		LastTestTTFTMs:        88,
@@ -128,7 +128,7 @@ func TestClearChannelReadOnlyFields(t *testing.T) {
 		"balance":                  channel.Balance,
 		"balance_updated_time":     channel.BalanceUpdatedTime,
 		"used_quota":               channel.UsedQuota,
-		"daily_cost_cny":           channel.DailyCostCNY,
+		"daily_cost_quota":         channel.DailyCostQuota,
 		"daily_cache_input_tokens": channel.DailyCacheInputTokens,
 		"daily_cache_read_tokens":  channel.DailyCacheReadTokens,
 		"last_test_ttft_ms":        channel.LastTestTTFTMs,
@@ -142,7 +142,7 @@ func TestClearChannelReadOnlyFields(t *testing.T) {
 	assert.Zero(t, channel.Balance)
 	assert.Zero(t, channel.BalanceUpdatedTime)
 	assert.Zero(t, channel.UsedQuota)
-	assert.Nil(t, channel.DailyCostCNY)
+	assert.Nil(t, channel.DailyCostQuota)
 	assert.Nil(t, channel.DailyCacheInputTokens)
 	assert.Nil(t, channel.DailyCacheReadTokens)
 	assert.Zero(t, channel.LastTestTTFTMs)
@@ -271,7 +271,7 @@ func TestChannelPatchValidationUsesPersistedPerRequestPricing(t *testing.T) {
 	})
 }
 
-func TestApplyChannelRuntimeMetricsUsesPerRequestCost(t *testing.T) {
+func TestApplyChannelRuntimeMetricsUsesPublishedCost(t *testing.T) {
 	channel := &model.Channel{
 		Id:                  1,
 		PriceMultiplier:     100,
@@ -279,11 +279,11 @@ func TestApplyChannelRuntimeMetricsUsesPerRequestCost(t *testing.T) {
 		PricePerRequestCNY:  0.005,
 	}
 	applyChannelRuntimeMetrics([]*model.Channel{channel}, map[int]model.ChannelRuntimeMetrics{
-		1: {Usage: model.ChannelUsage{DailyRequests: 2, DailyCostIncomplete: true}},
+		1: {Usage: model.ChannelUsage{DailyRequests: 2, DailyCostQuota: 725}},
 	})
 
-	require.NotNil(t, channel.DailyCostCNY)
-	assert.InDelta(t, 0.01, *channel.DailyCostCNY, 1e-9)
+	require.NotNil(t, channel.DailyCostQuota)
+	assert.InDelta(t, 725, *channel.DailyCostQuota, 1e-9)
 }
 
 func TestChannelUpdateColumnsPersistMultiKeyMetadataForKeyOperations(t *testing.T) {

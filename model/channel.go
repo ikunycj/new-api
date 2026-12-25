@@ -78,7 +78,7 @@ type Channel struct {
 	DailyTokens              *int64                `json:"daily_tokens" gorm:"-"`
 	DailyCacheInputTokens    *int64                `json:"daily_cache_input_tokens" gorm:"-"`
 	DailyCacheReadTokens     *int64                `json:"daily_cache_read_tokens" gorm:"-"`
-	DailyCostCNY             *float64              `json:"daily_cost_cny" gorm:"-"`
+	DailyCostQuota           *float64              `json:"daily_cost_quota" gorm:"-"`
 	ForcePriority            *bool                 `json:"force_priority"`
 	ForcePriorityScope       string                `json:"force_priority_scope" gorm:"type:varchar(16)"`
 	Last24hProbeSuccessRate  float64               `json:"-" gorm:"-"`
@@ -635,35 +635,6 @@ func (channel *Channel) GetPriceMultiplierMode() string {
 	default:
 		return ChannelPriceMultiplierModeUSD
 	}
-}
-
-// EstimateCostCNY prices upstream usage before the customer group discount.
-// USD and CNY modes apply the channel multiplier to their respective pricing bases.
-// Count mode uses the configured per-request CNY price and ignores the multiplier.
-// The returned cost is always in CNY, independent of the wallet display currency.
-func (channel *Channel) EstimateCostCNY(baseUSD, baseCNY float64, requestCount int64) *float64 {
-	if channel == nil {
-		return nil
-	}
-	if channel.GetPriceMultiplierMode() == ChannelPriceMultiplierModeCount {
-		if requestCount < 0 || channel.PricePerRequestCNY <= 0 || math.IsNaN(channel.PricePerRequestCNY) || math.IsInf(channel.PricePerRequestCNY, 0) {
-			return nil
-		}
-		cost := channel.PricePerRequestCNY * float64(requestCount)
-		if cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
-			return nil
-		}
-		return &cost
-	}
-	base := baseUSD
-	if channel.GetPriceMultiplierMode() == ChannelPriceMultiplierModeCNY {
-		base = baseCNY
-	}
-	cost := base * channel.GetPriceMultiplier()
-	if cost < 0 || math.IsNaN(cost) || math.IsInf(cost, 0) {
-		return nil
-	}
-	return &cost
 }
 
 func (channel *Channel) IsForcePriority() bool {

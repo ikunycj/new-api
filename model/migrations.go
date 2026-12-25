@@ -167,11 +167,6 @@ func verifySchema(tx *gorm.DB, models []any) error {
 				return fmt.Errorf("请由数据库所有者离线升级，缺少有效索引 %s.%s", s.Table, name)
 			}
 		}
-		if _, ok := value.(*UsageEvent); ok {
-			if _, ok := named[s.Table+".idx_usage_span"]; !ok {
-				return fmt.Errorf("请由数据库所有者离线升级，缺少有效索引 usage_events.idx_usage_span")
-			}
-		}
 		for name := range s.ParseCheckConstraints() {
 			if !tx.Migrator().HasConstraint(value, name) {
 				return fmt.Errorf("请由数据库所有者离线升级，缺少约束 %s.%s", s.Table, name)
@@ -181,45 +176,43 @@ func verifySchema(tx *gorm.DB, models []any) error {
 	return nil
 }
 
-// MigrateLogSchema reconciles an already initialized event
-// store. The event store itself is intentionally not created here. Creating it
-// without the offline history cutover would make the dashboard look complete
-// while silently losing historical coverage.
+// History must be upgraded offline before enabling a different publisher.
 func MigrateLogSchema(db *gorm.DB) error {
 	return migrateSchema(db, logSchemaLock, SchemaMigrate, migrateLogSchema)
 }
 
 func migrateLogSchema(tx *gorm.DB, canCreate bool) error {
-	logModels := []any{
-		&Log{},
-		&UsageEvent{},
-		&usageProgress{},
-		&usageChannel{},
-		&usageChannelDay{},
-		&usageFlow{},
-		&usageUserDay{},
-		&usageModelDay{},
-		&usageCacheMinute{},
-		&usageFrequency{},
+	m := tx.Migrator()
+	if m.HasTable("usage_events") {
+		if m.HasColumn("usage_events", "base_usd") {
+			return errors.New("请先执行 scripts/migrate-usage-cost-quota.sql 回算历史渠道成本")
+		}
+		return errors.New("请先完成离线用量切换，运行 db-usage-migrate")
 	}
-
-	if !tx.Migrator().HasTable(&Log{}) || !tx.Migrator().HasTable(&UsageEvent{}) || !tx.Migrator().HasTable(&usageProgress{}) {
-		return fmt.Errorf("日志库缺少历史切换所需的 logs、usage_events 或 usage_progress 表，请先完成离线用量切换")
+	models := logSchemaModels()
+	for _, model := range models {
+		if !m.HasTable(model) {
+			return errors.New("日志库缺少统计表，请核对日志库配置和历史备份")
+		}
 	}
-	var progress int64
-	if err := tx.Model(&usageProgress{}).Where("id = 1").Count(&progress).Error; err != nil {
+	if !m.HasColumn(&usageProgress{}, "detail_from") {
+		return errors.New("日志库缺少 usage_progress.detail_from，请核对用量迁移记录和历史备份")
+	}
+	// Without the previous snapshot the publisher would add all retained
+	// logs to the existing totals again. Only an empty interval can lack it.
+	var valid int64
+	if err := tx.Model(&usageProgress{}).
+		Where("id = 1 AND from_at > 0 AND detail_from BETWEEN from_at AND until_at").
+		Where("from_at % ? = 0 AND until_at % ? = 0", consoleSliceSeconds, consoleSliceSeconds).
+		Where("(from_at = until_at AND COALESCE(snapshot, '') = '') OR NULLIF(snapshot, '')::txid_snapshot IS NOT NULL").
+		Count(&valid).Error; err != nil {
 		return fmt.Errorf("校验 usage_progress 失败: %w", err)
 	}
-	if progress != 1 {
-		return errors.New("usage_progress 缺少统计起点，请核对日志库配置和历史备份")
+	if valid != 1 {
+		return fmt.Errorf("usage_progress 缺少有效的统计起点、明细范围或发布快照，请核查迁移或恢复备份")
 	}
 	if !canCreate {
-		return verifySchema(tx, logModels)
+		return verifySchema(tx, models)
 	}
-	if err := tx.AutoMigrate(logModels...); err != nil {
-		return err
-	}
-	return tx.Exec(`CREATE INDEX IF NOT EXISTS idx_usage_span
-ON usage_events USING gist (int8range(started_at, occurred_at, '[)'))
-WHERE started_at IS NOT NULL`).Error
+	return tx.AutoMigrate(models...)
 }

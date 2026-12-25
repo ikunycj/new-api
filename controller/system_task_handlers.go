@@ -32,7 +32,7 @@ func (consoleRollupHandler) Type() string { return model.SystemTaskTypeConsoleRo
 func (consoleRollupHandler) Enabled() bool {
 	return common.UsingMainDatabase(common.DatabaseTypePostgreSQL) && common.UsingLogDatabase(common.DatabaseTypePostgreSQL)
 }
-func (consoleRollupHandler) Interval() time.Duration { return 15 * time.Minute }
+func (consoleRollupHandler) Interval() time.Duration { return 5 * time.Minute }
 func (consoleRollupHandler) NewPayload() any         { return nil }
 func (h consoleRollupHandler) Due(now time.Time, latest *model.SystemTask) bool {
 	if latest == nil || latest.CreatedAt < now.Truncate(h.Interval()).Unix() {

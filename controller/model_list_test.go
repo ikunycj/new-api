@@ -728,6 +728,13 @@ func TestCheckUpdatePasswordRequiresCurrentPassword(t *testing.T) {
 	assert.True(t, updatePassword)
 }
 
+type sqliteControllerLogFixture struct {
+	model.Log `gorm:"embedded"`
+	IngestXID int64 `gorm:"column:ingest_xid;default:0"`
+}
+
+func (sqliteControllerLogFixture) TableName() string { return "logs" }
+
 func TestCheckUpdatePasswordRejectsHistoricalEmptyPassword(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
 	user := &model.User{
@@ -745,7 +752,7 @@ func TestCheckUpdatePasswordRejectsHistoricalEmptyPassword(t *testing.T) {
 
 func TestSetupLoginDoesNotTouchPasswordWhenPasswordFieldOmitted(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.Log{}))
+	require.NoError(t, db.AutoMigrate(&sqliteControllerLogFixture{}))
 
 	hashedPassword, err := common.Password2Hash("CurrentPassword123")
 	require.NoError(t, err)

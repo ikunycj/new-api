@@ -264,9 +264,14 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	for _, clamp := range clamps {
 		attachQuotaSaturationToOther(other, clamp)
 	}
+	var costPrice model.ChannelCostPrice
+	if bc := task.PrivateData.BillingContext; bc != nil {
+		costPrice = bc.CostPrice
+	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
-		EventID: fmt.Sprintf(model.TaskSettlementEventPrefix+"%s:%d:%d", task.TaskID, preConsumedQuota, actualQuota),
-		UserId:  task.UserId, LogType: logType,
+		CostPrice: costPrice,
+		EventID:   fmt.Sprintf(model.TaskSettlementEventPrefix+"%s:%d:%d", task.TaskID, preConsumedQuota, actualQuota),
+		UserId:    task.UserId, LogType: logType,
 		Content:   reason,
 		ChannelId: task.ChannelId,
 		ModelName: taskModelName(task),

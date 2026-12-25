@@ -24,12 +24,17 @@ func setupFlowControllerTestDB(t *testing.T) {
 	oldLogs := model.LOG_DB
 	model.LOG_DB = db
 	t.Cleanup(func() { model.LOG_DB = oldLogs })
-	require.NoError(t, db.Exec(`CREATE TABLE usage_flow_15m(bucket bigint,user_id integer,model_name text,use_group text,token_id integer,node_name text,channel_id integer,count bigint,quota bigint,prompt_tokens bigint,completion_tokens bigint)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE usage_progress(id integer primary key, from_at bigint, until_at bigint)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO usage_progress VALUES (1, 900, 1500)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE usage_5m(bucket_start bigint,user_id integer,model_name text,use_group text,token_id integer,node_name text,channel_id integer,count bigint,consume_count bigint,quota bigint,prompt_tokens bigint,completion_tokens bigint)`).Error)
 	require.NoError(t, db.Create(&[]model.User{{Id: 1, Username: "alice", AffCode: "a1"}, {Id: 2, Username: "bob", AffCode: "b2"}}).Error)
 	require.NoError(t, model.DB.Create(&model.Channel{Id: 1, Name: "east"}).Error)
 	require.NoError(t, model.DB.Create(&model.Token{Id: 11, UserId: 1, Key: "sk-primary", Name: "primary"}).Error)
 	require.NoError(t, model.DB.Create(&model.Token{Id: 22, UserId: 2, Key: "sk-backup", Name: "backup"}).Error)
-	require.NoError(t, db.Exec(`INSERT INTO usage_flow_15m VALUES (900,1,'gpt-a','default',11,'node-a',1,2,100,40,0),(900,2,'gpt-b','vip',22,'node-b',1,1,70,30,0)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO usage_5m VALUES
+		(900,1,'gpt-a','default',11,'node-a',1,1,1,50,20,0),
+		(1200,1,'gpt-a','default',11,'node-a',1,1,1,50,20,0),
+		(900,2,'gpt-b','vip',22,'node-b',1,1,1,70,30,0)`).Error)
 }
 
 func decodeFlowQuotaResponse(t *testing.T, recorder *httptest.ResponseRecorder) flowQuotaResponse {
@@ -73,6 +78,8 @@ func TestGetAllFlowQuotaDatesUsesRootDimensions(t *testing.T) {
 	payload := decodeFlowQuotaResponse(t, recorder)
 	require.Len(t, payload.Data, 1)
 	require.Equal(t, "alice", payload.Data[0].Username)
+	require.Equal(t, 2, payload.Data[0].Count)
+	require.Equal(t, 100, payload.Data[0].Quota)
 	require.Equal(t, "node-a", payload.Data[0].NodeName)
 	require.Equal(t, "primary", payload.Data[0].TokenName)
 	require.Equal(t, "default", payload.Data[0].UseGroup)

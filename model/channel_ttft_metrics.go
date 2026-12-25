@@ -63,7 +63,7 @@ type channelTTFTStats struct {
 	Count     int64
 }
 
-// Use published sums for complete quarters and events for the uncovered edges.
+// Use published sums for complete buckets and logs for the uncovered edges.
 // Read progress and both sample sources in one snapshot so they never overlap.
 func last24hChannelTTFTs(channelIDs []int, now time.Time) (map[int]channelTTFTStats, error) {
 	result := make(map[int]channelTTFTStats, len(channelIDs))
@@ -88,16 +88,19 @@ func last24hChannelTTFTs(channelIDs []int, now time.Time) (map[int]channelTTFTSt
 		if after == 0 {
 			first, after = start, start
 		}
-		return tx.Raw(`SELECT channel_id, SUM(ttft_sum) / SUM(ttft_count) AS average_ms, SUM(ttft_count) AS samples
- FROM (
-   SELECT channel_id, ttft_sum, ttft_count FROM usage_channel_15m
-   WHERE channel_id IN ? AND bucket_start >= ? AND bucket_start < ? AND ttft_count > 0
-   UNION ALL
-   SELECT channel_id, SUM(ttft_ms), COUNT(*) FROM usage_events
-   WHERE channel_id IN ? AND kind = ? AND is_stream AND ttft_ms IS NOT NULL
-     AND ((occurred_at >= ? AND occurred_at < ?) OR (occurred_at >= ? AND occurred_at < ?))
-   GROUP BY channel_id
- ) AS samples GROUP BY channel_id`, channelIDs, first, after, channelIDs, LogTypeConsume, start, first, after, end).Scan(&rows).Error
+		published := usageRows(tx, first, after, 3600).
+			Select("channel_id, ttft_sum, ttft_count").
+			Where("channel_id IN ? AND ttft_count > 0", channelIDs)
+		return tx.Raw(`SELECT channel_id, SUM(ttft_sum)/SUM(ttft_count) AS average_ms, SUM(ttft_count) AS samples
+			FROM (
+				?
+				UNION ALL
+				SELECT channel_id, SUM(ttft_ms), COUNT(*) FROM logs
+				WHERE channel_id IN ? AND type=? AND is_stream AND ttft_ms IS NOT NULL
+				  AND created_at >= ? AND created_at < ? AND (created_at < ? OR created_at >= ?)
+				GROUP BY channel_id
+			) AS samples GROUP BY channel_id`, published, channelIDs, LogTypeConsume,
+			max(start, state.DetailFrom), end, first, after).Scan(&rows).Error
 	})
 	if err != nil {
 		return nil, err

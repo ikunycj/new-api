@@ -44,7 +44,7 @@ func TestConsoleWalletLiveCorrection(t *testing.T) {
 	assert.Equal(t, "unavailable", stats.Coverage.Status)
 	assert.EqualValues(t, 1, stats.Channels.Enabled)
 	assert.Equal(t, 12.0, stats.Revenue.Amount)
-	assert.Nil(t, stats.EstimatedNetProfitCNY)
+	assert.Nil(t, stats.EstimatedNetProfitQuota)
 }
 
 func TestSplitOverviewReleasesMainConnectionBeforeWaitingForLogs(t *testing.T) {

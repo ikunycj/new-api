@@ -14,6 +14,13 @@ import (
 	"gorm.io/gorm"
 )
 
+type sqliteTaskLogFixture struct {
+	Log       `gorm:"embedded"`
+	IngestXID int64 `gorm:"column:ingest_xid;default:0"`
+}
+
+func (sqliteTaskLogFixture) TableName() string { return "logs" }
+
 type groupReferenceFixture struct {
 	ID        int
 	Name      string
@@ -52,7 +59,7 @@ func TestMain(m *testing.M) {
 		&PasskeyCredential{},
 		&TwoFA{},
 		&TwoFABackupCode{},
-		&Log{},
+		&sqliteTaskLogFixture{},
 		&Channel{},
 		&ChannelCostEntry{},
 		&Ability{},

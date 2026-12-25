@@ -23,6 +23,7 @@ const (
 
 	/* channel related keys */
 	ContextKeyChannelId                ContextKey = "channel_id"
+	ContextKeyChannelCostPrice         ContextKey = "channel_cost_price"
 	ContextKeyChannelName              ContextKey = "channel_name"
 	ContextKeyChannelCreateTime        ContextKey = "channel_create_time"
 	ContextKeyChannelBaseUrl           ContextKey = "base_url"

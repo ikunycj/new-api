@@ -29,41 +29,6 @@ const (
 	violationFeeEventPrefix   = "fee:violation:"
 )
 
-// RequestID correlates retries and refunds. Only EventID identifies a single action.
-type UsageEvent struct {
-	EventID          string `gorm:"primaryKey"`
-	RequestID        string
-	OccurredAt       int64       `gorm:"not null;index:idx_usage_time;index:idx_usage_channel_time,priority:2"`
-	IngestXID        int64       `gorm:"column:ingest_xid;type:bigint;not null;default:txid_current();index;->"`
-	Kind             int         `gorm:"not null"`
-	Origin           UsageOrigin `gorm:"not null"`
-	ChannelID        int         `gorm:"index:idx_usage_channel_time,priority:1"`
-	UserID           int
-	TokenID          int
-	Model            string
-	PricingGroup     string
-	PricingGroupID   *int
-	Node             string
-	PromptTokens     int64
-	CompletionTokens int64
-	CacheAvailable   bool
-	CacheInput       int64
-	CacheRead        int64
-	CacheWrite       int64
-	IsStream         bool
-	TTFTMS           *float64 `gorm:"column:ttft_ms"`
-	StartedAt        *int64
-	Quota            int64           `gorm:"not null;check:quota >= 0"`
-	GroupRatio       decimal.Decimal `gorm:"type:numeric"`
-	ExchangeRate     decimal.Decimal `gorm:"type:numeric"`
-	BaseUSD          decimal.Decimal `gorm:"type:numeric"`
-	BaseCNY          decimal.Decimal `gorm:"type:numeric"`
-	PriceError       string
-	RequestPath      string
-	UpstreamPath     string
-	TaskID           string
-}
-
 type UsageIncident struct {
 	ID         int64
 	EventID    string `gorm:"uniqueIndex"`
@@ -80,62 +45,112 @@ func noteUsageIncident(incident UsageIncident) error {
 	return DB.WithContext(ctx).Create(&incident).Error
 }
 
-func usageEvent(log *Log, origin UsageOrigin, node string, other map[string]any, rate float64) UsageEvent {
+// ChannelCostPrice freezes the selected upstream terms, including the conversion
+// rate. No channel credentials or user-facing prices are copied into the log.
+type ChannelCostPrice struct {
+	ChannelID  int             `json:"channel_id"`
+	PerRequest bool            `json:"per_request"`
+	Unit       decimal.Decimal `json:"unit"`
+	Divisor    decimal.Decimal `json:"divisor"`
+}
+
+func (ch *Channel) CostPrice() ChannelCostPrice {
+	price := ChannelCostPrice{ChannelID: ch.Id}
+	mode := strings.ToLower(strings.TrimSpace(ch.PriceMultiplierMode))
+	price.PerRequest = mode == ChannelPriceMultiplierModeCount
+	amount := ch.PriceMultiplier
+	if price.PerRequest {
+		amount = ch.PricePerRequestCNY
+	}
+	if !(amount > 0) || math.IsInf(amount, 0) {
+		return price
+	}
+	switch mode {
+	case ChannelPriceMultiplierModeCNY:
+		price.Divisor = decimal.NewFromInt(1)
+	case "", ChannelPriceMultiplierModeUSD, ChannelPriceMultiplierModeCount:
+		rate := operation_setting.USDExchangeRate
+		if !(rate > 0) || math.IsInf(rate, 0) {
+			return price
+		}
+		price.Divisor = decimal.NewFromFloat(rate)
+	default:
+		return price
+	}
+	price.Unit = decimal.NewFromFloat(amount)
+	if price.PerRequest {
+		price.Unit = price.Unit.Mul(decimal.NewFromFloat(common.QuotaPerUnit))
+	}
+	return price
+}
+
+func (price ChannelCostPrice) estimate(log *Log) *decimal.Decimal {
+	if price.PerRequest && (strings.HasPrefix(log.EventID, TaskSettlementEventPrefix) || strings.HasPrefix(log.EventID, violationFeeEventPrefix)) {
+		zero := decimal.Zero
+		return &zero
+	}
+	if !price.Unit.IsPositive() || !price.Divisor.IsPositive() {
+		return nil
+	}
+	numerator, divisor := price.Unit, price.Divisor
+	if !price.PerRequest {
+		if !log.GroupRatio.IsPositive() {
+			return nil
+		}
+		numerator = numerator.Mul(decimal.NewFromInt(int64(log.Quota)))
+		divisor = divisor.Mul(log.GroupRatio)
+	}
+	cost := numerator.DivRound(divisor, 18)
+	return &cost
+}
+
+func prepareUsageLog(log *Log, origin UsageOrigin, node string, other map[string]any) {
 	if origin == "" {
 		origin = UsageCustomer
 	}
 	if node == "" {
 		node = common.NodeName
 	}
-	event := UsageEvent{
-		EventID:          log.EventID,
-		RequestID:        log.RequestId,
-		OccurredAt:       log.CreatedAt,
-		Kind:             log.Type,
-		Origin:           origin,
-		ChannelID:        log.ChannelId,
-		UserID:           log.UserId,
-		TokenID:          log.TokenId,
-		Model:            log.ModelName,
-		PricingGroup:     log.Group,
-		PricingGroupID:   log.PricingGroupID,
-		Node:             node,
-		PromptTokens:     int64(log.PromptTokens),
-		CompletionTokens: int64(log.CompletionTokens),
-		CacheAvailable:   log.CacheStatsAvailable,
-		CacheInput:       int64(log.InputTokensTotal),
-		CacheRead:        int64(log.CacheReadTokens),
-		CacheWrite:       int64(log.CacheWriteTokens),
-		IsStream:         log.IsStream,
-		Quota:            int64(log.Quota),
-	}
-	event.TaskID, _ = other["task_id"].(string)
-	path, _ := other["request_path"].(string)
-	event.RequestPath, _, _ = strings.Cut(path, "?")
-	event.UpstreamPath = log.UpstreamPath
-	if log.UseTime > 0 {
-		start := log.CreatedAt - int64(log.UseTime)
-		event.StartedAt = &start
+	log.Origin, log.NodeName = origin, node
+	log.TaskID, _ = other["task_id"].(string)
+	if path, ok := other["request_path"].(string); ok {
+		log.RequestPath, _, _ = strings.Cut(path, "?")
+		other["request_path"] = log.RequestPath
 	}
 	if log.Type != LogTypeConsume {
-		return event
+		return
 	}
 	if ms, ok := other["frt"].(float64); ok && ms > 0 && !math.IsInf(ms, 0) {
-		event.TTFTMS = &ms
+		log.TTFTMS = &ms
 	}
 	ratio, _ := other["group_ratio"].(float64)
-	switch {
-	case !(ratio > 0) || math.IsInf(ratio, 0):
-		event.PriceError = "group_ratio"
-	case !(rate > 0) || math.IsInf(rate, 0):
-		event.PriceError = "exchange_rate"
-	default:
-		event.GroupRatio = decimal.NewFromFloat(ratio)
-		event.ExchangeRate = decimal.NewFromFloat(rate)
-		event.BaseUSD = decimal.NewFromInt(event.Quota).DivRound(decimal.NewFromFloat(common.QuotaPerUnit).Mul(event.GroupRatio), 18)
-		event.BaseCNY = event.BaseUSD.Mul(event.ExchangeRate)
+	if ratio > 0 && !math.IsInf(ratio, 0) {
+		log.GroupRatio = decimal.NewFromFloat(ratio)
 	}
-	return event
+	price := log.costPrice
+	// Writers without a selected channel snapshot resolve the price in the
+	// main database before opening the log transaction.
+	if log.ChannelId > 0 && price.ChannelID != log.ChannelId {
+		var ch Channel
+		err := DB.Session(&gorm.Session{SkipHooks: true}).
+			Select("id", "price_multiplier_mode", "price_multiplier", "price_per_request_cny").
+			Where("id = ?", log.ChannelId).Take(&ch).Error
+		if err != nil {
+			log.PriceError = "channel"
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				common.SysError(fmt.Sprintf("读取渠道 %d 采购价格失败: %v", log.ChannelId, err))
+			}
+			return
+		}
+		price = ch.CostPrice()
+	}
+	log.CostQuota = price.estimate(log)
+	if log.CostQuota == nil {
+		log.PriceError = "channel_price"
+		if !price.PerRequest && !log.GroupRatio.IsPositive() {
+			log.PriceError = "group_ratio"
+		}
+	}
 }
 
 func recordUsage(log *Log, origin UsageOrigin, node string, other map[string]any) error {
@@ -153,23 +168,23 @@ func recordUsage(log *Log, origin UsageOrigin, node string, other map[string]any
 		}
 		other["billing_usd_to_cny_rate"] = rate
 	}
+	prepareUsageLog(log, origin, node, other)
 	log.Other = common.MapToJsonStr(other)
-	event := usageEvent(log, origin, node, other, rate)
-	err := LOG_DB.Transaction(func(tx *gorm.DB) error {
-		result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "event_id"}}, DoNothing: true}).Create(&event)
-		if result.Error != nil || result.RowsAffected == 0 {
-			return result.Error
-		}
-		return tx.Create(log).Error
-	})
+	// Request IDs correlate retries and refunds. Only a nonempty event ID
+	// uniquely identifies a charge, refund or failed attempt.
+	err := LOG_DB.Clauses(clause.OnConflict{
+		Columns:     []clause.Column{{Name: "event_id"}},
+		TargetWhere: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "event_id <> ''"}}},
+		DoNothing:   true,
+	}).Create(log).Error
 	if err != nil {
-		gap := noteUsageIncident(UsageIncident{EventID: event.EventID, StartAt: event.OccurredAt, EndAt: event.OccurredAt + 1, ChannelID: event.ChannelID, Reason: "write_failed"})
-		return fmt.Errorf("记录用量失败 event_id=%s: %w", event.EventID, errors.Join(err, gap))
+		gap := noteUsageIncident(UsageIncident{EventID: log.EventID, StartAt: log.CreatedAt, EndAt: log.CreatedAt + 1, ChannelID: log.ChannelId, Reason: "write_failed"})
+		return fmt.Errorf("记录用量失败 event_id=%s: %w", log.EventID, errors.Join(err, gap))
 	}
 	return nil
 }
 
-// Record a single gap per quarter-hour without retaining request identities.
+// Record a single gap per bucket without retaining request identities.
 func markUsageCaptureDisabled() {
 	now := common.GetTimestamp()
 	start := now - now%consoleSliceSeconds

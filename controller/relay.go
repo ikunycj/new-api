@@ -760,7 +760,9 @@ func RelayTask(c *gin.Context) {
 		task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 		task.PrivateData.TokenId = relayInfo.TokenId
 		task.PrivateData.NodeName = common.NodeName
+		costPrice, _ := common.GetContextKeyType[model.ChannelCostPrice](c, constant.ContextKeyChannelCostPrice)
 		task.PrivateData.BillingContext = &model.TaskBillingContext{
+			CostPrice:       costPrice,
 			ModelPrice:      relayInfo.PriceData.ModelPrice,
 			GroupRatio:      relayInfo.PriceData.GroupRatioInfo.GroupRatio,
 			ModelRatio:      relayInfo.PriceData.ModelRatio,

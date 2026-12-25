@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/shopspring/decimal"
 
 	"github.com/gin-gonic/gin"
 
@@ -41,11 +43,12 @@ func buildLogLikeCondition(column string, value string) (string, string, error) 
 	return column + " LIKE ? ESCAPE '!'", pattern, nil
 }
 
-func getLogSearchUserIDs(keyword string) ([]int, error) {
+func getLogSearchUserIDs(tx *gorm.DB, keyword string) ([]int, error) {
 	pattern := "%" + escapeLikeLiteral(strings.TrimSpace(keyword)) + "%"
 
 	var userIDs []int
-	query := DB.Unscoped().Model(&User{}).
+	// Keep the snapshot connection but discard the calling log query's clauses.
+	query := mainForUsageRead(tx).Session(&gorm.Session{NewDB: true}).Unscoped().Model(&User{}).
 		Where("(username ILIKE ? ESCAPE '!' OR display_name ILIKE ? ESCAPE '!' OR email ILIKE ? ESCAPE '!' OR remark ILIKE ? ESCAPE '!')", pattern, pattern, pattern, pattern).
 		Select("id")
 	if userID, err := strconv.Atoi(strings.TrimSpace(keyword)); err == nil {
@@ -99,7 +102,7 @@ func applyLogKeywordFilterForAudience(tx *gorm.DB, keyword string, public bool) 
 		args = append(args, channelID)
 	}
 
-	userIDs, err := getLogSearchUserIDs(keyword)
+	userIDs, err := getLogSearchUserIDs(tx, keyword)
 	if err != nil {
 		return nil, err
 	}
@@ -112,36 +115,47 @@ func applyLogKeywordFilterForAudience(tx *gorm.DB, keyword string, public bool) 
 }
 
 type Log struct {
-	EventID             string `json:"-"`
-	UpstreamPath        string `gorm:"-" json:"-"`
-	Id                  int    `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2"`
-	UserId              int    `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1"`
-	CreatedAt           int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type"`
-	Type                int    `json:"type" gorm:"index:idx_created_at_type"`
-	Content             string `json:"content"`
-	Username            string `json:"username" gorm:"index;index:index_username_model_name,priority:2;default:''"`
-	TokenName           string `json:"token_name" gorm:"index;default:''"`
-	ModelName           string `json:"model_name" gorm:"index;index:index_username_model_name,priority:1;default:''"`
-	Quota               int    `json:"quota" gorm:"-"`
-	PromptTokens        int    `json:"prompt_tokens" gorm:"default:0"`
-	CompletionTokens    int    `json:"completion_tokens" gorm:"default:0"`
-	InputTokensTotal    int    `json:"input_tokens_total" gorm:"default:0"`
-	CacheReadTokens     int    `json:"cache_read_tokens" gorm:"default:0"`
-	CacheWriteTokens    int    `json:"cache_write_tokens" gorm:"default:0"`
-	CacheStatsAvailable bool   `json:"cache_stats_available"`
-	UseTime             int    `json:"use_time" gorm:"default:0"`
-	IsStream            bool   `json:"is_stream"`
-	ChannelId           int    `json:"channel" gorm:"index"`
-	ChannelName         string `json:"channel_name" gorm:"->"`
-	TokenId             int    `json:"token_id" gorm:"default:0;index"`
-	Group               string `json:"group" gorm:"index"`
-	PricingGroupID      *int   `json:"pricing_group_id,omitempty"`
-	Ip                  string `json:"ip" gorm:"index;default:''"` // 请求来源 IP，用于审计和滥用检测
-	RequestId           string `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
-	UpstreamRequestId   string `json:"upstream_request_id,omitempty" gorm:"type:text;index:idx_logs_upstream_request_id;default:''"`
-	Other               string `json:"other"`
-	Email               string `json:"email" gorm:"-"`
-	Remark              string `json:"remark" gorm:"-"`
+	costPrice           ChannelCostPrice
+	EventID             string           `json:"-" gorm:"index:idx_logs_event_id,unique,where:event_id <> ''"`
+	Origin              UsageOrigin      `json:"-" gorm:"not null;default:'customer'"`
+	NodeName            string           `json:"-" gorm:"not null;default:''"`
+	TTFTMS              *float64         `json:"-" gorm:"column:ttft_ms"`
+	GroupRatio          decimal.Decimal  `json:"-" gorm:"type:numeric"`
+	CostQuota           *decimal.Decimal `json:"-" gorm:"type:numeric;check:cost_quota >= 0"`
+	CostBackfilled      bool             `json:"-" gorm:"not null;default:false"`
+	PriceError          string           `json:"-" gorm:"not null;default:''"`
+	RequestPath         string           `json:"-" gorm:"not null;default:''"`
+	UpstreamPath        string           `json:"-" gorm:"not null;default:''"`
+	TaskID              string           `json:"-" gorm:"not null;default:''"`
+	IngestXID           int64            `json:"-" gorm:"column:ingest_xid;type:bigint;not null;default:txid_current();index;->"`
+	Id                  int              `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2"`
+	UserId              int              `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1"`
+	CreatedAt           int64            `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type"`
+	Type                int              `json:"type" gorm:"index:idx_created_at_type"`
+	Content             string           `json:"content"`
+	Username            string           `json:"username" gorm:"index;index:index_username_model_name,priority:2;default:''"`
+	TokenName           string           `json:"token_name" gorm:"index;default:''"`
+	ModelName           string           `json:"model_name" gorm:"index;index:index_username_model_name,priority:1;default:''"`
+	Quota               int              `json:"quota" gorm:"not null;default:0;check:quota >= 0"`
+	PromptTokens        int              `json:"prompt_tokens" gorm:"default:0"`
+	CompletionTokens    int              `json:"completion_tokens" gorm:"default:0"`
+	InputTokensTotal    int              `json:"input_tokens_total" gorm:"default:0"`
+	CacheReadTokens     int              `json:"cache_read_tokens" gorm:"default:0"`
+	CacheWriteTokens    int              `json:"cache_write_tokens" gorm:"default:0"`
+	CacheStatsAvailable bool             `json:"cache_stats_available"`
+	UseTime             int              `json:"use_time" gorm:"default:0"`
+	IsStream            bool             `json:"is_stream"`
+	ChannelId           int              `json:"channel" gorm:"index"`
+	ChannelName         string           `json:"channel_name" gorm:"->"`
+	TokenId             int              `json:"token_id" gorm:"default:0;index"`
+	Group               string           `json:"group" gorm:"index"`
+	PricingGroupID      *int             `json:"pricing_group_id,omitempty"`
+	Ip                  string           `json:"ip" gorm:"index;default:''"` // 请求来源 IP，用于审计和滥用检测
+	RequestId           string           `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
+	UpstreamRequestId   string           `json:"upstream_request_id,omitempty" gorm:"type:text;index:idx_logs_upstream_request_id;default:''"`
+	Other               string           `json:"other"`
+	Email               string           `json:"email" gorm:"-"`
+	Remark              string           `json:"remark" gorm:"-"`
 }
 
 // don't use iota, avoid change log type value
@@ -235,49 +249,10 @@ var publicLogOtherFields = []string{
 	"pre_consumed_quota", "actual_quota", "login_method", "user_agent", "op",
 }
 
-// Resolve only the current page. Financial amounts belong to the usage event,
-// never to a second independently mutable copy on the diagnostic log.
-func fillLogQuotas(logs []*Log) error {
-	ids := make([]string, 0, len(logs))
-	for _, l := range logs {
-		if l.Type == LogTypeConsume || l.Type == LogTypeRefund {
-			if l.EventID == "" {
-				return errors.New("消费日志缺少用量事件标识")
-			}
-			ids = append(ids, l.EventID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	var rows []UsageEvent
-	if err := LOG_DB.Select("event_id,quota").Where("event_id IN ?", ids).Find(&rows).Error; err != nil {
-		return err
-	}
-	quotas := make(map[string]int64, len(rows))
-	for _, row := range rows {
-		quotas[row.EventID] = row.Quota
-	}
-	for _, l := range logs {
-		if l.EventID == "" || (l.Type != LogTypeConsume && l.Type != LogTypeRefund) {
-			continue
-		}
-		quota, found := quotas[l.EventID]
-		if !found {
-			return errors.New("消费日志缺少对应的用量事件")
-		}
-		l.Quota = int(quota)
-	}
-	return nil
-}
-
 func GetLogByTokenId(tokenId int) (logs []*Log, err error) {
 	order := "id desc"
 	err = LOG_DB.Model(&Log{}).Where("token_id = ?", tokenId).Order(order).Limit(common.MaxRecentItems).Find(&logs).Error
 	if err != nil {
-		return nil, err
-	}
-	if err = fillLogQuotas(logs); err != nil {
 		return nil, err
 	}
 	formatUserLogs(logs, 0)
@@ -515,6 +490,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		UpstreamRequestId:   upstreamRequestId,
 		UpstreamPath:        c.GetString(common.UpstreamPathKey),
 	}
+	log.costPrice, _ = common.GetContextKeyType[ChannelCostPrice](c, constant.ContextKeyChannelCostPrice)
 	err := recordUsage(log, params.Origin, common.NodeName, params.Other)
 	if err != nil {
 		logger.LogError(c, "failed to record log: "+err.Error())
@@ -522,6 +498,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 }
 
 type RecordTaskBillingLogParams struct {
+	CostPrice ChannelCostPrice
 	EventID   string
 	UserId    int
 	LogType   int
@@ -549,6 +526,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	}
 	createdAt := common.GetTimestamp()
 	log := &Log{
+		costPrice: params.CostPrice,
 		EventID:   params.EventID,
 		UserId:    params.UserId,
 		Username:  username,
@@ -610,9 +588,6 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	order := "logs.created_at desc, logs.id desc"
 	err = tx.Order(order).Limit(num).Offset(startIdx).Find(&logs).Error
 	if err != nil {
-		return nil, 0, err
-	}
-	if err = fillLogQuotas(logs); err != nil {
 		return nil, 0, err
 	}
 	if err = populateLogUserDetails(logs); err != nil {
@@ -708,111 +683,103 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 		return nil, 0, errors.New("查询日志失败")
 	}
 
-	if err = fillLogQuotas(logs); err != nil {
-		return nil, 0, err
-	}
 	formatUserLogs(logs, startIdx)
 	return logs, total, err
 }
 
 type Stat struct {
-	Quota                 int     `json:"quota"`
-	Rpm                   int     `json:"rpm"`
-	Tpm                   int     `json:"tpm"`
-	CacheInputTokens      int64   `json:"cache_input_tokens"`
-	CacheReadTokens       int64   `json:"cache_read_tokens"`
-	CacheWriteTokens      int64   `json:"cache_write_tokens"`
-	CacheHitRequests      int64   `json:"cache_hit_requests"`
-	CacheEligibleRequests int64   `json:"cache_eligible_requests"`
-	CacheHitRate          float64 `json:"cache_hit_rate"`
+	Coverage              LogAnalyticsCoverage `json:"coverage" gorm:"-"`
+	Quota                 int                  `json:"quota"`
+	Rpm                   int                  `json:"rpm"`
+	Tpm                   int                  `json:"tpm"`
+	CacheInputTokens      int64                `json:"cache_input_tokens"`
+	CacheReadTokens       int64                `json:"cache_read_tokens"`
+	CacheWriteTokens      int64                `json:"cache_write_tokens"`
+	CacheHitRequests      int64                `json:"cache_hit_requests"`
+	CacheEligibleRequests int64                `json:"cache_eligible_requests"`
+	CacheHitRate          float64              `json:"cache_hit_rate"`
 }
 
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, keyword string, tokenName string, channel int, group string, userId int) (Stat, error) {
-	return querySumUsedQuota(logType, startTimestamp, endTimestamp, modelName, keyword, tokenName, channel, group, userId)
+type LogStatFilters struct {
+	UserID                              int
+	StartTimestamp, EndTimestamp        int64
+	ModelName, Keyword, TokenName       string
+	Channel                             int
+	Group, RequestID, UpstreamRequestID string
 }
 
-func querySumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, keyword string, tokenName string, channel int, group string, userId int) (stat Stat, err error) {
-	if userId != 0 && channel != 0 {
-		return stat, errors.New("不支持按内部渠道查询")
-	}
-	tx := LOG_DB.Table("logs").Joins("JOIN (SELECT event_id,quota FROM usage_events) AS e ON e.event_id=logs.event_id").Select("COALESCE(sum(e.quota), 0) quota")
+// Settlements and violation fees change the amount consumed without a new call.
+const logRequestCondition = "logs.event_id NOT LIKE '" + TaskSettlementEventPrefix + "%' AND logs.event_id NOT LIKE '" + violationFeeEventPrefix + "%'"
 
-	// 为rpm和tpm创建单独的查询
-	rpmTpmQuery := LOG_DB.Table("logs").Select("count(*) rpm, COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0) tpm")
-	cacheQuery := LOG_DB.Table("logs").Select("COALESCE(sum(input_tokens_total), 0) cache_input_tokens, COALESCE(sum(cache_read_tokens), 0) cache_read_tokens, COALESCE(sum(cache_write_tokens), 0) cache_write_tokens, COALESCE(sum(CASE WHEN cache_read_tokens > 0 THEN 1 ELSE 0 END), 0) cache_hit_requests, count(*) cache_eligible_requests")
+// Consumption cards use the selected range for charges and cache samples.
+// RPM and TPM always describe the latest 60 seconds with the same dimensions.
+func SumUsedQuota(ctx context.Context, filters LogStatFilters) (Stat, error) {
+	var stat Stat
+	if filters.UserID != 0 && (filters.Channel != 0 || filters.UpstreamRequestID != "") {
+		return stat, errors.New("不支持按内部渠道或上游请求 ID 查询")
+	}
+	err := consoleReadSnapshot(ctx, LOG_DB, func(tx *gorm.DB) error {
+		base, err := applyExplicitLogTextFilter(tx.Table("logs").Where("type = ?", LogTypeConsume), "model_name", filters.ModelName)
+		if err != nil {
+			return err
+		}
+		base, err = applyLogKeywordFilterForAudience(base, filters.Keyword, filters.UserID != 0)
+		if err != nil {
+			return err
+		}
+		if filters.UserID != 0 {
+			base = base.Where("user_id = ?", filters.UserID)
+		}
+		if filters.TokenName != "" {
+			base = base.Where("token_name = ?", filters.TokenName)
+		}
+		if filters.Channel != 0 {
+			base = base.Where("channel_id = ?", filters.Channel)
+		}
+		if filters.Group != "" {
+			base = base.Where(commonGroupCol+" = ?", filters.Group)
+		}
+		if filters.RequestID != "" {
+			base = base.Where("request_id = ?", filters.RequestID)
+		}
+		if filters.UpstreamRequestID != "" {
+			base = base.Where("upstream_request_id = ?", filters.UpstreamRequestID)
+		}
 
-	if tx, err = applyLogKeywordFilterForAudience(tx, keyword, userId != 0); err != nil {
-		return stat, err
-	}
-	if rpmTpmQuery, err = applyLogKeywordFilterForAudience(rpmTpmQuery, keyword, userId != 0); err != nil {
-		return stat, err
-	}
-	if cacheQuery, err = applyLogKeywordFilterForAudience(cacheQuery, keyword, userId != 0); err != nil {
-		return stat, err
-	}
-	if userId != 0 {
-		tx = tx.Where("user_id = ?", userId)
-		rpmTpmQuery = rpmTpmQuery.Where("user_id = ?", userId)
-		cacheQuery = cacheQuery.Where("user_id = ?", userId)
-	}
-	if tokenName != "" {
-		tx = tx.Where("token_name = ?", tokenName)
-		rpmTpmQuery = rpmTpmQuery.Where("token_name = ?", tokenName)
-		cacheQuery = cacheQuery.Where("token_name = ?", tokenName)
-	}
-	if startTimestamp != 0 {
-		tx = tx.Where("created_at >= ?", startTimestamp)
-		cacheQuery = cacheQuery.Where("created_at >= ?", startTimestamp)
-	}
-	if endTimestamp != 0 {
-		tx = tx.Where("created_at <= ?", endTimestamp)
-		cacheQuery = cacheQuery.Where("created_at <= ?", endTimestamp)
-	}
-	if tx, err = applyExplicitLogTextFilter(tx, "model_name", modelName); err != nil {
-		return stat, err
-	}
-	if rpmTpmQuery, err = applyExplicitLogTextFilter(rpmTpmQuery, "model_name", modelName); err != nil {
-		return stat, err
-	}
-	if cacheQuery, err = applyExplicitLogTextFilter(cacheQuery, "model_name", modelName); err != nil {
-		return stat, err
-	}
-	if channel != 0 {
-		tx = tx.Where("channel_id = ?", channel)
-		rpmTpmQuery = rpmTpmQuery.Where("channel_id = ?", channel)
-		cacheQuery = cacheQuery.Where("channel_id = ?", channel)
-	}
-	if group != "" {
-		tx = tx.Where(commonGroupCol+" = ?", group)
-		rpmTpmQuery = rpmTpmQuery.Where(commonGroupCol+" = ?", group)
-		cacheQuery = cacheQuery.Where(commonGroupCol+" = ?", group)
-	}
-
-	tx = tx.Where("type = ?", LogTypeConsume)
-	rpmTpmQuery = rpmTpmQuery.Where("type = ?", LogTypeConsume)
-	cacheQuery = cacheQuery.Where("type = ? AND cache_stats_available = ?", LogTypeConsume, true)
-
-	// 只统计最近60秒的rpm和tpm
-	rpmTpmQuery = rpmTpmQuery.Where("created_at >= ?", time.Now().Add(-60*time.Second).Unix())
-
-	// 执行查询
-	if err := tx.Scan(&stat).Error; err != nil {
-		common.SysError("failed to query log stat: " + err.Error())
-		return stat, errors.New("查询统计数据失败")
-	}
-	if err := rpmTpmQuery.Scan(&stat).Error; err != nil {
-		common.SysError("failed to query rpm/tpm stat: " + err.Error())
-		return stat, errors.New("查询统计数据失败")
-	}
-	if err := cacheQuery.Scan(&stat).Error; err != nil {
-		common.SysError("failed to query cache stat: " + err.Error())
-		return stat, errors.New("查询统计数据失败")
-	}
-	if stat.CacheInputTokens > 0 {
-		stat.CacheHitRate = float64(stat.CacheReadTokens) / float64(stat.CacheInputTokens) * 100
-	}
-
-	return stat, nil
+		stat.Coverage, err = readLogCoverage(tx, filters.StartTimestamp, filters.EndTimestamp, filters.Channel)
+		if err != nil {
+			return err
+		}
+		selected := base.Session(&gorm.Session{})
+		if filters.StartTimestamp != 0 {
+			selected = selected.Where("created_at >= ?", filters.StartTimestamp)
+		}
+		if filters.EndTimestamp != 0 {
+			selected = selected.Where("created_at <= ?", filters.EndTimestamp)
+		}
+		if err := selected.Select(`COALESCE(SUM(quota), 0) AS quota,
+			COALESCE(SUM(input_tokens_total) FILTER (WHERE cache_stats_available), 0) AS cache_input_tokens,
+			COALESCE(SUM(cache_read_tokens) FILTER (WHERE cache_stats_available), 0) AS cache_read_tokens,
+			COALESCE(SUM(cache_write_tokens) FILTER (WHERE cache_stats_available), 0) AS cache_write_tokens,
+			COUNT(*) FILTER (WHERE cache_stats_available AND cache_read_tokens > 0) AS cache_hit_requests,
+			COUNT(*) FILTER (WHERE cache_stats_available) AS cache_eligible_requests`).Scan(&stat).Error; err != nil {
+			common.SysError("failed to query log stat: " + err.Error())
+			return errors.New("查询统计数据失败")
+		}
+		if stat.CacheInputTokens > 0 {
+			stat.CacheHitRate = float64(stat.CacheReadTokens) / float64(stat.CacheInputTokens) * 100
+		}
+		now := time.Now().Unix()
+		if err := base.Where("created_at >= ? AND created_at < ?", now-59, now+1).
+			Where(logRequestCondition).
+			Select("COUNT(*) AS rpm, COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0) AS tpm").
+			Scan(&stat).Error; err != nil {
+			common.SysError("failed to query rpm/tpm stat: " + err.Error())
+			return errors.New("查询统计数据失败")
+		}
+		return nil
+	})
+	return stat, err
 }
 
 func SumUsedToken(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string) (token int) {

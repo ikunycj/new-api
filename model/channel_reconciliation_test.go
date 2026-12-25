@@ -20,17 +20,57 @@ func TestChannelReconciliationCountModeUsesRequestCostWithoutPriceBase(t *testin
 		PriceMultiplierMode: ChannelPriceMultiplierModeCount,
 		PricePerRequestCNY:  0.005,
 	}
+	event := Log{Type: LogTypeConsume, Origin: UsageManual}
+	event.CostQuota = channel.CostPrice().estimate(&event)
 	var summary ChannelReconciliationSummary
-	aggregateChannelEvent(UsageEvent{
-		Kind:       LogTypeConsume,
-		Origin:     UsageManual,
-		PriceError: "group_ratio",
-	}, channel, &summary)
+	aggregateChannelEvent(event, &summary)
 
 	assert.EqualValues(t, 1, summary.Requests)
 	assert.Zero(t, summary.Unpriced)
-	require.NotNil(t, summary.EstimatedCostUSD)
-	assert.InDelta(t, 0.005/7, *summary.EstimatedCostUSD, 1e-9)
+	assert.InDelta(t, 0.005/7*500000, summary.estimatedTotal.InexactFloat64(), 1e-9)
+}
+
+func TestChannelReconciliationTokenMetricsFollowUsageLogSemantics(t *testing.T) {
+	var summary ChannelReconciliationSummary
+	daily := map[string]*ChannelReconciliationBucket{}
+	aggregateChannelEvent(Log{
+		Type:                LogTypeConsume,
+		CreatedAt:           100,
+		PromptTokens:        10,
+		CompletionTokens:    5,
+		CacheReadTokens:     7,
+		CacheWriteTokens:    3,
+		CacheStatsAvailable: false,
+	}, &summary, daily)
+	aggregateChannelEvent(Log{
+		Type:                LogTypeRefund,
+		CreatedAt:           101,
+		PromptTokens:        100,
+		CompletionTokens:    50,
+		CacheReadTokens:     70,
+		CacheWriteTokens:    30,
+		CacheStatsAvailable: true,
+	}, &summary, daily)
+	aggregateChannelEvent(Log{
+		Type:                LogTypeConsume,
+		CreatedAt:           102,
+		PromptTokens:        20,
+		CompletionTokens:    8,
+		CacheReadTokens:     9,
+		CacheWriteTokens:    4,
+		CacheStatsAvailable: true,
+	}, &summary, daily)
+
+	assert.EqualValues(t, 30, summary.PromptTokens)
+	assert.EqualValues(t, 13, summary.CompletionTokens)
+	assert.EqualValues(t, 9, summary.CacheReadTokens)
+	assert.EqualValues(t, 4, summary.CacheWriteTokens)
+	bucket := daily[time.Unix(100, 0).In(time.Local).Format("2006-01-02")]
+	require.NotNil(t, bucket)
+	assert.EqualValues(t, 30, bucket.PromptTokens)
+	assert.EqualValues(t, 13, bucket.CompletionTokens)
+	assert.EqualValues(t, 9, bucket.CacheReadTokens)
+	assert.EqualValues(t, 4, bucket.CacheWriteTokens)
 }
 
 func TestValidateChannelCostEntry(t *testing.T) {
@@ -47,18 +87,18 @@ func TestValidateChannelCostEntry(t *testing.T) {
 }
 
 func TestProratedCostUsesRangeIntersection(t *testing.T) {
-	entry := ChannelCostEntry{StartAt: 100, EndAt: 200, AmountUSD: 10}
-	assert.InDelta(t, 5, proratedCost(entry, 150, 250), 0.0001)
+	entry := ChannelCostEntry{StartAt: 100, EndAt: 200, AmountQuota: 5000000}
+	assert.InDelta(t, 2500000, proratedCost(entry, 150, 250), 0.0001)
 	assert.Zero(t, proratedCost(entry, 200, 250))
 }
 
 func TestAllocateCostToDailyIncludesDaysWithoutRequests(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.Local).Unix()
 	daily := map[string]*ChannelReconciliationBucket{}
-	allocateCostToDaily(2, start, start+48*60*60, daily)
+	allocateCostToDaily(1_000_000, start, start+48*60*60, daily)
 	assert.Contains(t, daily, "2026-01-02")
-	assert.InDelta(t, 1, daily["2026-01-01"].ActualCostUSD, 0.0001)
-	assert.InDelta(t, 1, daily["2026-01-02"].ActualCostUSD, 0.0001)
+	assert.InDelta(t, 500000, daily["2026-01-01"].ActualCostQuota, 0.0001)
+	assert.InDelta(t, 500000, daily["2026-01-02"].ActualCostQuota, 0.0001)
 }
 
 func TestGetChannelReconciliationIsolatesChannelAndRejectsOverlappingCost(t *testing.T) {
@@ -82,8 +122,14 @@ func TestGetChannelReconciliationIsolatesChannelAndRejectsOverlappingCost(t *tes
 	result, err := GetChannelReconciliation(channels[0].Id, start, start+86400)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), result.Summary.Requests)
-	assert.InDelta(t, 1, result.Summary.UserChargeUSD, 0.0001)
-	assert.InDelta(t, 3, result.Summary.ActualCostUSD, 0.0001)
+	assert.InDelta(t, 500000, result.Summary.UserChargeQuota, 0.0001)
+	assert.InDelta(t, 1500000, result.Summary.ActualCostQuota, 0.0001)
+	require.Len(t, result.CostEntries, 1)
+	assert.Equal(t, 3.0, result.CostEntries[0].AmountUSD)
+	assert.Equal(t, 1500000.0, result.CostEntries[0].AmountQuota)
+	assert.Equal(t, -1000000.0, result.Summary.GrossMarginQuota)
+	require.NotNil(t, result.Summary.EstimateVarianceQuota)
+	assert.Equal(t, 1250000.0, *result.Summary.EstimateVarianceQuota)
 	require.Len(t, result.Models, 1)
 	assert.Equal(t, "model-a", result.Models[0].Name)
 }
@@ -108,14 +154,14 @@ func TestUsageReconciliationPublishedEventsAndMissingPrice(t *testing.T) {
 	after, err := GetChannelReconciliation(ch.Id, start, start+1800)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), after.Summary.Requests)
-	assert.Equal(t, 1.0, after.Summary.UserChargeUSD)
-	assert.Equal(t, 3.0, after.Summary.ActualCostUSD)
-	assert.Nil(t, after.Summary.EstimatedCostUSD)
-	assert.Nil(t, after.Summary.EstimateVarianceUSD)
+	assert.EqualValues(t, 500000, after.Summary.UserChargeQuota)
+	assert.Equal(t, 1500000.0, after.Summary.ActualCostQuota)
+	assert.Nil(t, after.Summary.EstimatedCostQuota)
+	assert.Nil(t, after.Summary.EstimateVarianceQuota)
 	assert.Nil(t, after.Summary.AverageLatencyMS)
 	require.Len(t, after.Daily, 1)
-	assert.Nil(t, after.Daily[0].EstimatedCostUSD)
-	assert.Equal(t, 3.0, after.Daily[0].ActualCostUSD)
+	assert.Nil(t, after.Daily[0].EstimatedCostQuota)
+	assert.Equal(t, 1500000.0, after.Daily[0].ActualCostQuota)
 }
 
 func TestSharedUsageReadsWithSingleConnection(t *testing.T) {

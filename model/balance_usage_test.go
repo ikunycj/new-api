@@ -52,12 +52,21 @@ func TestUserBalanceUsagePublishedWalletOnly(t *testing.T) {
 	assert.Equal(t, 607000, rows[0].Quota)
 	require.NotNil(t, balance)
 	assert.EqualValues(t, 150000, balance.WalletQuota)
-	require.NotNil(t, balance.OfficialUSD)
-	assert.Equal(t, 3.0, *balance.OfficialUSD)
+	require.NotNil(t, balance.OfficialQuota)
+	assert.Equal(t, 1_500_000.0, *balance.OfficialQuota)
 	rows, balance, err = GetUserQuotaUsage(t.Context(), 1, start-900, end-1, true)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Nil(t, balance, "a partial day must not be presented as the entire day")
+	rows, _, err = GetUserQuotaUsage(t.Context(), 1, start, start+298, false)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "an interval shorter than one bucket must not select all history")
+	rows, balance, err = GetUserQuotaUsage(t.Context(), 7, start, start+299, true)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Zero(t, rows[0].Count, "a violation fee is not an additional request")
+	assert.Equal(t, 25000, rows[0].Quota)
+	assert.Equal(t, &BalanceUsage{WalletQuota: 25000}, balance)
 
 	for _, tc := range []struct {
 		user int
@@ -87,8 +96,13 @@ func TestBalanceUsageMissingRefundDetail(t *testing.T) {
 	start := usageTestDay()
 	seedUsage(t, Log{UserId: 1, Type: LogTypeRefund, Quota: 1000, CreatedAt: start + 1}, UsageCustomer, "", 0.1)
 	seedUsage(t, Log{UserId: 1, Type: LogTypeConsume, Quota: 3000, CreatedAt: start + 2}, UsageCustomer, "", 0.1)
-	_, err := RunConsoleRollup(t.Context(), nextLocalDay(start))
-	require.NoError(t, err)
+	for {
+		result, err := RunConsoleRollup(t.Context(), nextLocalDay(start))
+		require.NoError(t, err)
+		if !result.Pending {
+			break
+		}
+	}
 	_, balance, err := GetUserQuotaUsage(t.Context(), 1, start, start+899, true)
 	require.NoError(t, err)
 	require.Equal(t, &BalanceUsage{WalletQuota: 2000}, balance)

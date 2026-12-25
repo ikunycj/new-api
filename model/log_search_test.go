@@ -32,7 +32,7 @@ func TestLogKeywordSearchMatchesUserEmailAndRemark(t *testing.T) {
 	assert.Equal(t, 7, logs[0].UserId)
 	assert.Equal(t, 42, logs[0].Quota)
 
-	stat, err := SumUsedQuota(LogTypeConsume, now-1, now+1, "", "example.com", "", 0, "", 0)
+	stat, err := SumUsedQuota(t.Context(), LogStatFilters{StartTimestamp: now - 1, EndTimestamp: now + 1, Keyword: "example.com"})
 	require.NoError(t, err)
 	assert.EqualValues(t, 42, stat.Quota)
 }

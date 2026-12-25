@@ -34,10 +34,8 @@ func GetFlowQuotaData(startTime int64, endTime int64, username string, userID in
 }
 
 func flowQuotaBaseQuery(startTime int64, endTime int64) *gorm.DB {
-	query := LOG_DB.Model(&usageFlow{}).
-		Where("use_group <> ''").
-		Where("bucket >= ? AND bucket + 900 <= ?", startTime, endTime+1)
-	return query
+	return usageRows(LOG_DB, startTime, endTime+1, 86400).
+		Where("use_group <> '' AND consume_count > 0")
 }
 
 func getSelfFlowQuotaData(startTime int64, endTime int64, userID int) ([]*FlowQuotaData, error) {

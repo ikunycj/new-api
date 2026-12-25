@@ -40,13 +40,13 @@ func GetPricingGroupUsageAt(now time.Time) (map[string]PricingGroupUsage, error)
 
 	var rows []usageRow
 	selectClause := `use_group AS pricing_group,
-		COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE bucket >= ? AND bucket < ?), 0) AS tokens_today,
-		COALESCE(SUM(quota) FILTER (WHERE bucket >= ? AND bucket < ?), 0) AS quota_today,
-		COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE bucket >= ? AND bucket < ?), 0) AS tokens_yesterday,
-		COALESCE(SUM(quota) FILTER (WHERE bucket >= ? AND bucket < ?), 0) AS quota_yesterday,
+		COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE bucket_start >= ? AND bucket_start < ?), 0) AS tokens_today,
+		COALESCE(SUM(quota) FILTER (WHERE bucket_start >= ? AND bucket_start < ?), 0) AS quota_today,
+		COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE bucket_start >= ? AND bucket_start < ?), 0) AS tokens_yesterday,
+		COALESCE(SUM(quota) FILTER (WHERE bucket_start >= ? AND bucket_start < ?), 0) AS quota_yesterday,
 		COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens_total,
 		COALESCE(SUM(quota), 0) AS quota_total`
-	if err := LOG_DB.Model(&usageFlow{}).
+	if err := usageRows(LOG_DB, 0, 0, 86400).
 		Select(
 			selectClause,
 			todayStart.Unix(), tomorrowStart.Unix(),
@@ -54,7 +54,7 @@ func GetPricingGroupUsageAt(now time.Time) (map[string]PricingGroupUsage, error)
 			yesterdayStart.Unix(), todayStart.Unix(),
 			yesterdayStart.Unix(), todayStart.Unix(),
 		).
-		Where("use_group <> ''").
+		Where("use_group <> '' AND consume_count > 0").
 		Group("use_group").
 		Scan(&rows).Error; err != nil {
 		return nil, err

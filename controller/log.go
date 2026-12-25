@@ -108,39 +108,39 @@ func GetLogByKey(c *gin.Context) {
 }
 
 func GetLogsStat(c *gin.Context) {
-	logType, _ := strconv.Atoi(c.Query("type"))
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	tokenName := c.Query("token_name")
+	channel, _ := strconv.Atoi(c.Query("channel"))
 	keyword := c.Query("keyword")
 	if keyword == "" {
 		keyword = c.Query("username")
 	}
-	modelName := c.Query("model_name")
-	channel, _ := strconv.Atoi(c.Query("channel"))
-	group := c.Query("group")
-	stat, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, keyword, tokenName, channel, group, 0)
+	writeLogStats(c, model.LogStatFilters{
+		Channel:           channel,
+		Keyword:           keyword,
+		UpstreamRequestID: c.Query("upstream_request_id"),
+	})
+}
+
+func GetLogsSelfStat(c *gin.Context) {
+	if c.Query("channel") != "" || c.Query("channel_id") != "" || c.Query("upstream_request_id") != "" {
+		common.ApiErrorMsg(c, "不支持按内部渠道或上游请求 ID 查询")
+		return
+	}
+	writeLogStats(c, model.LogStatFilters{UserID: c.GetInt("id"), Keyword: c.Query("keyword")})
+}
+
+func writeLogStats(c *gin.Context, filters model.LogStatFilters) {
+	filters.StartTimestamp, _ = strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
+	filters.EndTimestamp, _ = strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	filters.TokenName = c.Query("token_name")
+	filters.ModelName = c.Query("model_name")
+	filters.Group = c.Query("group")
+	filters.RequestID = c.Query("request_id")
+	stat, err := model.SumUsedQuota(c.Request.Context(), filters)
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	//tokenNum := model.SumUsedToken(logType, startTimestamp, endTimestamp, modelName, username, "")
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data": gin.H{
-			"quota":                   stat.Quota,
-			"rpm":                     stat.Rpm,
-			"tpm":                     stat.Tpm,
-			"cache_input_tokens":      stat.CacheInputTokens,
-			"cache_read_tokens":       stat.CacheReadTokens,
-			"cache_write_tokens":      stat.CacheWriteTokens,
-			"cache_hit_requests":      stat.CacheHitRequests,
-			"cache_eligible_requests": stat.CacheEligibleRequests,
-			"cache_hit_rate":          stat.CacheHitRate,
-		},
-	})
-	return
+	common.ApiSuccess(c, stat)
 }
 
 func GetLogAnalytics(c *gin.Context) {
@@ -200,39 +200,4 @@ func GetLogFilterOptions(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, options)
-}
-
-func GetLogsSelfStat(c *gin.Context) {
-	userId := c.GetInt("id")
-	logType, _ := strconv.Atoi(c.Query("type"))
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	tokenName := c.Query("token_name")
-	modelName := c.Query("model_name")
-	keyword := c.Query("keyword")
-	channel, _ := strconv.Atoi(c.Query("channel"))
-	group := c.Query("group")
-	quotaNum, err := model.SumUsedQuota(logType, startTimestamp, endTimestamp, modelName, keyword, tokenName, channel, group, userId)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	//tokenNum := model.SumUsedToken(logType, startTimestamp, endTimestamp, modelName, username, tokenName)
-	c.JSON(200, gin.H{
-		"success": true,
-		"message": "",
-		"data": gin.H{
-			"quota":                   quotaNum.Quota,
-			"rpm":                     quotaNum.Rpm,
-			"tpm":                     quotaNum.Tpm,
-			"cache_input_tokens":      quotaNum.CacheInputTokens,
-			"cache_read_tokens":       quotaNum.CacheReadTokens,
-			"cache_write_tokens":      quotaNum.CacheWriteTokens,
-			"cache_hit_requests":      quotaNum.CacheHitRequests,
-			"cache_eligible_requests": quotaNum.CacheEligibleRequests,
-			"cache_hit_rate":          quotaNum.CacheHitRate,
-			//"token": tokenNum,
-		},
-	})
-	return
 }

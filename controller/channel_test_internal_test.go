@@ -410,10 +410,10 @@ func TestChannelProbeExecutorRecoversMultiKeyWithoutChangingIsolation(t *testing
 	}
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &pricing))
 	assert.Equal(t, 0.01, pricing.GroupRatio)
-	var event model.UsageEvent
-	require.NoError(t, db.Where("event_id=?", log.EventID).First(&event).Error)
-	assert.Equal(t, int64(625), event.Quota)
-	assert.Equal(t, model.UsageProbe, event.Origin)
+	var usageLog model.Log
+	require.NoError(t, db.Where("event_id=?", log.EventID).First(&usageLog).Error)
+	assert.Equal(t, 625, usageLog.Quota)
+	assert.Equal(t, model.UsageProbe, usageLog.Origin)
 }
 
 func TestPricingGroupMonitorSuccessDoesNotRecoverChannel(t *testing.T) {

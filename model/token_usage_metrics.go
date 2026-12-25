@@ -48,12 +48,12 @@ func GetTokenUsageMetricsAt(tokenIDs []int, now time.Time) (map[int]TokenUsageMe
 		TokenID           int
 		TokenUsageMetrics `gorm:"embedded"`
 	}
-	query := LOG_DB.Model(&usageFlow{}).Select(`token_id,
-		COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE bucket>=? AND bucket<?),0) AS daily_tokens,
+	query := usageRows(LOG_DB, 0, 0, 86400).Select(`token_id,
+		COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE bucket_start>=? AND bucket_start<?),0) AS daily_tokens,
 		SUM(prompt_tokens + completion_tokens) AS total_tokens,
-		COALESCE(SUM(quota) FILTER (WHERE bucket>=? AND bucket<?),0) AS daily_quota,
+		COALESCE(SUM(quota) FILTER (WHERE bucket_start>=? AND bucket_start<?),0) AS daily_quota,
 		SUM(quota) AS total_quota`, today, tomorrow, today, tomorrow).
-		Where("token_id IN ?", uniqueTokenIDs).Group("token_id")
+		Where("token_id IN ? AND consume_count > 0", uniqueTokenIDs).Group("token_id")
 	if err := query.Scan(&rows).Error; err != nil {
 		return nil, err
 	}

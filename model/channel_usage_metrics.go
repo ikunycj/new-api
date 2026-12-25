@@ -4,17 +4,17 @@ import (
 	"context"
 	"time"
 
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
 type ChannelUsageCoverage struct {
-	DailyFrom    int64 `json:"daily_from"`
-	Until        int64 `json:"until"`
-	DailyPartial bool  `json:"daily_partial"`
+	DailyFrom      int64 `json:"daily_from"`
+	Until          int64 `json:"until"`
+	CostBackfilled bool  `json:"cost_backfilled,omitempty"`
+	DailyPartial   bool  `json:"daily_partial"`
 }
 
-// ChannelUsage separates model base charges from customer pricing. The caller
-// applies current channel pricing to the historical bases or successful request count.
 type ChannelUsage struct {
 	Coverage              ChannelUsageCoverage
 	DailyUnavailable      bool
@@ -22,8 +22,7 @@ type ChannelUsage struct {
 	DailyTokens           int64
 	DailyCacheInputTokens int64
 	DailyCacheReadTokens  int64
-	DailyBaseCostUSD      float64
-	DailyBaseCostCNY      float64
+	DailyCostQuota        float64
 	DailyCostIncomplete   bool
 }
 
@@ -46,8 +45,11 @@ func loadChannelDailyCacheStats(byID map[int]*Channel, ids []int, now time.Time)
 		CacheInput int64
 		CacheRead  int64
 	}
-	if err := LOG_DB.Model(&usageChannelDay{}).Select("channel_id, cache_input, cache_read").
-		Where("bucket_start = ? AND channel_id IN ? AND cache_input > 0", localDayStart(now), ids).
+	day := localDayStart(now)
+	if err := usageRows(LOG_DB, day, nextLocalDay(day), 86400).
+		Select("channel_id, SUM(cache_input) AS cache_input, SUM(cache_read) AS cache_read").
+		Where("channel_id IN ? AND cache_input > 0", ids).
+		Group("channel_id").
 		Find(&rows).Error; err != nil {
 		return err
 	}
@@ -79,20 +81,32 @@ func GetChannelUsageAt(channelIDs []int, now time.Time) (map[int]ChannelUsage, e
 				DailyUnavailable: state.UntilAt <= dailyFrom,
 			}
 		}
-		var days []usageChannelDay
-		if err := tx.Select("channel_id,success,prompt_tokens,completion_tokens,cache_input,cache_read,base_usd,base_cny,unpriced").
-			Where("bucket_start=? AND channel_id IN ?", today, channelIDs).Find(&days).Error; err != nil {
+		var days []struct {
+			ChannelID      int
+			Requests       int64
+			Tokens         int64
+			CacheInput     int64
+			CacheRead      int64
+			CostQuota      *decimal.Decimal
+			CostBackfilled bool
+			Unpriced       int64
+		}
+		if err := usageRows(tx, today, min(nextLocalDay(today), state.UntilAt), 86400).
+			Select("channel_id, SUM(count) AS requests, SUM(prompt_tokens + completion_tokens) AS tokens, SUM(cache_input) AS cache_input, SUM(cache_read) AS cache_read, SUM(cost_quota) AS cost_quota, COALESCE(BOOL_OR(cost_backfilled), false) AS cost_backfilled, SUM(unpriced) AS unpriced").
+			Where("channel_id IN ?", channelIDs).Group("channel_id").Find(&days).Error; err != nil {
 			return err
 		}
 		for _, d := range days {
 			u := result[d.ChannelID]
-			u.DailyRequests = d.Success
-			u.DailyTokens = d.PromptTokens + d.CompletionTokens
+			u.DailyRequests = d.Requests
+			u.DailyTokens = d.Tokens
 			u.DailyCacheInputTokens = d.CacheInput
 			u.DailyCacheReadTokens = d.CacheRead
-			u.DailyBaseCostUSD = d.BaseUSD.InexactFloat64()
-			u.DailyBaseCostCNY = d.BaseCNY.InexactFloat64()
+			u.Coverage.CostBackfilled = d.CostBackfilled
 			u.DailyCostIncomplete = d.Unpriced > 0
+			if !u.DailyCostIncomplete && d.CostQuota != nil {
+				u.DailyCostQuota = d.CostQuota.InexactFloat64()
+			}
 			result[d.ChannelID] = u
 		}
 		return nil

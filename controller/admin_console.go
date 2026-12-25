@@ -62,7 +62,11 @@ func localizeAdminConsoleStats(c *gin.Context, stats *model.AdminConsoleStats) {
 		case "unavailable":
 			coverage.Reason = i18n.T(c, i18n.MsgConsoleUnavailable)
 		case "partial":
-			coverage.Reason = i18n.T(c, i18n.MsgConsolePartial)
+			if coverage.PerformanceAvailable {
+				coverage.Reason = i18n.T(c, i18n.MsgConsolePartial)
+			} else {
+				coverage.Reason = i18n.T(c, i18n.MsgConsoleExpired)
+			}
 		}
 	}
 	switch stats.ProfitUnavailableReason {
@@ -70,8 +74,6 @@ func localizeAdminConsoleStats(c *gin.Context, stats *model.AdminConsoleStats) {
 		stats.ProfitUnavailableReason = i18n.T(c, i18n.MsgConsoleProfitGap)
 	case model.ConsoleProfitPricing:
 		stats.ProfitUnavailableReason = i18n.T(c, i18n.MsgConsoleProfitPricing)
-	case model.ConsoleProfitRate:
-		stats.ProfitUnavailableReason = i18n.T(c, i18n.MsgConsoleProfitRate)
 	}
 }
 

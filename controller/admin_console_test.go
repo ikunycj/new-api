@@ -37,3 +37,23 @@ func TestAdminConsoleStatsLanguage(t *testing.T) {
 		assert.Equal(t, tc.profit, stats.ProfitUnavailableReason, tc.lang)
 	}
 }
+
+func TestAdminConsoleDistinguishesExpiredLogsFromIncidents(t *testing.T) {
+	require.NoError(t, i18n.Init())
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("GET", "/api/admin/console", nil)
+	c.Request.Header.Set("Accept-Language", "zh-CN")
+	stats := model.AdminConsoleStats{Coverage: &model.AdminConsoleCoverage{
+		Status: "partial", Reason: "原始日志已过期",
+	}}
+	localizeAdminConsoleStats(c, &stats)
+	assert.Contains(t, stats.Coverage.Reason, "原始日志已过期")
+	assert.NotContains(t, stats.Coverage.Reason, "采集异常")
+
+	stats.Coverage.PerformanceAvailable = true
+	stats.Coverage.Incidents = []model.UsageGap{{Reason: "write_failed"}}
+	stats.Coverage.Reason = "采集异常"
+	localizeAdminConsoleStats(c, &stats)
+	assert.Contains(t, stats.Coverage.Reason, "采集异常")
+	assert.Contains(t, stats.Coverage.Reason, " 5 分钟区间")
+}

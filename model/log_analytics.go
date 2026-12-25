@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -68,11 +69,47 @@ type LogDistributionItem struct {
 }
 
 type LogAnalytics struct {
+	Coverage          LogAnalyticsCoverage  `json:"coverage"`
 	Summary           LogAnalyticsSummary   `json:"summary"`
 	TokenTrend        []LogTokenTrendPoint  `json:"token_trend"`
 	UserTrend         []LogUserTrendPoint   `json:"user_trend"`
 	GroupDistribution []LogDistributionItem `json:"group_distribution"`
 	ModelDistribution []LogDistributionItem `json:"model_distribution"`
+}
+
+type LogAnalyticsCoverage struct {
+	AvailableFrom  int64 `json:"available_from"`
+	PublishedUntil int64 `json:"published_until"`
+	Truncated      bool  `json:"truncated"`
+	HasIncidents   bool  `json:"has_incidents"`
+	Complete       bool  `json:"complete"`
+}
+
+// Detail queries include the live tail. Distinguish an unpublished end from
+// missing history or a known collection gap in the requested interval.
+func readLogCoverage(tx *gorm.DB, start, end int64, channel int) (LogAnalyticsCoverage, error) {
+	var state usageProgress
+	if err := tx.First(&state, 1).Error; err != nil {
+		return LogAnalyticsCoverage{}, err
+	}
+	gaps := mainForUsageRead(tx).Model(&UsageIncident{}).Where("resolved_at = 0 AND end_at > ?", start)
+	if end != 0 {
+		gaps = gaps.Where("start_at <= ?", end)
+	}
+	if channel != 0 {
+		gaps = gaps.Where("channel_id IN ?", []int{0, channel})
+	}
+	var count int64
+	if err := gaps.Count(&count).Error; err != nil {
+		return LogAnalyticsCoverage{}, err
+	}
+	return LogAnalyticsCoverage{
+		AvailableFrom:  state.DetailFrom,
+		PublishedUntil: state.UntilAt,
+		Truncated:      start < state.DetailFrom,
+		HasIncidents:   count > 0,
+		Complete:       start >= state.DetailFrom && end >= start && end < state.UntilAt && count == 0,
+	}, nil
 }
 
 type LogFilterChannel struct {
@@ -220,49 +257,49 @@ func getLogCacheTrendChannelNames(channelIDs []int) map[int]string {
 }
 
 func GetLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
-	analytics := LogAnalytics{
-		TokenTrend:        []LogTokenTrendPoint{},
-		UserTrend:         []LogUserTrendPoint{},
-		GroupDistribution: []LogDistributionItem{},
-		ModelDistribution: []LogDistributionItem{},
-	}
+	var analytics LogAnalytics
 	if err := validateLogAnalyticsFilters(&filters); err != nil {
 		return analytics, err
 	}
-	return queryLogAnalytics(filters)
+	err := consoleReadSnapshot(context.Background(), LOG_DB, func(tx *gorm.DB) error {
+		var err error
+		analytics, err = queryLogAnalyticsOnSnapshot(tx, filters)
+		return err
+	})
+	return analytics, err
 }
 
-func queryLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
+func queryLogAnalyticsOnSnapshot(tx *gorm.DB, filters LogAnalyticsFilters) (LogAnalytics, error) {
 	analytics := LogAnalytics{
 		TokenTrend:        []LogTokenTrendPoint{},
 		UserTrend:         []LogUserTrendPoint{},
 		GroupDistribution: []LogDistributionItem{},
 		ModelDistribution: []LogDistributionItem{},
 	}
-	if err := validateLogAnalyticsFilters(&filters); err != nil {
+	var err error
+	analytics.Coverage, err = readLogCoverage(tx, filters.StartTimestamp, filters.EndTimestamp, filters.Channel)
+	if err != nil {
 		return analytics, err
 	}
 
-	base, err := applyLogAnalyticsFilters(LOG_DB.Table("logs").Joins("LEFT JOIN usage_events AS e ON e.event_id=logs.event_id"), filters)
+	base, err := applyLogAnalyticsFilters(tx.Table("logs"), filters)
 	if err != nil {
 		return analytics, err
 	}
 	summarySelect := `
-		COUNT(*) FILTER (WHERE logs.type IN (?, ?)) AS total_requests,
-		COUNT(*) FILTER (WHERE logs.type = ?) AS success_requests,
+		COUNT(*) FILTER (WHERE logs.type = ? AND ` + logRequestCondition + `) AS success_requests,
 		COUNT(*) FILTER (WHERE logs.type = ?) AS failed_requests,
 		COALESCE(SUM(logs.prompt_tokens) FILTER (WHERE logs.type = ?), 0) AS input_tokens,
 		COALESCE(SUM(logs.completion_tokens) FILTER (WHERE logs.type = ?), 0) AS output_tokens,
-		COALESCE(SUM(logs.cache_read_tokens) FILTER (WHERE logs.type = ?), 0) AS cache_read_tokens,
-		COALESCE(SUM(logs.cache_write_tokens) FILTER (WHERE logs.type = ?), 0) AS cache_write_tokens,
+		COALESCE(SUM(logs.cache_read_tokens) FILTER (WHERE logs.type = ? AND logs.cache_stats_available), 0) AS cache_read_tokens,
+		COALESCE(SUM(logs.cache_write_tokens) FILTER (WHERE logs.type = ? AND logs.cache_stats_available), 0) AS cache_write_tokens,
 		COALESCE(SUM(logs.prompt_tokens + logs.completion_tokens) FILTER (WHERE logs.type = ?), 0) AS total_tokens,
-		COALESCE(SUM(e.quota) FILTER (WHERE logs.type = ?), 0) AS total_quota,
-		COALESCE(AVG(logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0), 0) AS average_use_time,
-		COALESCE(PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0), 0) AS p90_use_time,
-		COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0), 0) AS p99_use_time`
+		COALESCE(SUM(logs.quota) FILTER (WHERE logs.type = ?), 0) AS total_quota,
+		COALESCE(AVG(logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0 AND ` + logRequestCondition + `), 0) AS average_use_time,
+		COALESCE(PERCENTILE_CONT(0.90) WITHIN GROUP (ORDER BY logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0 AND ` + logRequestCondition + `), 0) AS p90_use_time,
+		COALESCE(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY logs.use_time) FILTER (WHERE logs.type IN (?, ?) AND logs.use_time > 0 AND ` + logRequestCondition + `), 0) AS p99_use_time`
 	if err := base.Select(
 		summarySelect,
-		LogTypeConsume, LogTypeError,
 		LogTypeConsume, LogTypeError,
 		LogTypeConsume, LogTypeConsume, LogTypeConsume, LogTypeConsume,
 		LogTypeConsume, LogTypeConsume,
@@ -272,6 +309,7 @@ func queryLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
 	).Scan(&analytics.Summary).Error; err != nil {
 		return analytics, err
 	}
+	analytics.Summary.TotalRequests = analytics.Summary.SuccessRequests + analytics.Summary.FailedRequests
 
 	bucketExpression := logAnalyticsBucketExpression(filters.Granularity, filters.TimezoneOffset)
 	var tokenRows []struct {
@@ -282,13 +320,13 @@ func queryLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
 		CacheWriteTokens int64
 		CacheInputTokens int64
 	}
-	tokenQuery, err := applyLogAnalyticsFilters(LOG_DB.Table("logs"), filters)
+	tokenQuery, err := applyLogAnalyticsFilters(tx.Table("logs"), filters)
 	if err != nil {
 		return analytics, err
 	}
 	if err := tokenQuery.
 		Where("logs.type = ?", LogTypeConsume).
-		Select(bucketExpression + " AS timestamp, COALESCE(SUM(logs.prompt_tokens), 0) AS input_tokens, COALESCE(SUM(logs.completion_tokens), 0) AS output_tokens, COALESCE(SUM(logs.cache_read_tokens), 0) AS cache_read_tokens, COALESCE(SUM(logs.cache_write_tokens), 0) AS cache_write_tokens, COALESCE(SUM(logs.input_tokens_total), 0) AS cache_input_tokens").
+		Select(bucketExpression + " AS timestamp, COALESCE(SUM(logs.prompt_tokens), 0) AS input_tokens, COALESCE(SUM(logs.completion_tokens), 0) AS output_tokens, COALESCE(SUM(logs.cache_read_tokens) FILTER (WHERE logs.cache_stats_available), 0) AS cache_read_tokens, COALESCE(SUM(logs.cache_write_tokens) FILTER (WHERE logs.cache_stats_available), 0) AS cache_write_tokens, COALESCE(SUM(logs.input_tokens_total) FILTER (WHERE logs.cache_stats_available), 0) AS cache_input_tokens").
 		Group(bucketExpression).
 		Order("timestamp ASC").
 		Scan(&tokenRows).Error; err != nil {
@@ -306,26 +344,26 @@ func queryLogAnalytics(filters LogAnalyticsFilters) (LogAnalytics, error) {
 		analytics.TokenTrend = append(analytics.TokenTrend, point)
 	}
 
-	if err := populateLogUserTrend(&analytics, filters, bucketExpression); err != nil {
+	if err := populateLogUserTrend(tx, &analytics, filters, bucketExpression); err != nil {
 		return analytics, err
 	}
-	if analytics.GroupDistribution, err = getLogDistribution(filters, "logs."+commonGroupCol); err != nil {
+	if analytics.GroupDistribution, err = getLogDistribution(tx, filters, "logs."+commonGroupCol); err != nil {
 		return analytics, err
 	}
-	if analytics.ModelDistribution, err = getLogDistribution(filters, "logs.model_name"); err != nil {
+	if analytics.ModelDistribution, err = getLogDistribution(tx, filters, "logs.model_name"); err != nil {
 		return analytics, err
 	}
 	return analytics, nil
 }
 
-func populateLogUserTrend(analytics *LogAnalytics, filters LogAnalyticsFilters, bucketExpression string) error {
-	query, err := applyLogAnalyticsFilters(LOG_DB.Table("logs"), filters)
+func populateLogUserTrend(tx *gorm.DB, analytics *LogAnalytics, filters LogAnalyticsFilters, bucketExpression string) error {
+	query, err := applyLogAnalyticsFilters(tx.Table("logs"), filters)
 	if err != nil {
 		return err
 	}
 	query = query.Where("logs.type = ?", LogTypeConsume)
 	if strings.TrimSpace(filters.UserKeyword) != "" {
-		userIDs, searchErr := getLogSearchUserIDs(filters.UserKeyword)
+		userIDs, searchErr := getLogSearchUserIDs(tx, filters.UserKeyword)
 		if searchErr != nil {
 			return searchErr
 		}
@@ -356,7 +394,7 @@ func populateLogUserTrend(analytics *LogAnalytics, filters LogAnalyticsFilters, 
 	for _, user := range topUsers {
 		userIDs = append(userIDs, user.UserID)
 	}
-	trendQuery, err := applyLogAnalyticsFilters(LOG_DB.Table("logs"), filters)
+	trendQuery, err := applyLogAnalyticsFilters(tx.Table("logs"), filters)
 	if err != nil {
 		return err
 	}
@@ -374,7 +412,7 @@ func populateLogUserTrend(analytics *LogAnalytics, filters LogAnalyticsFilters, 
 		Email  string
 		Remark string
 	}
-	if err := DB.Unscoped().Model(&User{}).Select("id", "email", "remark").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+	if err := mainForUsageRead(tx).Unscoped().Model(&User{}).Select("id", "email", "remark").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
 		return err
 	}
 	userDetails := make(map[int]struct{ Email, Remark string }, len(users))
@@ -389,15 +427,15 @@ func populateLogUserTrend(analytics *LogAnalytics, filters LogAnalyticsFilters, 
 	return nil
 }
 
-func getLogDistribution(filters LogAnalyticsFilters, column string) ([]LogDistributionItem, error) {
-	query, err := applyLogAnalyticsFilters(LOG_DB.Table("logs"), filters)
+func getLogDistribution(tx *gorm.DB, filters LogAnalyticsFilters, column string) ([]LogDistributionItem, error) {
+	query, err := applyLogAnalyticsFilters(tx.Table("logs"), filters)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]LogDistributionItem, 0)
-	if err := query.Joins("JOIN usage_events AS e ON e.event_id=logs.event_id").
+	if err := query.
 		Where("logs.type = ?", LogTypeConsume).
-		Select("COALESCE(" + column + ", '') AS name, COUNT(*) AS requests, COALESCE(SUM(logs.prompt_tokens + logs.completion_tokens), 0) AS tokens, COALESCE(SUM(e.quota), 0) AS quota").
+		Select("COALESCE(" + column + ", '') AS name, COUNT(*) FILTER (WHERE " + logRequestCondition + ") AS requests, COALESCE(SUM(logs.prompt_tokens + logs.completion_tokens), 0) AS tokens, COALESCE(SUM(logs.quota), 0) AS quota").
 		Group(column).
 		Order("tokens DESC").
 		Limit(20).

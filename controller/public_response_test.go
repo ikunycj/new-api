@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -69,10 +70,10 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 	model.DB, model.LOG_DB, common.MemoryCacheEnabled, common.DataExportEnabled = tx, tx, false, true
 	require.NoError(t, tx.AutoMigrate(&model.User{}, &model.Channel{}))
 	require.NoError(t, tx.Create(&model.Channel{Id: 923, Name: "private-supplier", Key: "test-key"}).Error)
-	require.NoError(t, tx.Exec(`CREATE TABLE usage_progress (id integer,from_at bigint,until_at bigint,revision bigint);`).Error)
-	require.NoError(t, tx.Exec("INSERT INTO usage_progress VALUES (1,3600,7200,1)").Error)
-	require.NoError(t, tx.Exec(`CREATE TABLE usage_flow_15m (bucket bigint, user_id integer, channel_id integer,model_name text,use_group text, quota bigint,prompt_tokens bigint,completion_tokens bigint, count bigint)`).Error)
-	require.NoError(t, tx.Exec(`INSERT INTO usage_flow_15m VALUES (3600,7,923,'public-model','paid',50,10,0,1),(3600,8,923,'other-model','paid',90,20,0,2)`).Error)
+	require.NoError(t, model.CreateLogSchema(tx, time.Unix(3600, 0)))
+	require.NoError(t, tx.Exec("UPDATE usage_progress SET until_at=7200,revision=1,snapshot='10:10:' WHERE id=1").Error)
+	require.NoError(t, tx.Exec(`INSERT INTO usage_1h (bucket_start,user_id,token_id,channel_id,model_name,use_group,node_name,quota,prompt_tokens,completion_tokens,count,consume_count)
+		VALUES (3600,7,1,923,'public-model','paid','',50,10,0,1,1),(3600,8,1,923,'other-model','paid','',90,20,0,2,2)`).Error)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Set("id", 7)
@@ -92,14 +93,11 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 	assert.Equal(t, 10, response.Data[0].TokenUsed)
 	assert.NotContains(t, w.Body.String(), "balance_usage")
 	t.Run("optional wallet comparison", func(t *testing.T) {
-		require.NoError(t, tx.AutoMigrate(&model.Log{}, &model.UsageEvent{}, &model.UsageIncident{}))
-		require.NoError(t, tx.Exec("ALTER TABLE usage_progress ADD COLUMN snapshot text DEFAULT '10:10:'").Error)
+		require.NoError(t, tx.AutoMigrate(&model.UsageIncident{}))
 		require.NoError(t, tx.Create(&model.Log{
-			EventID: "wallet", UserId: 7, CreatedAt: 3601, Type: model.LogTypeConsume, Quota: 50, Other: `{"billing_source":"wallet"}`,
+			EventID: "wallet", GroupRatio: decimal.NewFromFloat(0.1), UserId: 7, CreatedAt: 3601, Type: model.LogTypeConsume, Quota: 50, Other: `{"billing_source":"wallet"}`,
 		}).Error)
-		require.NoError(t, tx.Exec(`INSERT INTO usage_events
-			(event_id, user_id, occurred_at, kind, origin, quota, base_usd, group_ratio, task_id, price_error, ingest_xid)
-			VALUES ('wallet',7,3601,?,'customer',50,0.001,0.1,'','',9)`, model.LogTypeConsume).Error)
+		require.NoError(t, tx.Exec("UPDATE logs SET ingest_xid=9 WHERE event_id='wallet'").Error)
 		recorder := httptest.NewRecorder()
 		ctx, _ := gin.CreateTestContext(recorder)
 		ctx.Set("id", 7)
@@ -114,7 +112,7 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
 		require.True(t, result.Success, recorder.Body.String())
 		assert.Equal(t, response.Data, result.Data)
-		assert.Equal(t, map[string]any{"wallet_quota": 50.0, "official_usd": 0.001}, result.Balance)
+		assert.Equal(t, map[string]any{"wallet_quota": 50.0, "official_quota": 500.0}, result.Balance)
 	})
 	adminData, err := model.GetAllQuotaDates(3600, 7199, "")
 	require.NoError(t, err)
@@ -124,6 +122,6 @@ func TestUserQuotaResponseProjectsChannelWithoutChangingAdminDataPostgres(t *tes
 		assert.Equal(t, "private-supplier #923", row.ChannelName)
 	}
 	var stored model.QuotaData
-	require.NoError(t, tx.Table("usage_flow_15m").Where("user_id = ?", 7).Take(&stored).Error)
+	require.NoError(t, tx.Table("usage_1h").Where("user_id = ?", 7).Take(&stored).Error)
 	assert.Equal(t, 923, stored.ChannelID)
 }

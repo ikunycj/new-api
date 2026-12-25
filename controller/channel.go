@@ -116,7 +116,7 @@ func applyChannelRuntimeMetrics(channels []*model.Channel, runtimeMetrics map[in
 		channel.LastTestIsAuto = metrics.LastTestOrigin == model.UsageProbe
 		channel.LastTestTTFTMs = metrics.LastTestTTFTMs
 		channel.UsageCoverage = &metrics.Usage.Coverage
-		channel.DailyTokens, channel.DailyCostCNY = nil, nil
+		channel.DailyTokens, channel.DailyCostQuota = nil, nil
 		channel.DailyCacheInputTokens, channel.DailyCacheReadTokens = nil, nil
 		if metrics.Usage.DailyUnavailable {
 			continue
@@ -124,8 +124,8 @@ func applyChannelRuntimeMetrics(channels []*model.Channel, runtimeMetrics map[in
 		channel.DailyTokens = &metrics.Usage.DailyTokens
 		channel.DailyCacheInputTokens = &metrics.Usage.DailyCacheInputTokens
 		channel.DailyCacheReadTokens = &metrics.Usage.DailyCacheReadTokens
-		if !metrics.Usage.DailyCostIncomplete || channel.GetPriceMultiplierMode() == model.ChannelPriceMultiplierModeCount {
-			channel.DailyCostCNY = channel.EstimateCostCNY(metrics.Usage.DailyBaseCostUSD, metrics.Usage.DailyBaseCostCNY, metrics.Usage.DailyRequests)
+		if !metrics.Usage.DailyCostIncomplete {
+			channel.DailyCostQuota = &metrics.Usage.DailyCostQuota
 		}
 	}
 }

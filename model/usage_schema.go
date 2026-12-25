@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -10,6 +11,7 @@ import (
 type usageProgress struct {
 	ID          int `gorm:"primaryKey;autoIncrement:false"`
 	FromAt      int64
+	DetailFrom  int64
 	UntilAt     int64
 	Snapshot    string
 	Revision    int64
@@ -18,104 +20,105 @@ type usageProgress struct {
 
 func (usageProgress) TableName() string { return "usage_progress" }
 
-type usageChannel struct {
-	BucketStart      int64 `gorm:"primaryKey;autoIncrement:false"`
-	ChannelID        int   `gorm:"primaryKey;autoIncrement:false"`
-	Success          int64
+// All resolutions share exactly the same dimensions. Only observed combinations exist.
+type usageBucket struct {
+	BucketStart      int64  `gorm:"primaryKey;autoIncrement:false;index:,composite:user_time,priority:2;index:,composite:channel_time,priority:2;index:,composite:token_time,priority:2;index:,composite:group_time,priority:2"`
+	UserID           int    `gorm:"primaryKey;autoIncrement:false;index:,composite:user_time,priority:1"`
+	TokenID          int    `gorm:"primaryKey;autoIncrement:false;index:,composite:token_time,priority:1"`
+	ModelName        string `gorm:"primaryKey"`
+	UseGroup         string `gorm:"primaryKey;index:,composite:group_time,priority:1"`
+	ChannelID        int    `gorm:"primaryKey;autoIncrement:false;index:,composite:channel_time,priority:1"`
+	NodeName         string `gorm:"primaryKey"`
+	Count            int64
 	Failed           int64
 	PromptTokens     int64
 	CompletionTokens int64
-	CacheInput       int64
-	CacheRead        int64
-	CacheWrite       int64
 	Quota            int64
 	Charged          int64
 	Refunded         int64
-	BaseUSD          decimal.Decimal `gorm:"type:numeric"`
-	BaseCNY          decimal.Decimal `gorm:"type:numeric"`
-	Unpriced         int64
+	CacheInput       int64
+	CacheRead        int64
+	CacheWrite       int64
+	CacheRequests    int64
+	CacheHits        int64
 	TTFTSum          float64 `gorm:"column:ttft_sum"`
 	TTFTCount        int64   `gorm:"column:ttft_count"`
+	ResponseSum      int64
+	ResponseCount    int64
+	CostQuota        *decimal.Decimal `gorm:"type:numeric;check:cost_quota >= 0"`
+	Unpriced         int64
+	CostBackfilled   bool `gorm:"not null;default:false"`
+	ConsumeCount     int64
+	RefundCount      int64
 }
 
-func (usageChannel) TableName() string { return "usage_channel_15m" }
+type usage5m usageBucket
+type usage1h usageBucket
+type usage1d usageBucket
 
-type usageChannelDay usageChannel
+func (usage5m) TableName() string { return "usage_5m" }
+func (usage1h) TableName() string { return "usage_1h" }
+func (usage1d) TableName() string { return "usage_1d" }
 
-func (usageChannelDay) TableName() string { return "usage_channel_day" }
-
-type usageFlow struct {
-	Bucket           int64  `gorm:"primaryKey;autoIncrement:false;index:idx_usage_user_time,priority:2"`
-	UserID           int    `gorm:"primaryKey;autoIncrement:false;index:idx_usage_user_time,priority:1"`
-	TokenID          int    `gorm:"primaryKey;autoIncrement:false;index:idx_usage_flow_token"`
-	ModelName        string `gorm:"primaryKey"`
-	UseGroup         string `gorm:"primaryKey"`
-	ChannelID        int    `gorm:"primaryKey;autoIncrement:false"`
-	NodeName         string `gorm:"primaryKey"`
-	Count            int64
-	PromptTokens     int64
-	CompletionTokens int64
-	Quota            int64
+func logSchemaModels() []any {
+	return []any{&Log{}, &usageProgress{}, &usage5m{}, &usage1h{}, &usage1d{}}
 }
 
-func (usageFlow) TableName() string { return "usage_flow_15m" }
-
-type usageUserDay struct {
-	Day       int64 `gorm:"primaryKey;autoIncrement:false"`
-	UserID    int   `gorm:"primaryKey;autoIncrement:false;index"`
-	Count     int64
-	TokenUsed int64
-	Quota     int64
-}
-
-func (usageUserDay) TableName() string { return "usage_user_day" }
-
-type usageModelDay struct {
-	Day       int64  `gorm:"primaryKey;autoIncrement:false"`
-	ModelName string `gorm:"primaryKey"`
-	Count     int64
-	TokenUsed int64
-	Quota     int64
-}
-
-func (usageModelDay) TableName() string { return "usage_model_day" }
-
-type usageCacheMinute struct {
-	Minute       int64  `gorm:"primaryKey;autoIncrement:false"`
-	ChannelID    int    `gorm:"primaryKey;autoIncrement:false"`
-	PricingGroup string `gorm:"primaryKey"`
-	Requests     int64
-	Hits         int64
-	InputTokens  int64
-	ReadTokens   int64
-	WriteTokens  int64
-}
-
-func (usageCacheMinute) TableName() string { return "usage_cache_minute" }
-
-type usageFrequency struct {
-	Bucket    int64  `gorm:"primaryKey;autoIncrement:false"`
-	Metric    string `gorm:"primaryKey"`
-	Value     int64  `gorm:"primaryKey;autoIncrement:false"`
-	Frequency int64
-}
-
-func (usageFrequency) TableName() string { return "usage_frequency_15m" }
-
-// CreateLogSchema installs a new event store and starts publication at the
-// beginning of the activation quarter-hour.
 func CreateLogSchema(db *gorm.DB, activation time.Time) error {
-	from := activation.Truncate(15 * time.Minute).Unix()
-	if err := db.Migrator().CreateTable(
-		&Log{}, &UsageEvent{}, &usageProgress{},
-		&usageChannel{}, &usageChannelDay{},
-		&usageFlow{}, &usageUserDay{}, &usageModelDay{},
-		&usageCacheMinute{}, &usageFrequency{},
-	); err != nil {
+	from := activation.Truncate(5 * time.Minute).Unix()
+	if err := db.Migrator().CreateTable(logSchemaModels()...); err != nil {
 		return err
 	}
-	if err := db.Exec(`CREATE INDEX idx_usage_span ON usage_events USING gist (int8range(started_at,occurred_at,'[)')) WHERE started_at IS NOT NULL`).Error; err != nil {
-		return err
+	return db.Create(&usageProgress{ID: 1, FromAt: from, DetailFrom: from, UntilAt: from}).Error
+}
+
+// usageRows chooses disjoint published ranges. The caller can filter dimensions
+// outside the union. Zero bounds denote the beginning or end of coverage.
+func usageRows(tx *gorm.DB, start, end, maxPeriod int64) *gorm.DB {
+	var state usageProgress
+	if err := tx.First(&state, 1).Error; err != nil {
+		q := tx.Session(&gorm.Session{NewDB: true}).Table("usage_5m AS usage")
+		q.AddError(err)
+		return q
 	}
-	return db.Create(&usageProgress{ID: 1, FromAt: from, UntilAt: from}).Error
+	start = max(start, state.FromAt)
+	if end == 0 || end > state.UntilAt {
+		end = state.UntilAt
+	}
+	start, end = completeConsoleBuckets(start, end, consoleSliceSeconds)
+	var parts []string
+	var args []any
+	appendRange := func(table string, from, to int64) {
+		if from >= to {
+			return
+		}
+		parts = append(parts, "SELECT * FROM "+table+" WHERE bucket_start >= ? AND bucket_start < ?")
+		args = append(args, from, to)
+	}
+	addHours := func(from, to int64) {
+		first, last := completeConsoleBuckets(from, to, 3600)
+		if maxPeriod < 3600 || last == 0 {
+			appendRange("usage_5m", from, to)
+			return
+		}
+		appendRange("usage_5m", from, first)
+		appendRange("usage_1h", first, last)
+		appendRange("usage_5m", last, to)
+	}
+	first := localDayStart(time.Unix(start, 0))
+	if first < start {
+		first = nextLocalDay(first)
+	}
+	last := localDayStart(time.Unix(end, 0))
+	if maxPeriod >= 86400 && last > first {
+		addHours(start, first)
+		appendRange("usage_1d", first, last)
+		addHours(last, end)
+	} else {
+		addHours(start, end)
+	}
+	if len(parts) == 0 {
+		return tx.Table("usage_5m AS usage").Where("FALSE")
+	}
+	return tx.Table("("+strings.Join(parts, " UNION ALL ")+") AS usage", args...)
 }

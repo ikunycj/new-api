@@ -16,6 +16,7 @@ func TestChannelDailyUsageAndFrozenPricing(t *testing.T) {
 	previous := operation_setting.USDExchangeRate
 	operation_setting.USDExchangeRate = 7
 	t.Cleanup(func() { operation_setting.USDExchangeRate = previous })
+	require.NoError(t, DB.Create(&Channel{Id: 1, Name: "usd", Key: "fixture", PriceMultiplier: 0.7}).Error)
 	seedUsage(t, Log{Type: LogTypeConsume, ChannelId: 1, Quota: int(common.QuotaPerUnit), PromptTokens: 100, CreatedAt: day + 3}, UsageManual, "", 2)
 	operation_setting.USDExchangeRate = 8
 	next := nextLocalDay(day)
@@ -25,7 +26,7 @@ func TestChannelDailyUsageAndFrozenPricing(t *testing.T) {
 	require.NoError(t, err)
 	rows, err := GetChannelUsageAt([]int{1}, time.Unix(day+900, 0))
 	require.NoError(t, err)
-	assert.InDelta(t, 3.5, rows[1].DailyBaseCostCNY, 0.00001)
+	assert.InDelta(t, 25000, rows[1].DailyCostQuota, 0.00001)
 	assert.EqualValues(t, 1, rows[1].DailyRequests)
 	assert.False(t, rows[1].DailyCostIncomplete)
 	require.NoError(t, DB.Create(&UsageIncident{EventID: "yesterday", ChannelID: 1, StartAt: day, EndAt: next}).Error)

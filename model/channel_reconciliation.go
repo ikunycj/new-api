@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 )
 
@@ -24,17 +24,24 @@ var (
 )
 
 type ChannelCostEntry struct {
-	Id        int     `json:"id"`
-	ChannelId int     `json:"channel_id" gorm:"index:idx_channel_cost_period,priority:1;not null"`
-	StartAt   int64   `json:"start_at" gorm:"bigint;index:idx_channel_cost_period,priority:2;not null"`
-	EndAt     int64   `json:"end_at" gorm:"bigint;index:idx_channel_cost_period,priority:3;not null"`
-	AmountUSD float64 `json:"amount_usd" gorm:"type:decimal(18,6);not null"`
-	Currency  string  `json:"currency" gorm:"type:varchar(8);not null"`
-	Source    string  `json:"source" gorm:"type:varchar(32);not null"`
-	Note      string  `json:"note" gorm:"type:varchar(500)"`
-	CreatedBy int     `json:"created_by" gorm:"index;not null"`
-	CreatedAt int64   `json:"created_at" gorm:"bigint;not null"`
-	UpdatedAt int64   `json:"updated_at" gorm:"bigint;not null"`
+	Id          int     `json:"id"`
+	ChannelId   int     `json:"channel_id" gorm:"index:idx_channel_cost_period,priority:1;not null"`
+	StartAt     int64   `json:"start_at" gorm:"bigint;index:idx_channel_cost_period,priority:2;not null"`
+	EndAt       int64   `json:"end_at" gorm:"bigint;index:idx_channel_cost_period,priority:3;not null"`
+	AmountUSD   float64 `json:"-" gorm:"type:decimal(18,6);not null"`
+	AmountQuota float64 `json:"amount_quota" gorm:"-"`
+	Currency    string  `json:"currency" gorm:"type:varchar(8);not null"`
+	Source      string  `json:"source" gorm:"type:varchar(32);not null"`
+	Note        string  `json:"note" gorm:"type:varchar(500)"`
+	CreatedBy   int     `json:"created_by" gorm:"index;not null"`
+	CreatedAt   int64   `json:"created_at" gorm:"bigint;not null"`
+	UpdatedAt   int64   `json:"updated_at" gorm:"bigint;not null"`
+}
+
+// Keep the original invoice in USD. Its decimal(18,6) amount has a fixed
+// conversion to quota, independent of the site's display exchange rate.
+func (entry ChannelCostEntry) amountInQuota() float64 {
+	return decimal.NewFromFloat(entry.AmountUSD).Round(6).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).InexactFloat64()
 }
 
 func (entry *ChannelCostEntry) BeforeCreate(_ *gorm.DB) error {
@@ -43,39 +50,43 @@ func (entry *ChannelCostEntry) BeforeCreate(_ *gorm.DB) error {
 		entry.CreatedAt = now
 	}
 	entry.UpdatedAt = now
+	entry.AmountQuota = entry.amountInQuota()
 	return nil
 }
 
 type ChannelReconciliationSummary struct {
-	Requests            int64    `json:"requests"`
-	PromptTokens        int64    `json:"prompt_tokens"`
-	CompletionTokens    int64    `json:"completion_tokens"`
-	CacheReadTokens     int64    `json:"cache_read_tokens"`
-	CacheWriteTokens    int64    `json:"cache_write_tokens"`
-	UserChargeUSD       float64  `json:"user_charge_usd"`
-	EstimatedCostUSD    *float64 `json:"estimated_cost_usd"`
-	ActualCostUSD       float64  `json:"actual_cost_usd"`
-	GrossMarginUSD      float64  `json:"gross_margin_usd"`
-	EstimateVarianceUSD *float64 `json:"estimate_variance_usd"`
-	AverageLatencyMS    *float64 `json:"average_latency_ms"`
-	latencySamples      int64
-	latencyTotal        float64
-	Unpriced            int64  `json:"unpriced"`
-	ActiveDays          int    `json:"active_days"`
-	CostSource          string `json:"cost_source"`
+	CostBackfilled        bool     `json:"cost_backfilled,omitempty"`
+	Requests              int64    `json:"requests"`
+	PromptTokens          int64    `json:"prompt_tokens"`
+	CompletionTokens      int64    `json:"completion_tokens"`
+	CacheReadTokens       int64    `json:"cache_read_tokens"`
+	CacheWriteTokens      int64    `json:"cache_write_tokens"`
+	UserChargeQuota       int64    `json:"user_charge_quota"`
+	EstimatedCostQuota    *float64 `json:"estimated_cost_quota"`
+	estimatedTotal        decimal.Decimal
+	ActualCostQuota       float64  `json:"actual_cost_quota"`
+	GrossMarginQuota      float64  `json:"gross_margin_quota"`
+	EstimateVarianceQuota *float64 `json:"estimate_variance_quota"`
+	AverageLatencyMS      *float64 `json:"average_latency_ms"`
+	latencySamples        int64
+	latencyTotal          float64
+	Unpriced              int64  `json:"unpriced"`
+	ActiveDays            int    `json:"active_days"`
+	CostSource            string `json:"cost_source"`
 }
 
 type ChannelReconciliationBucket struct {
-	Name             string   `json:"name"`
-	Requests         int64    `json:"requests"`
-	PromptTokens     int64    `json:"prompt_tokens"`
-	CompletionTokens int64    `json:"completion_tokens"`
-	CacheReadTokens  int64    `json:"cache_read_tokens"`
-	CacheWriteTokens int64    `json:"cache_write_tokens"`
-	UserChargeUSD    float64  `json:"user_charge_usd"`
-	EstimatedCostUSD *float64 `json:"estimated_cost_usd"`
-	ActualCostUSD    float64  `json:"actual_cost_usd"`
-	Unpriced         int64    `json:"unpriced"`
+	Name               string   `json:"name"`
+	Requests           int64    `json:"requests"`
+	PromptTokens       int64    `json:"prompt_tokens"`
+	CompletionTokens   int64    `json:"completion_tokens"`
+	CacheReadTokens    int64    `json:"cache_read_tokens"`
+	CacheWriteTokens   int64    `json:"cache_write_tokens"`
+	UserChargeQuota    int64    `json:"user_charge_quota"`
+	EstimatedCostQuota *float64 `json:"estimated_cost_quota"`
+	estimatedTotal     decimal.Decimal
+	ActualCostQuota    float64 `json:"actual_cost_quota"`
+	Unpriced           int64   `json:"unpriced"`
 }
 
 type ChannelReconciliationResult struct {
@@ -203,6 +214,9 @@ func GetChannelReconciliation(channelId int, startAt, endAt int64) (*ChannelReco
 		if endAt <= startAt {
 			return errors.New("所选区间没有已发布的用量")
 		}
+		if startAt < state.DetailFrom {
+			return errors.New("逐笔日志已超过留存范围，无法完成此区间的渠道对账")
+		}
 		result.Range.StartTimestamp, result.Range.EndTimestamp = startAt, endAt
 		var gaps int64
 		if err := mainForUsageRead(tx).Model(&UsageIncident{}).Where("resolved_at=0 AND start_at<? AND end_at>? AND channel_id IN ?", endAt, startAt, []int{0, channelId}).Count(&gaps).Error; err != nil {
@@ -211,18 +225,18 @@ func GetChannelReconciliation(channelId int, startAt, endAt int64) (*ChannelReco
 		if gaps > 0 {
 			return errors.New("所选渠道存在采集异常，无法完整对账")
 		}
-		rows, err := tx.Model(&UsageEvent{}).Where("channel_id=? AND kind IN ? AND occurred_at>=? AND occurred_at<?", channelId, []int{LogTypeConsume, LogTypeRefund}, startAt, endAt).
+		rows, err := tx.Model(&Log{}).Where("channel_id=? AND type IN ? AND created_at>=? AND created_at<?", channelId, []int{LogTypeConsume, LogTypeRefund}, startAt, endAt).
 			Where("txid_visible_in_snapshot(ingest_xid, ?::txid_snapshot)", state.Snapshot).Rows()
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var e UsageEvent
+			var e Log
 			if err := tx.ScanRows(rows, &e); err != nil {
 				return err
 			}
-			aggregateChannelEvent(e, channel, &result.Summary, daily, models, inbound, upstream)
+			aggregateChannelEvent(e, &result.Summary, daily, models, inbound, upstream)
 		}
 		return rows.Err()
 	})
@@ -234,28 +248,39 @@ func GetChannelReconciliation(channelId int, startAt, endAt int64) (*ChannelReco
 		return nil, err
 	}
 
+	// Convert once per result after summing the same numeric values as the rollups.
+	if len(daily) > 0 {
+		result.Summary.EstimatedCostQuota = estimateQuota(result.Summary.estimatedTotal, result.Summary.Unpriced)
+	}
+	for _, buckets := range []map[string]*ChannelReconciliationBucket{daily, models, inbound, upstream} {
+		for _, bucket := range buckets {
+			bucket.EstimatedCostQuota = estimateQuota(bucket.estimatedTotal, bucket.Unpriced)
+		}
+	}
 	if result.Summary.latencySamples > 0 {
 		avg := result.Summary.latencyTotal / float64(result.Summary.latencySamples)
 		result.Summary.AverageLatencyMS = &avg
 	}
 	result.Summary.ActiveDays = len(daily)
 	result.Summary.CostSource = "none"
-	for _, entry := range result.CostEntries {
-		actual := proratedCost(entry, startAt, endAt)
-		result.Summary.ActualCostUSD += actual
+	for i := range result.CostEntries {
+		entry := &result.CostEntries[i]
+		entry.AmountQuota = entry.amountInQuota()
+		actual := proratedCost(*entry, startAt, endAt)
+		result.Summary.ActualCostQuota += actual
 		allocateCostToDaily(actual, maxInt64(startAt, entry.StartAt), minInt64(endAt, entry.EndAt), daily)
 	}
 	if len(result.CostEntries) > 0 {
 		result.Summary.CostSource = "manual"
 	}
-	result.Summary.GrossMarginUSD = result.Summary.UserChargeUSD - result.Summary.ActualCostUSD
-	if result.Summary.EstimatedCostUSD != nil && len(result.CostEntries) > 0 {
-		variance := result.Summary.ActualCostUSD - *result.Summary.EstimatedCostUSD
-		result.Summary.EstimateVarianceUSD = &variance
+	result.Summary.GrossMarginQuota = float64(result.Summary.UserChargeQuota) - result.Summary.ActualCostQuota
+	if result.Summary.EstimatedCostQuota != nil && len(result.CostEntries) > 0 {
+		variance := result.Summary.ActualCostQuota - *result.Summary.EstimatedCostQuota
+		result.Summary.EstimateVarianceQuota = &variance
 	}
-	allocateActualCost(result.Summary.ActualCostUSD, models)
-	allocateActualCost(result.Summary.ActualCostUSD, inbound)
-	allocateActualCost(result.Summary.ActualCostUSD, upstream)
+	allocateActualCost(result.Summary.ActualCostQuota, models)
+	allocateActualCost(result.Summary.ActualCostQuota, inbound)
+	allocateActualCost(result.Summary.ActualCostQuota, upstream)
 
 	result.Daily = sortedBuckets(daily, false)
 	result.Models = sortedBuckets(models, true)
@@ -264,41 +289,45 @@ func GetChannelReconciliation(channelId int, startAt, endAt int64) (*ChannelReco
 	return result, nil
 }
 
-func aggregateChannelEvent(e UsageEvent, ch *Channel, summary *ChannelReconciliationSummary, bucketMaps ...map[string]*ChannelReconciliationBucket) {
-	charge := 0.0
+func aggregateChannelEvent(e Log, summary *ChannelReconciliationSummary, bucketMaps ...map[string]*ChannelReconciliationBucket) {
+	var charge int64
 	if e.Origin == UsageCustomer {
-		charge = float64(e.Quota) / common.QuotaPerUnit
-		if e.Kind == LogTypeRefund {
+		charge = int64(e.Quota)
+		if e.Type == LogTypeRefund {
 			charge = -charge
 		}
 	}
-	var estimatedCost float64
+	var estimatedCost decimal.Decimal
 	var unpriced int64
 	var requests int64
-	if e.Kind == LogTypeConsume {
+	if e.Type == LogTypeConsume {
 		if !strings.HasPrefix(e.EventID, TaskSettlementEventPrefix) && !strings.HasPrefix(e.EventID, violationFeeEventPrefix) {
 			requests = 1
 		}
-		cost := ch.EstimateCostCNY(e.BaseUSD.InexactFloat64(), e.BaseCNY.InexactFloat64(), requests)
-		if (e.PriceError != "" && ch.GetPriceMultiplierMode() != ChannelPriceMultiplierModeCount) || cost == nil || !(operation_setting.USDExchangeRate > 0) {
+		summary.CostBackfilled = summary.CostBackfilled || e.CostBackfilled
+		if e.CostQuota == nil {
 			unpriced = 1
 		} else {
-			estimatedCost = *cost / operation_setting.USDExchangeRate
+			estimatedCost = *e.CostQuota
 		}
-		if requests > 0 && e.StartedAt != nil {
+		if requests > 0 && e.UseTime > 0 {
 			summary.latencySamples++
-			summary.latencyTotal += float64(e.OccurredAt-*e.StartedAt) * 1000
+			summary.latencyTotal += float64(e.UseTime) * 1000
 		}
 	}
 	summary.Requests += requests
-	summary.PromptTokens += e.PromptTokens
-	summary.CompletionTokens += e.CompletionTokens
-	summary.CacheReadTokens += e.CacheRead
-	summary.CacheWriteTokens += e.CacheWrite
-	summary.UserChargeUSD += charge
+	if e.Type == LogTypeConsume {
+		summary.PromptTokens += int64(e.PromptTokens)
+		summary.CompletionTokens += int64(e.CompletionTokens)
+		if e.CacheStatsAvailable {
+			summary.CacheReadTokens += int64(e.CacheReadTokens)
+			summary.CacheWriteTokens += int64(e.CacheWriteTokens)
+		}
+	}
+	summary.UserChargeQuota += charge
 	summary.Unpriced += unpriced
-	summary.EstimatedCostUSD = addEstimate(summary.EstimatedCostUSD, estimatedCost, summary.Unpriced)
-	keys := []string{time.Unix(e.OccurredAt, 0).In(time.Local).Format("2006-01-02"), e.Model, e.RequestPath, e.UpstreamPath}
+	summary.estimatedTotal = summary.estimatedTotal.Add(estimatedCost)
+	keys := []string{time.Unix(e.CreatedAt, 0).In(time.Local).Format("2006-01-02"), e.ModelName, e.RequestPath, e.UpstreamPath}
 	for i, buckets := range bucketMaps {
 		name := strings.TrimSpace(keys[i])
 		if name == "" {
@@ -310,25 +339,26 @@ func aggregateChannelEvent(e UsageEvent, ch *Channel, summary *ChannelReconcilia
 			buckets[name] = b
 		}
 		b.Requests += requests
-		b.PromptTokens += e.PromptTokens
-		b.CompletionTokens += e.CompletionTokens
-		b.CacheReadTokens += e.CacheRead
-		b.CacheWriteTokens += e.CacheWrite
-		b.UserChargeUSD += charge
+		if e.Type == LogTypeConsume {
+			b.PromptTokens += int64(e.PromptTokens)
+			b.CompletionTokens += int64(e.CompletionTokens)
+			if e.CacheStatsAvailable {
+				b.CacheReadTokens += int64(e.CacheReadTokens)
+				b.CacheWriteTokens += int64(e.CacheWriteTokens)
+			}
+		}
+		b.UserChargeQuota += charge
 		b.Unpriced += unpriced
-		b.EstimatedCostUSD = addEstimate(b.EstimatedCostUSD, estimatedCost, b.Unpriced)
+		b.estimatedTotal = b.estimatedTotal.Add(estimatedCost)
 	}
 }
 
-func addEstimate(total *float64, cost float64, missing int64) *float64 {
+func estimateQuota(total decimal.Decimal, missing int64) *float64 {
 	if missing > 0 {
 		return nil
 	}
-	if total == nil {
-		return &cost
-	}
-	*total += cost
-	return total
+	value := total.InexactFloat64()
+	return &value
 }
 
 func proratedCost(entry ChannelCostEntry, startAt, endAt int64) float64 {
@@ -337,7 +367,7 @@ func proratedCost(entry ChannelCostEntry, startAt, endAt int64) float64 {
 	if overlapEnd <= overlapStart || entry.EndAt <= entry.StartAt {
 		return 0
 	}
-	return entry.AmountUSD * float64(overlapEnd-overlapStart) / float64(entry.EndAt-entry.StartAt)
+	return entry.AmountQuota * float64(overlapEnd-overlapStart) / float64(entry.EndAt-entry.StartAt)
 }
 
 func allocateCostToDaily(amount float64, startAt, endAt int64, daily map[string]*ChannelReconciliationBucket) {
@@ -367,8 +397,8 @@ func allocateCostToDaily(amount float64, startAt, endAt int64, daily map[string]
 		candidates = append(candidates, dailyCandidate{bucket: bucket, overlapSeconds: overlapEnd - overlapStart})
 		if bucket.Unpriced > 0 {
 			complete = false
-		} else if bucket.EstimatedCostUSD != nil {
-			totalEstimate += *bucket.EstimatedCostUSD
+		} else if bucket.EstimatedCostQuota != nil {
+			totalEstimate += *bucket.EstimatedCostQuota
 		}
 	}
 	if len(candidates) == 0 {
@@ -376,8 +406,8 @@ func allocateCostToDaily(amount float64, startAt, endAt int64, daily map[string]
 	}
 	if complete && totalEstimate > 0 {
 		for _, candidate := range candidates {
-			if candidate.bucket.EstimatedCostUSD != nil {
-				candidate.bucket.ActualCostUSD += amount * *candidate.bucket.EstimatedCostUSD / totalEstimate
+			if candidate.bucket.EstimatedCostQuota != nil {
+				candidate.bucket.ActualCostQuota += amount * *candidate.bucket.EstimatedCostQuota / totalEstimate
 			}
 		}
 		return
@@ -388,7 +418,7 @@ func allocateCostToDaily(amount float64, startAt, endAt int64, daily map[string]
 	}
 	if totalSeconds > 0 {
 		for _, candidate := range candidates {
-			candidate.bucket.ActualCostUSD += amount * float64(candidate.overlapSeconds) / float64(totalSeconds)
+			candidate.bucket.ActualCostQuota += amount * float64(candidate.overlapSeconds) / float64(totalSeconds)
 		}
 	}
 }
@@ -402,14 +432,14 @@ func allocateActualCost(amount float64, buckets map[string]*ChannelReconciliatio
 	for _, bucket := range buckets {
 		if bucket.Unpriced > 0 {
 			complete = false
-		} else if bucket.EstimatedCostUSD != nil {
-			totalEstimate += *bucket.EstimatedCostUSD
+		} else if bucket.EstimatedCostQuota != nil {
+			totalEstimate += *bucket.EstimatedCostQuota
 		}
 	}
 	if complete && totalEstimate > 0 {
 		for _, bucket := range buckets {
-			if bucket.EstimatedCostUSD != nil {
-				bucket.ActualCostUSD = amount * *bucket.EstimatedCostUSD / totalEstimate
+			if bucket.EstimatedCostQuota != nil {
+				bucket.ActualCostQuota = amount * *bucket.EstimatedCostQuota / totalEstimate
 			}
 		}
 		return
@@ -422,7 +452,7 @@ func allocateActualCost(amount float64, buckets map[string]*ChannelReconciliatio
 		return
 	}
 	for _, bucket := range buckets {
-		bucket.ActualCostUSD = amount * float64(bucket.Requests) / float64(totalRequests)
+		bucket.ActualCostQuota = amount * float64(bucket.Requests) / float64(totalRequests)
 	}
 }
 

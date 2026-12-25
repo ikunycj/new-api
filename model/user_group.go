@@ -174,9 +174,9 @@ func listUserGroupSummariesAt(now time.Time) ([]UserGroupSummary, error) {
 	tomorrowStart := nextLocalDay(todayStart)
 	rollingMonthStart := localDayStart(now.AddDate(0, 0, -29))
 	var activityRows []userGroupActivityRow
-	if err := LOG_DB.Model(&usageUserDay{}).
-		Select("user_id, MAX(day) AS last_active_at").
-		Where("user_id <> 0 AND day >= ? AND day < ?", rollingMonthStart, tomorrowStart).
+	if err := usageRows(LOG_DB, rollingMonthStart, tomorrowStart, 86400).
+		Select("user_id, MAX(bucket_start) AS last_active_at").
+		Where("user_id <> 0 AND count > 0").
 		Group("user_id").
 		Scan(&activityRows).Error; err != nil {
 		return nil, err

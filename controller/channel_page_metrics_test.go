@@ -56,8 +56,8 @@ func TestChannelPageMetricsBeforeFirstPublication(t *testing.T) {
 	require.NoError(t, tx.Create(&model.Channel{Id: 5, Name: "test", Key: "fixture"}).Error)
 	require.NoError(t, tx.Create(&model.ChannelProbeHistory{ChannelID: 5, Success: true, CheckedAt: now.Unix() - 60}).Error)
 	ms := 123.5
-	require.NoError(t, tx.Create(&model.UsageEvent{
-		EventID: "stream", ChannelID: 5, OccurredAt: now.Unix() - 60, Kind: model.LogTypeConsume, IsStream: true, TTFTMS: &ms,
+	require.NoError(t, tx.Create(&model.Log{
+		EventID: "stream", ChannelId: 5, CreatedAt: now.Unix() - 60, Type: model.LogTypeConsume, IsStream: true, TTFTMS: &ms,
 	}).Error)
 
 	recorder := httptest.NewRecorder()
@@ -77,7 +77,7 @@ func TestChannelPageMetricsBeforeFirstPublication(t *testing.T) {
 	assert.Equal(t, 1.0, row["last_24h_probe_sample_count"])
 	assert.Equal(t, ms, row["last_24h_average_ttft_ms"])
 	assert.Equal(t, 1.0, row["last_24h_ttft_sample_count"])
-	for _, key := range []string{"daily_cache_input_tokens", "daily_cache_read_tokens", "daily_cost_cny", "daily_tokens"} {
+	for _, key := range []string{"daily_cache_input_tokens", "daily_cache_read_tokens", "daily_cost_quota", "daily_tokens"} {
 		assert.Contains(t, row, key)
 		assert.Nil(t, row[key])
 	}
@@ -104,13 +104,11 @@ func TestChannelPageMetricsUseCacheLimitsOutsideCurrentPage(t *testing.T) {
 		{Id: 5, Name: "page", Key: "fixture", Group: "1", PriceMultiplier: 1},
 		{Id: 6, Name: "off-page", Key: "fixture", Group: "1", PriceMultiplier: 0.1},
 	}).Error)
-	// Model a published quarter even if the test runs immediately after midnight.
+	// Use the first complete five-minute bucket, even immediately after midnight.
 	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).Unix()
-	require.NoError(t, tx.Table("usage_progress").Where("id = 1").Update("until_at", now.Unix()+1).Error)
-	require.NoError(t, tx.Table("usage_channel_day").Create([]map[string]any{
-		{"bucket_start": day, "channel_id": 5, "cache_input": 200, "cache_read": 150},
-		{"bucket_start": day, "channel_id": 6, "cache_input": 200, "cache_read": 0},
-	}).Error)
+	require.NoError(t, tx.Table("usage_progress").Where("id = 1").Updates(map[string]any{"from_at": day, "until_at": day + 300}).Error)
+	require.NoError(t, tx.Exec(`INSERT INTO usage_5m (bucket_start, user_id, token_id, model_name, use_group, channel_id, node_name, cache_input, cache_read)
+		VALUES (?, 1, 1, 'm', '1', 5, '', 200, 150), (?, 1, 1, 'm', '1', 6, '', 200, 0)`, day, day).Error)
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodPost, "/api/channel/runtime-metrics", strings.NewReader(`{"ids":[5],"group":"1"}`))

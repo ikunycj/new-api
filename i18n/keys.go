@@ -364,7 +364,7 @@ const (
 	MsgConsoleNoBuckets     = "console.no_buckets"
 	MsgConsoleUnavailable   = "console.unavailable"
 	MsgConsolePartial       = "console.partial"
+	MsgConsoleExpired       = "console.expired"
 	MsgConsoleProfitGap     = "console.profit_gap"
 	MsgConsoleProfitPricing = "console.profit_pricing"
-	MsgConsoleProfitRate    = "console.profit_rate"
 )

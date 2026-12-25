@@ -18,7 +18,7 @@ func GetChannelPageMetrics(c *gin.Context) {
 		return
 	}
 	var page []*model.Channel
-	if err := model.DB.WithContext(c.Request.Context()).Select("id", "price_multiplier", "price_multiplier_mode", "price_per_request_cny").Where("id IN ?", input.IDs).Find(&page).Error; err != nil {
+	if err := model.DB.WithContext(c.Request.Context()).Select("id", "price_multiplier", "price_multiplier_mode").Where("id IN ?", input.IDs).Find(&page).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
@@ -40,7 +40,7 @@ func GetChannelPageMetrics(c *gin.Context) {
 			"daily_tokens":                ch.DailyTokens,
 			"daily_cache_input_tokens":    ch.DailyCacheInputTokens,
 			"daily_cache_read_tokens":     ch.DailyCacheReadTokens,
-			"daily_cost_cny":              ch.DailyCostCNY,
+			"daily_cost_quota":            ch.DailyCostQuota,
 			"last_test_time":              ch.LastTestTime,
 			"last_test_is_auto":           ch.LastTestIsAuto,
 			"last_test_ttft_ms":           ch.LastTestTTFTMs,

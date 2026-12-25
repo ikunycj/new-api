@@ -15,7 +15,7 @@ import (
 func TestUserGroupCatalogAndDeletionRules(t *testing.T) {
 	setupUsageDatabases(t, true)
 	require.NoError(t, DB.AutoMigrate(&User{}, &UserGroup{}, &Option{}))
-	require.NoError(t, LOG_DB.AutoMigrate(&usageUserDay{}))
+	require.NoError(t, CreateLogSchema(LOG_DB, time.Now()))
 
 	require.NoError(t, EnsureDefaultUserGroup())
 	group, err := CreateUserGroup("enterprise")
@@ -253,7 +253,8 @@ func TestUpdateUserGroupConfigurationPreservesPersistedOptionChanges(t *testing.
 func TestListUserGroupSummariesCountsActiveUsersByCurrentGroup(t *testing.T) {
 	setupUsageDatabases(t, true)
 	require.NoError(t, DB.AutoMigrate(&User{}, &UserGroup{}, &Option{}))
-	require.NoError(t, LOG_DB.AutoMigrate(&usageUserDay{}))
+	now := time.Date(2026, time.August, 25, 12, 0, 0, 0, time.Local)
+	require.NoError(t, CreateLogSchema(LOG_DB, now.AddDate(0, 0, -31)))
 	require.NoError(t, DB.Create(&[]UserGroup{
 		{Name: DefaultUserGroup},
 		{Name: "enterprise"},
@@ -270,16 +271,20 @@ func TestListUserGroupSummariesCountsActiveUsersByCurrentGroup(t *testing.T) {
 	require.NoError(t, DB.Create(&users).Error)
 	require.NoError(t, DB.Delete(&users[5]).Error)
 
-	now := time.Date(2026, time.August, 25, 12, 0, 0, 0, time.Local)
 	todayStart := localDayStart(now)
-	require.NoError(t, LOG_DB.Create(&[]usageUserDay{
-		{UserID: 1101, Day: todayStart, Count: 2},
-		{UserID: 1101, Day: localDayStart(now.AddDate(0, 0, -1)), Count: 1},
-		{UserID: 1102, Day: localDayStart(now.AddDate(0, 0, -29)), Count: 1},
-		{UserID: 1103, Day: localDayStart(now.AddDate(0, 0, -30)), Count: 1},
-		{UserID: 1104, Day: nextLocalDay(todayStart), Count: 1},
-		{UserID: 1106, Day: todayStart, Count: 1}, {UserID: 1107, Day: todayStart, Count: 1},
-		{UserID: 9999, Day: todayStart, Count: 1}, {UserID: 0, Day: todayStart, Count: 1},
+	require.NoError(t, LOG_DB.Model(&usageProgress{ID: 1}).Update("until_at", localDayStart(now.AddDate(0, 0, 2))).Error)
+	require.NoError(t, LOG_DB.Create(&[]usage1d{
+		{UserID: 1101, BucketStart: todayStart, Count: 2, ConsumeCount: 2, UseGroup: "vip"},
+		{UserID: 1101, BucketStart: todayStart, Count: 1, ConsumeCount: 1, UseGroup: "other"},
+		{UserID: 1101, BucketStart: localDayStart(now.AddDate(0, 0, -1)), Count: 1, ConsumeCount: 1},
+		{UserID: 1102, BucketStart: localDayStart(now.AddDate(0, 0, -29)), Count: 1, ConsumeCount: 1},
+		{UserID: 1103, BucketStart: localDayStart(now.AddDate(0, 0, -30)), Count: 1, ConsumeCount: 1},
+		{UserID: 1104, BucketStart: nextLocalDay(todayStart), Count: 1, ConsumeCount: 1},
+		{UserID: 1105, BucketStart: todayStart, Failed: 1},
+		{UserID: 1106, BucketStart: todayStart, Count: 1, ConsumeCount: 1},
+		{UserID: 1107, BucketStart: todayStart, Count: 1, ConsumeCount: 1},
+		{UserID: 9999, BucketStart: todayStart, Count: 1, ConsumeCount: 1},
+		{UserID: 0, BucketStart: todayStart, Count: 1, ConsumeCount: 1},
 	}).Error)
 
 	summaries, err := listUserGroupSummariesAt(now)

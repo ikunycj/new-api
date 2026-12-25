@@ -77,7 +77,8 @@ type AdminConsoleSystemLoad struct {
 type AdminConsoleStats struct {
 	Coverage                *AdminConsoleCoverage        `json:"coverage,omitempty"`
 	ProfitUnavailableReason string                       `json:"profit_unavailable_reason,omitempty"`
-	EstimatedNetProfitCNY   *float64                     `json:"estimated_net_profit_cny"`
+	CostBackfilled          bool                         `json:"cost_backfilled,omitempty"`
+	EstimatedNetProfitQuota *float64                     `json:"estimated_net_profit_quota"`
 	APIKeys                 AdminConsoleKeyStats         `json:"api_keys"`
 	Channels                AdminConsoleChannelStats     `json:"channels"`
 	Requests                AdminConsoleRequestStats     `json:"requests"`
@@ -137,14 +138,17 @@ func getAdminConsoleRealtimeStatsAt(now time.Time) (AdminConsoleRealtimeStats, e
 		SELECT
 			COUNT(*) AS rpm,
 			COALESCE(SUM(prompt_tokens::bigint + completion_tokens::bigint), 0) AS tpm,
-			COALESCE(AVG(occurred_at-started_at), 0) AS response_seconds
-		FROM usage_events
- WHERE kind = ? AND occurred_at >= ? AND occurred_at < ?`
+			COALESCE(AVG(use_time) FILTER (WHERE use_time>0), 0) AS response_seconds
+		FROM logs
+		WHERE type = ? AND created_at >= ? AND created_at < ?
+			AND event_id NOT LIKE ? AND event_id NOT LIKE ?`
 	if err := LOG_DB.Raw(
 		query,
 		LogTypeConsume,
 		nowTimestamp-59,
 		nowTimestamp+1,
+		TaskSettlementEventPrefix+"%",
+		violationFeeEventPrefix+"%",
 	).Scan(&row).Error; err != nil {
 		return AdminConsoleRealtimeStats{}, err
 	}

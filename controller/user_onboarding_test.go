@@ -24,7 +24,7 @@ type onboardingResponse struct {
 
 func TestSetupLoginIncludesOnboardingStatus(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.Log{}))
+	require.NoError(t, db.AutoMigrate(&sqliteControllerLogFixture{}))
 
 	user := &model.User{
 		Username:          "onboarding-login-user",

@@ -44,15 +44,16 @@ func TestPrepareDatabaseStartupPostgres(t *testing.T) {
 			var before, after usageProgress
 			require.NoError(t, LOG_DB.First(&before, 1).Error)
 			assert.Positive(t, before.FromAt)
+			assert.Equal(t, before.FromAt, before.DetailFrom)
 			assert.Equal(t, before.FromAt, before.UntilAt)
 
 			// Even an owner connection must not apply DDL in slave mode.
 			require.NoError(t, DB.Model(&AuthzRole{}).Where("key = ?", "admin").Update("enabled", false).Error)
 			require.NoError(t, DB.Exec("ALTER TABLE subscription_orders DROP COLUMN payment_currency").Error)
-			require.NoError(t, LOG_DB.Exec("DROP INDEX idx_usage_span").Error)
+			require.NoError(t, LOG_DB.Exec("DROP INDEX idx_logs_event_id").Error)
 			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, seed), "payment_currency")
 			assert.False(t, DB.Migrator().HasColumn(&SubscriptionOrder{}, "payment_currency"))
-			assert.False(t, LOG_DB.Migrator().HasIndex(&UsageEvent{}, "idx_usage_span"))
+			assert.False(t, LOG_DB.Migrator().HasIndex(&Log{}, "idx_logs_event_id"))
 			require.NoError(t, PrepareDatabase(DB, LOG_DB, SchemaMigrate, seed))
 			require.NoError(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, seed))
 			var role AuthzRole
@@ -75,15 +76,15 @@ func TestPrepareDatabaseRejectsPartialInstallationPostgres(t *testing.T) {
 	assert.False(t, LOG_DB.Migrator().HasTable(&usageProgress{}))
 }
 
-func TestPrepareDatabasePreservesIncompleteLogStorePostgres(t *testing.T) {
+func TestPrepareDatabasePreservesLegacyLogStorePostgres(t *testing.T) {
 	for _, split := range []bool{false, true} {
 		t.Run(fmt.Sprintf("split=%t", split), func(t *testing.T) {
 			setupUsageDatabases(t, split)
 			require.NoError(t, CreateMainSchema(DB))
 			require.NoError(t, LOG_DB.Exec("CREATE TABLE usage_events (event_id text PRIMARY KEY)").Error)
-			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, nil), "离线用量切换")
+			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaVerify, nil), "db-usage-migrate")
 			require.NoError(t, DB.Exec("ALTER TABLE subscription_orders DROP COLUMN payment_currency").Error)
-			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaMigrate, nil), "离线用量切换")
+			require.ErrorContains(t, PrepareDatabase(DB, LOG_DB, SchemaMigrate, nil), "db-usage-migrate")
 			assert.False(t, DB.Migrator().HasColumn(&SubscriptionOrder{}, "payment_currency"))
 			assert.True(t, LOG_DB.Migrator().HasTable("usage_events"))
 			assert.False(t, LOG_DB.Migrator().HasTable(&usageProgress{}))
@@ -127,17 +128,17 @@ func TestMigrateSchemaWithRestrictedRuntimeRole(t *testing.T) {
 	require.NoError(t, tx.RollbackTo("before_missing_progress").Error)
 
 	require.NoError(t, tx.Exec("RESET ROLE").Error)
-	require.NoError(t, tx.Exec("ALTER TABLE usage_events DROP CONSTRAINT usage_events_pkey").Error)
+	require.NoError(t, tx.Exec("ALTER TABLE usage_5m DROP CONSTRAINT usage_5m_pkey").Error)
 	require.NoError(t, tx.Exec("SET LOCAL ROLE "+role).Error)
-	require.ErrorContains(t, MigrateLogSchema(tx), "usage_events 主键不匹配")
+	require.ErrorContains(t, MigrateLogSchema(tx), "usage_5m 主键不匹配")
 
 	require.NoError(t, tx.Exec("RESET ROLE").Error)
-	require.NoError(t, tx.Exec("ALTER TABLE usage_events ADD PRIMARY KEY (event_id)").Error)
+	require.NoError(t, tx.Exec("ALTER TABLE usage_5m ADD PRIMARY KEY (bucket_start,user_id,token_id,model_name,use_group,channel_id,node_name)").Error)
 	require.NoError(t, tx.Exec("ALTER TABLE subscription_orders DROP COLUMN payment_currency").Error)
-	require.NoError(t, tx.Exec("DROP INDEX idx_usage_span").Error)
+	require.NoError(t, tx.Exec("DROP INDEX idx_logs_event_id").Error)
 	require.NoError(t, tx.Exec("SET LOCAL ROLE "+role).Error)
 	require.ErrorContains(t, MigrateMainSchema(tx), "subscription_orders.payment_currency")
-	require.ErrorContains(t, MigrateLogSchema(tx), "usage_events.idx_usage_span")
+	require.ErrorContains(t, MigrateLogSchema(tx), "logs.idx_logs_event_id")
 }
 
 func TestMigrateMainSchemaPricingGroupTagColorsPostgres(t *testing.T) {
@@ -303,20 +304,58 @@ func TestSubscriptionPriceQuotaMigrationPostgres(t *testing.T) {
 	assert.Equal(t, []int64{0, 1, 9_995_000, 4_999_500_000, 500_001}, prices)
 }
 
-func TestMigrateLogSchemaAddsProjectionTablesWithoutResettingProgress(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &Log{}, &UsageEvent{}, &usageProgress{})
-	before := usageProgress{ID: 1, FromAt: 100, UntilAt: 200, Snapshot: "current", Revision: 3, PublishedAt: 250}
-	require.NoError(t, LOG_DB.Create(&before).Error)
+func TestMigrateLogSchemaRequiresValidProgress(t *testing.T) {
+	setupUsageDatabases(t, true)
+	day := usageTestDay()
+	require.NoError(t, CreateLogSchema(LOG_DB, time.Unix(day, 0)))
+	// A fresh installation has no published interval and no snapshot yet.
+	require.NoError(t, MigrateLogSchema(LOG_DB))
+	var initial usageProgress
+	require.NoError(t, LOG_DB.First(&initial, 1).Error)
+	assert.Empty(t, initial.Snapshot)
+	assert.Equal(t, day, initial.UntilAt)
 
-	require.NoError(t, MigrateLogSchema(LOG_DB))
-	require.NoError(t, MigrateLogSchema(LOG_DB))
-	for _, table := range []string{
-		"usage_channel_15m", "usage_channel_day", "usage_flow_15m", "usage_user_day",
-		"usage_model_day", "usage_cache_minute", "usage_frequency_15m",
+	for _, test := range []struct {
+		name    string
+		changes map[string]any
+	}{
+		{"published without snapshot", map[string]any{"until_at": day + 300}},
+		{"malformed snapshot", map[string]any{"until_at": day + 300, "snapshot": "invalid"}},
+		{"detail before collection", map[string]any{"detail_from": day - 1}},
+		{"detail after publication", map[string]any{"detail_from": day + 1}},
+		{"misaligned bucket", map[string]any{"from_at": day + 1, "until_at": day + 1, "detail_from": day + 1}},
 	} {
-		assert.True(t, LOG_DB.Migrator().HasTable(table), "expected %s", table)
+		t.Run(test.name, func(t *testing.T) {
+			tx := LOG_DB.Begin()
+			require.NoError(t, tx.Error)
+			t.Cleanup(func() { assert.NoError(t, tx.Rollback().Error) })
+			require.NoError(t, tx.Model(&usageProgress{ID: 1}).Updates(test.changes).Error)
+			var before, after usageProgress
+			require.NoError(t, tx.First(&before, 1).Error)
+			require.ErrorContains(t, MigrateLogSchema(tx), "usage_progress")
+			require.NoError(t, tx.First(&after, 1).Error)
+			assert.Equal(t, before, after)
+		})
 	}
-	assert.True(t, LOG_DB.Migrator().HasIndex(&UsageEvent{}, "idx_usage_span"))
+	require.NoError(t, LOG_DB.Delete(&usageProgress{}, 1).Error)
+	require.ErrorContains(t, MigrateLogSchema(LOG_DB), "usage_progress")
+	var rows int64
+	require.NoError(t, LOG_DB.Model(&usageProgress{}).Count(&rows).Error)
+	assert.Zero(t, rows)
+}
+
+func TestMigrateLogSchemaRequiresCompleteTablesWithoutResettingProgress(t *testing.T) {
+	setupConsoleSources(t, true)
+	seedUsage(t, Log{Type: LogTypeConsume, UserId: 1, CreatedAt: usageTestDay() + 1}, UsageCustomer, "", 1)
+	_, err := RunConsoleRollup(t.Context(), usageTestDay()+300)
+	require.NoError(t, err)
+	var before usageProgress
+	require.NoError(t, LOG_DB.First(&before, 1).Error)
+	require.NoError(t, MigrateLogSchema(LOG_DB))
+	require.NoError(t, MigrateLogSchema(LOG_DB))
+	require.NoError(t, LOG_DB.Migrator().DropTable(&usage1d{}))
+	require.Error(t, MigrateLogSchema(LOG_DB))
+	assert.False(t, LOG_DB.Migrator().HasTable(&usage1d{}))
 	var after usageProgress
 	require.NoError(t, LOG_DB.First(&after, before.ID).Error)
 	assert.Equal(t, before, after)

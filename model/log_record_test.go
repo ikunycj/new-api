@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,7 +23,7 @@ func newLogRecordTestContext() *gin.Context {
 }
 
 func TestRecordConsumeAndErrorLogsAlwaysRecordClientIP(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &User{}, &Log{}, &UsageEvent{}, &UsageIncident{})
+	setupPostgresAnalyticsTestDB(t, &User{}, &Log{}, &UsageIncident{})
 
 	previousLogConsumeEnabled := common.LogConsumeEnabled
 	previousDataExportEnabled := common.DataExportEnabled
@@ -37,10 +39,15 @@ func TestRecordConsumeAndErrorLogsAlwaysRecordClientIP(t *testing.T) {
 	}).Error)
 
 	consumeContext := newLogRecordTestContext()
+	selected := Channel{Id: 5, PriceMultiplierMode: ChannelPriceMultiplierModeCNY, PriceMultiplier: 0.4}
+	common.SetContextKey(consumeContext, constant.ContextKeyChannelCostPrice, selected.CostPrice())
+	selected.PriceMultiplier = 0.9
 	RecordConsumeLog(consumeContext, 42, RecordConsumeLogParams{
+		ChannelId: selected.Id,
+		Quota:     150,
 		ModelName: "test-model",
 		Content:   "consume",
-		Other:     map[string]any{"group_ratio": 1.0},
+		Other:     map[string]any{"group_ratio": 1.0, "request_path": "/v1/chat?token=hidden", "frt": 125.0},
 	})
 
 	errorContext := newLogRecordTestContext()
@@ -55,14 +62,22 @@ func TestRecordConsumeAndErrorLogsAlwaysRecordClientIP(t *testing.T) {
 	assert.Equal(t, "198.51.100.24", logs[1].Ip)
 
 	for _, log := range logs {
-		var event UsageEvent
-		require.NoError(t, LOG_DB.First(&event, "event_id = ?", log.EventID).Error)
-		assert.Equal(t, "/private/v1/messages", event.UpstreamPath)
+		assert.NotEmpty(t, log.EventID)
+		assert.Equal(t, UsageCustomer, log.Origin)
+		assert.Equal(t, "/private/v1/messages", log.UpstreamPath)
 		assert.NotContains(t, log.Other, "/private/")
 		if log.Type == LogTypeConsume {
+			assert.Equal(t, "/v1/chat", log.RequestPath)
+			assert.NotContains(t, log.Other, "hidden")
+			require.NotNil(t, log.TTFTMS)
+			assert.Equal(t, 125.0, *log.TTFTMS)
+			assert.Equal(t, 150, log.Quota)
+			require.NotNil(t, log.CostQuota)
+			assert.Equal(t, "60", log.CostQuota.String())
+			assert.False(t, log.CostBackfilled)
 			var detail map[string]any
 			require.NoError(t, common.UnmarshalJsonStr(log.Other, &detail))
-			assert.Equal(t, event.ExchangeRate.InexactFloat64(), detail["billing_usd_to_cny_rate"])
+			assert.Equal(t, operation_setting.USDExchangeRate, detail["billing_usd_to_cny_rate"])
 			assert.NotContains(t, detail, "quota_currency")
 		}
 	}
@@ -81,4 +96,41 @@ func TestLoginAndUsageIPSurviveDiagnosticRetention(t *testing.T) {
 	require.NoError(t, DB.First(&user, 102).Error)
 	assert.Equal(t, "203.0.113.9", user.LastLoginIP)
 	assert.Equal(t, "198.51.100.3", user.LastUsedIP)
+}
+
+func TestRecordUsageIsIdempotentByEventID(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &Log{}, &UsageIncident{})
+
+	first := Log{EventID: "idempotent-event", UserId: 9, CreatedAt: 100, Type: LogTypeConsume, Quota: 41}
+	require.NoError(t, recordUsage(&first, UsageCustomer, "node-a", nil))
+	replay := Log{EventID: "idempotent-event", UserId: 9, CreatedAt: 101, Type: LogTypeConsume, Quota: 99}
+	require.NoError(t, recordUsage(&replay, UsageCustomer, "node-b", nil))
+
+	var rows []Log
+	require.NoError(t, LOG_DB.Where("event_id = ?", "idempotent-event").Find(&rows).Error)
+	require.Len(t, rows, 1)
+	assert.Equal(t, 41, rows[0].Quota)
+	assert.Equal(t, int64(100), rows[0].CreatedAt)
+	assert.Equal(t, "node-a", rows[0].NodeName)
+}
+
+func TestRecordTaskBillingLogPreservesTokenID(t *testing.T) {
+	setupPostgresAnalyticsTestDB(t, &User{}, &Token{}, &Log{}, &UsageIncident{})
+	require.NoError(t, DB.Create(&User{Id: 55, Username: "task-user"}).Error)
+	require.NoError(t, DB.Create(&Token{Id: 77, UserId: 55, Name: "task-token", Key: "task-key"}).Error)
+
+	RecordTaskBillingLog(RecordTaskBillingLogParams{
+		EventID:   "mj:refund:token-preserved",
+		UserId:    55,
+		LogType:   LogTypeRefund,
+		ChannelId: 9,
+		ModelName: "mj_imagine",
+		Quota:     123,
+		TokenId:   77,
+		Other:     map[string]interface{}{"task_id": "token-preserved"},
+	})
+
+	var log Log
+	require.NoError(t, LOG_DB.Where("event_id = ?", "mj:refund:token-preserved").First(&log).Error)
+	assert.Equal(t, 77, log.TokenId)
 }

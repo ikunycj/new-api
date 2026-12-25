@@ -88,9 +88,15 @@ func readConsoleCacheTrend(tx *gorm.DB, start, end int64, filters LogCacheTrendF
 	points := make([]LogCacheTrendPoint, 0)
 	dimensions := "'' AS name, channel_id"
 	if filters.Dimension == LogCacheTrendDimensionGroup {
-		dimensions = "pricing_group AS name,0 AS channel_id"
+		dimensions = "use_group AS name,0 AS channel_id"
 	}
-	minutes := tx.Model(&usageCacheMinute{}).Select("minute AS created_at,"+dimensions+",input_tokens AS cache_input_tokens,read_tokens AS cache_read_tokens,write_tokens AS cache_write_tokens,hits AS cache_hit_requests,requests AS cache_eligible_requests").Where("minute>=? AND minute<?", start, end)
+	maxPeriod := int64(3600)
+	if filters.TimezoneOffset%60 != 0 {
+		maxPeriod = consoleSliceSeconds
+	}
+	minutes := usageRows(tx, start, end, maxPeriod).Where("cache_requests > 0").Select("bucket_start AS created_at," + dimensions + "," +
+		"cache_input AS cache_input_tokens,cache_read AS cache_read_tokens,cache_write AS cache_write_tokens," +
+		"cache_hits AS cache_hit_requests,cache_requests AS cache_eligible_requests")
 	bucket := logAnalyticsBucketExpression(filters.Granularity, filters.TimezoneOffset)
 	if err := tx.Table("(?) AS logs", minutes).Select(bucket + ` AS timestamp, name, channel_id,
 		SUM(cache_input_tokens) AS cache_input_tokens, SUM(cache_read_tokens) AS cache_read_tokens,

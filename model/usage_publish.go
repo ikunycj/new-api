@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 )
 
-const consoleSliceSeconds int64 = 15 * 60
+const consoleSliceSeconds int64 = 5 * 60
 
 func localDayStart(t time.Time) int64 {
 	local := t.In(time.Local)
@@ -31,7 +32,9 @@ func RunConsoleRollup(ctx context.Context, boundary int64) (ConsoleRollupResult,
 		return ConsoleRollupResult{}, errors.New("invalid usage publication boundary")
 	}
 	var result ConsoleRollupResult
-	for i := 0; i < 120; i++ {
+	// A 5-minute publication can cover one complete local day in a single call,
+	// including the 25-hour day at a daylight-saving transition.
+	for i := 0; i < 300; i++ {
 		step, err := publishUsage(ctx, boundary)
 		if err != nil {
 			return result, err
@@ -45,9 +48,9 @@ func RunConsoleRollup(ctx context.Context, boundary int64) (ConsoleRollupResult,
 	return result, nil
 }
 
-// Each transaction publishes one closed bucket and any earlier corrections.
-// An older XID can commit after a higher one; the previous snapshot, not the
-// highest sequence or timestamp, determines which transactions are new.
+// Each transaction applies only logs that became visible since the previous
+// snapshot. This also catches a transaction that committed late into an older
+// time bucket, without replacing already-published data from which logs expired.
 func publishUsage(ctx context.Context, boundary int64) (ConsoleRollupResult, error) {
 	var result ConsoleRollupResult
 	err := LOG_DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -61,52 +64,82 @@ func publishUsage(ctx context.Context, boundary int64) (ConsoleRollupResult, err
 		if err := tx.Raw("SELECT txid_current_snapshot()::text").Scan(&snapshot).Error; err != nil {
 			return err
 		}
-		// Only newly visible rows can change a published bucket. Include new
-		// completions whose span starts before this bucket, even on the first pass.
-		buckets := map[int64]bool{}
-		if stop > start {
-			buckets[start] = true
-		}
-		var affected []struct{ Bucket, FirstAt, Count int64 }
-		q := tx.Model(&UsageEvent{}).Select(`occurred_at - occurred_at % 900 AS bucket,
- MIN(COALESCE(started_at,occurred_at)) AS first_at,COUNT(*) AS count`).
-			Where("occurred_at >= ? AND occurred_at < ?", state.FromAt, stop)
+
+		predicate := "created_at >= ? AND created_at < ? AND type IN ?"
+		args := []any{state.FromAt, stop, []int{LogTypeConsume, LogTypeError, LogTypeRefund}}
 		if state.Snapshot != "" {
-			q = q.Where(`occurred_at >= ? OR (ingest_xid >= txid_snapshot_xmin(?::txid_snapshot) AND NOT txid_visible_in_snapshot(ingest_xid,?::txid_snapshot))`, start, state.Snapshot, state.Snapshot)
+			predicate += ` AND (created_at >= ? OR
+				(ingest_xid >= txid_snapshot_xmin(?::txid_snapshot)
+				AND NOT txid_visible_in_snapshot(ingest_xid, ?::txid_snapshot)))`
+			args = append(args, start, state.Snapshot, state.Snapshot)
 		}
-		if err := q.Group("occurred_at - occurred_at % 900").Scan(&affected).Error; err != nil {
+
+		var affected []struct {
+			Bucket int64
+			Rows   int64
+		}
+		bucketExpr := fmt.Sprintf("created_at - created_at %% %d", consoleSliceSeconds)
+		if err := tx.Model(&Log{}).
+			Select(bucketExpr+" AS bucket, COUNT(*) AS rows").
+			Where(predicate, args...).
+			Group(bucketExpr).
+			Order("bucket").
+			Scan(&affected).Error; err != nil {
 			return err
 		}
-		for _, a := range affected {
-			result.Rows += int(a.Count)
-			buckets[a.Bucket] = true
-			for b := max(state.FromAt, a.FirstAt-a.FirstAt%consoleSliceSeconds); b < a.Bucket; b += consoleSliceSeconds {
-				if _, ok := buckets[b]; !ok {
-					buckets[b] = false
-				}
-			}
-		}
-		result.CompleteBefore, result.Pending = stop, stop < boundary
-		if len(buckets) == 0 {
+		if stop == start && len(affected) == 0 {
+			result.CompleteBefore = start
 			return nil
 		}
-		days := map[int64]bool{}
-		for b, full := range buckets {
-			if full {
-				if err := rebuildUsageBucket(tx, b); err != nil {
-					return err
-				}
-				days[localDayStart(time.Unix(b, 0))] = true
+		for _, bucket := range affected {
+			result.Rows += int(bucket.Rows)
+		}
+		source := tx.Model(&Log{}).Where(predicate, args...).Select(`created_at, type, origin, event_id, user_id, token_id, model_name, "group" AS use_group,
+			channel_id, node_name, prompt_tokens, completion_tokens, quota, cache_stats_available,
+			input_tokens_total, cache_read_tokens, cache_write_tokens, is_stream, ttft_ms, use_time,
+			cost_quota, cost_backfilled`)
+		if err := addNewLogUsage(tx, source); err != nil {
+			return err
+		}
+
+		hours := make(map[int64]struct{})
+		days := make(map[int64]struct{})
+		// Materialize every closed parent period, including periods whose last
+		// 5-minute bucket had no events. Sparse aggregate tables still omit
+		// empty dimension combinations.
+		for hour := start - start%3600; hour+3600 <= stop; hour += 3600 {
+			if hour+3600 > start {
+				hours[hour] = struct{}{}
 			}
-			if err := rebuildConcurrency(tx, b, stop); err != nil {
+		}
+		for day := localDayStart(time.Unix(start, 0)); nextLocalDay(day) <= stop; day = nextLocalDay(day) {
+			if nextLocalDay(day) > start {
+				days[day] = struct{}{}
+			}
+		}
+		for _, bucket := range affected {
+			hour := bucket.Bucket - bucket.Bucket%3600
+			if hour+3600 <= stop {
+				hours[hour] = struct{}{}
+			}
+			// A local day can close before its last UTC hour does.
+			day := localDayStart(time.Unix(bucket.Bucket, 0))
+			if nextLocalDay(day) <= stop {
+				days[day] = struct{}{}
+			}
+		}
+		for hour := range hours {
+			if err := rebuildUsagePeriod(tx, "usage_1h", hour, 3600); err != nil {
 				return err
 			}
 		}
 		for day := range days {
-			if err := rebuildUsageDay(tx, day); err != nil {
+			if err := rebuildUsagePeriod(tx, "usage_1d", day, nextLocalDay(day)-day); err != nil {
 				return err
 			}
 		}
+
+		result.CompleteBefore, result.Pending = stop, stop < boundary
 		state.UntilAt, state.Snapshot, state.PublishedAt = stop, snapshot, time.Now().Unix()
 		state.Revision++
 		return tx.Save(&state).Error
@@ -117,84 +150,107 @@ func publishUsage(ctx context.Context, boundary int64) (ConsoleRollupResult, err
 	return result, nil
 }
 
-// Bucket replacement is atomic with the daily rollups and watermark.
-func rebuildUsageBucket(tx *gorm.DB, b int64) error {
-	end := b + consoleSliceSeconds
-	for _, model := range []any{&usageChannel{}, &usageFlow{}, &usageCacheMinute{}, &usageFrequency{}} {
-		col := "bucket"
-		switch model.(type) {
-		case *usageChannel:
-			col = "bucket_start"
-		case *usageCacheMinute:
-			col = "minute"
-		}
-		if err := tx.Where(col+" >= ? AND "+col+" < ?", b, end).Delete(model).Error; err != nil {
-			return err
-		}
-	}
-	if err := tx.Exec(`WITH e AS (SELECT *,kind=? AS consumed FROM usage_events WHERE occurred_at>=? AND occurred_at<?)
- INSERT INTO usage_channel_15m (bucket_start,channel_id,success,failed,prompt_tokens,completion_tokens,quota,charged,refunded,
- cache_input,cache_read,cache_write,base_usd,base_cny,unpriced,ttft_sum,ttft_count)
- SELECT ?,channel_id,COUNT(*) FILTER (WHERE consumed AND event_id NOT LIKE ? AND event_id NOT LIKE ?),COUNT(*) FILTER (WHERE kind=?),
- SUM(CASE WHEN consumed THEN prompt_tokens ELSE 0 END),SUM(CASE WHEN consumed THEN completion_tokens ELSE 0 END),
- SUM(CASE WHEN consumed THEN quota ELSE 0 END),SUM(CASE WHEN consumed AND origin='customer' THEN quota ELSE 0 END),
- SUM(CASE WHEN kind=? AND origin='customer' THEN quota ELSE 0 END),
- SUM(CASE WHEN consumed AND cache_available THEN cache_input ELSE 0 END),
- SUM(CASE WHEN consumed AND cache_available THEN cache_read ELSE 0 END),SUM(CASE WHEN consumed AND cache_available THEN cache_write ELSE 0 END),
- SUM(base_usd),SUM(base_cny),COUNT(*) FILTER (WHERE consumed AND price_error<>''),
- COALESCE(SUM(ttft_ms) FILTER (WHERE consumed AND is_stream),0),COUNT(ttft_ms) FILTER (WHERE consumed AND is_stream)
- FROM e GROUP BY channel_id`, LogTypeConsume, b, end, b, TaskSettlementEventPrefix+"%", violationFeeEventPrefix+"%", LogTypeError, LogTypeRefund).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec(`INSERT INTO usage_flow_15m (bucket,user_id,token_id,model_name,use_group,channel_id,node_name,count,prompt_tokens,completion_tokens,quota)
- SELECT ?,user_id,token_id,model,pricing_group,channel_id,node,COUNT(*),SUM(prompt_tokens),SUM(completion_tokens),SUM(quota)
- FROM usage_events WHERE kind=? AND occurred_at>=? AND occurred_at<? GROUP BY user_id,token_id,model,pricing_group,channel_id,node`, b, LogTypeConsume, b, end).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec(`INSERT INTO usage_cache_minute (minute,channel_id,pricing_group,requests,hits,input_tokens,read_tokens,write_tokens)
- SELECT occurred_at-occurred_at%60,channel_id,pricing_group,COUNT(*),COUNT(*) FILTER (WHERE cache_read>0),SUM(cache_input),SUM(cache_read),SUM(cache_write)
- FROM usage_events WHERE kind=? AND cache_available AND occurred_at>=? AND occurred_at<? GROUP BY 1,2,3`, LogTypeConsume, b, end).Error; err != nil {
-		return err
-	}
-	return tx.Exec(`WITH e AS (SELECT occurred_at,started_at,prompt_tokens,completion_tokens FROM usage_events WHERE kind=? AND occurred_at>=? AND occurred_at<?),
- rates AS (SELECT occurred_at/60,COUNT(*) AS rpm,SUM(prompt_tokens+completion_tokens) AS tpm FROM e GROUP BY 1)
- INSERT INTO usage_frequency_15m (bucket,metric,value,frequency)
- SELECT ?::bigint,'response',occurred_at-started_at,COUNT(*) FROM e WHERE started_at IS NOT NULL GROUP BY 3
- UNION ALL SELECT ?::bigint,'rpm',rpm,COUNT(*) FROM rates GROUP BY rpm
- UNION ALL SELECT ?::bigint,'tpm',tpm,COUNT(*) FROM rates WHERE tpm>0 GROUP BY tpm`, LogTypeConsume, b, end, b, b, b).Error
+func addNewLogUsage(tx, source *gorm.DB) error {
+	query := fmt.Sprintf(`
+		WITH source AS (?)
+		INSERT INTO usage_5m (
+			bucket_start,user_id,token_id,model_name,use_group,channel_id,node_name,
+			count,failed,prompt_tokens,completion_tokens,quota,charged,refunded,
+			cache_input,cache_read,cache_write,cache_requests,cache_hits,
+			ttft_sum,ttft_count,response_sum,response_count,cost_quota,unpriced,cost_backfilled,
+			consume_count,refund_count
+		)
+		SELECT created_at - created_at %% %d, user_id, token_id, model_name, use_group, channel_id, node_name,
+			COUNT(*) FILTER (WHERE type=%d AND event_id NOT LIKE 'task:settle:%%' AND event_id NOT LIKE 'fee:violation:%%'),
+			COUNT(*) FILTER (WHERE type=%d),
+			COALESCE(SUM(prompt_tokens) FILTER (WHERE type=%d),0),
+			COALESCE(SUM(completion_tokens) FILTER (WHERE type=%d),0),
+			COALESCE(SUM(quota) FILTER (WHERE type=%d),0),
+			COALESCE(SUM(quota) FILTER (WHERE type=%d AND origin='customer'),0),
+			COALESCE(SUM(quota) FILTER (WHERE type=%d AND origin='customer'),0),
+			COALESCE(SUM(input_tokens_total) FILTER (WHERE type=%d AND cache_stats_available),0),
+			COALESCE(SUM(cache_read_tokens) FILTER (WHERE type=%d AND cache_stats_available),0),
+			COALESCE(SUM(cache_write_tokens) FILTER (WHERE type=%d AND cache_stats_available),0),
+			COUNT(*) FILTER (WHERE type=%d AND cache_stats_available),
+			COUNT(*) FILTER (WHERE type=%d AND cache_stats_available AND cache_read_tokens>0),
+			COALESCE(SUM(ttft_ms) FILTER (WHERE type=%d AND is_stream AND ttft_ms IS NOT NULL),0),
+			COUNT(ttft_ms) FILTER (WHERE type=%d AND is_stream),
+			COALESCE(SUM(use_time) FILTER (WHERE type=%d AND use_time>0 AND event_id NOT LIKE 'task:settle:%%' AND event_id NOT LIKE 'fee:violation:%%'),0),
+			COUNT(*) FILTER (WHERE type=%d AND use_time>0 AND event_id NOT LIKE 'task:settle:%%' AND event_id NOT LIKE 'fee:violation:%%'),
+			CASE WHEN COUNT(*) FILTER (WHERE type=%d AND cost_quota IS NULL)=0 THEN COALESCE(SUM(cost_quota) FILTER (WHERE type=%d),0) END,
+			COUNT(*) FILTER (WHERE type=%d AND cost_quota IS NULL),
+			COALESCE(bool_or(cost_backfilled) FILTER (WHERE type=%d),false),
+			COUNT(*) FILTER (WHERE type=%d),
+			COUNT(*) FILTER (WHERE type=%d)
+		FROM source
+		GROUP BY 1,2,3,4,5,6,7
+		ON CONFLICT (bucket_start,user_id,token_id,model_name,use_group,channel_id,node_name) DO UPDATE SET
+			count=usage_5m.count+EXCLUDED.count,
+			failed=usage_5m.failed+EXCLUDED.failed,
+			prompt_tokens=usage_5m.prompt_tokens+EXCLUDED.prompt_tokens,
+			completion_tokens=usage_5m.completion_tokens+EXCLUDED.completion_tokens,
+			quota=usage_5m.quota+EXCLUDED.quota,
+			charged=usage_5m.charged+EXCLUDED.charged,
+			refunded=usage_5m.refunded+EXCLUDED.refunded,
+			cache_input=usage_5m.cache_input+EXCLUDED.cache_input,
+			cache_read=usage_5m.cache_read+EXCLUDED.cache_read,
+			cache_write=usage_5m.cache_write+EXCLUDED.cache_write,
+			cache_requests=usage_5m.cache_requests+EXCLUDED.cache_requests,
+			cache_hits=usage_5m.cache_hits+EXCLUDED.cache_hits,
+			ttft_sum=usage_5m.ttft_sum+EXCLUDED.ttft_sum,
+			ttft_count=usage_5m.ttft_count+EXCLUDED.ttft_count,
+			response_sum=usage_5m.response_sum+EXCLUDED.response_sum,
+			response_count=usage_5m.response_count+EXCLUDED.response_count,
+			cost_quota=usage_5m.cost_quota+EXCLUDED.cost_quota,
+			unpriced=usage_5m.unpriced+EXCLUDED.unpriced,
+			cost_backfilled=usage_5m.cost_backfilled OR EXCLUDED.cost_backfilled,
+			consume_count=usage_5m.consume_count+EXCLUDED.consume_count,
+			refund_count=usage_5m.refund_count+EXCLUDED.refund_count
+	`, consoleSliceSeconds,
+		LogTypeConsume, LogTypeError,
+		LogTypeConsume, LogTypeConsume, LogTypeConsume, LogTypeConsume, LogTypeRefund,
+		LogTypeConsume, LogTypeConsume, LogTypeConsume, LogTypeConsume, LogTypeConsume,
+		LogTypeConsume, LogTypeConsume,
+		LogTypeConsume, LogTypeConsume,
+		LogTypeConsume, LogTypeConsume,
+		LogTypeConsume, LogTypeConsume,
+		LogTypeConsume, LogTypeRefund)
+	return tx.Exec(query, source).Error
 }
 
-func rebuildConcurrency(tx *gorm.DB, b, stop int64) error {
-	if err := tx.Where("bucket=? AND metric='concurrency'", b).Delete(&usageFrequency{}).Error; err != nil {
+func rebuildUsagePeriod(tx *gorm.DB, destination string, bucket, period int64) error {
+	if err := tx.Exec("DELETE FROM "+destination+" WHERE bucket_start=?", bucket).Error; err != nil {
 		return err
 	}
-	end := b + consoleSliceSeconds
-	return tx.Exec(`WITH spans AS (
- SELECT GREATEST(started_at,?) AS first_at,LEAST(occurred_at,?) AS last_at FROM usage_events
- WHERE kind=? AND started_at IS NOT NULL AND occurred_at<? AND int8range(started_at,occurred_at,'[)') && int8range(?,?,'[)')
- ), changes AS (SELECT first_at AS at_second,1 AS delta FROM spans UNION ALL SELECT last_at,-1 FROM spans),
- durations AS (SELECT SUM(SUM(delta)) OVER (ORDER BY at_second) AS active,LEAD(at_second) OVER (ORDER BY at_second)-at_second AS seconds FROM changes GROUP BY at_second)
- INSERT INTO usage_frequency_15m (bucket,metric,value,frequency)
- SELECT ?,'concurrency',active,SUM(seconds) FROM durations WHERE active>0 GROUP BY active`, b, end, LogTypeConsume, stop, b, end, b).Error
+	return insertUsagePeriods(tx, destination, bucket, bucket+period)
 }
 
-func rebuildUsageDay(tx *gorm.DB, day int64) error {
-	end := nextLocalDay(day)
-	if err := tx.Where("bucket_start=?", day).Delete(&usageChannelDay{}).Error; err != nil {
-		return err
-	}
-	if err := tx.Exec(`INSERT INTO usage_channel_day (bucket_start,channel_id,success,failed,prompt_tokens,completion_tokens,cache_input,cache_read,cache_write,quota,charged,refunded,base_usd,base_cny,unpriced,ttft_sum,ttft_count)
- SELECT ?,channel_id,SUM(success),SUM(failed),SUM(prompt_tokens),SUM(completion_tokens),SUM(cache_input),SUM(cache_read),SUM(cache_write),SUM(quota),SUM(charged),SUM(refunded),SUM(base_usd),SUM(base_cny),SUM(unpriced),SUM(ttft_sum),SUM(ttft_count)
- FROM usage_channel_15m WHERE bucket_start>=? AND bucket_start<? GROUP BY channel_id`, day, day, end).Error; err != nil {
-		return err
-	}
-	for _, dim := range []struct{ table, key string }{{"usage_user_day", "user_id"}, {"usage_model_day", "model_name"}} {
-		if err := tx.Exec("DELETE FROM "+dim.table+" WHERE day=?", day).Error; err != nil {
-			return err
+// Hourly backfills can group an entire range at once. Each day uses its
+// actual local midnight boundaries, including days with a clock change.
+func insertUsagePeriods(tx *gorm.DB, destination string, start, end int64) error {
+	source := "usage_5m"
+	bucket := "bucket_start - bucket_start % 3600"
+	if destination == "usage_1d" {
+		// Whole UTC hours cover the day exactly only when both local
+		// midnights align. Otherwise use the five-minute buckets directly.
+		if start%3600 == 0 && end%3600 == 0 {
+			source = "usage_1h"
 		}
-		if err := tx.Exec("INSERT INTO "+dim.table+" (day,"+dim.key+",count,token_used,quota) SELECT ?,"+dim.key+`,SUM(count),SUM(prompt_tokens+completion_tokens),SUM(quota) FROM usage_flow_15m WHERE bucket>=? AND bucket<? GROUP BY 2`, day, day, end).Error; err != nil {
-			return err
-		}
+		bucket = fmt.Sprintf("%d::bigint", start)
 	}
-	return nil
+	return tx.Exec(fmt.Sprintf(`
+		INSERT INTO %s (
+			bucket_start,user_id,token_id,model_name,use_group,channel_id,node_name,
+			count,failed,prompt_tokens,completion_tokens,quota,charged,refunded,
+			cache_input,cache_read,cache_write,cache_requests,cache_hits,
+			ttft_sum,ttft_count,response_sum,response_count,cost_quota,unpriced,cost_backfilled,
+			consume_count,refund_count
+		)
+		SELECT %s,user_id,token_id,model_name,use_group,channel_id,node_name,
+			SUM(count),SUM(failed),SUM(prompt_tokens),SUM(completion_tokens),SUM(quota),SUM(charged),SUM(refunded),
+			SUM(cache_input),SUM(cache_read),SUM(cache_write),SUM(cache_requests),SUM(cache_hits),
+			SUM(ttft_sum),SUM(ttft_count),SUM(response_sum),SUM(response_count),CASE WHEN SUM(unpriced)=0 THEN SUM(cost_quota) END,SUM(unpriced),
+			bool_or(cost_backfilled),SUM(consume_count),SUM(refund_count)
+		FROM %s WHERE bucket_start>=? AND bucket_start<? GROUP BY 1,2,3,4,5,6,7
+	`, destination, bucket, source), start, end).Error
 }

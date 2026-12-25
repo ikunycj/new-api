@@ -22,13 +22,14 @@ import (
 	"gorm.io/gorm"
 )
 
-// The unit fixture has no PostgreSQL transaction ID. Publication is tested on PostgreSQL.
-type taskUsageEvent struct {
-	model.UsageEvent `gorm:"embedded"`
-	IngestXID        int64 `gorm:"column:ingest_xid;default:0"`
+// This in-memory fixture does not publish logs. PostgreSQL assigns the real
+// transaction ID when the log is inserted.
+type taskLogFixture struct {
+	model.Log `gorm:"embedded"`
+	IngestXID int64 `gorm:"column:ingest_xid;default:0"`
 }
 
-func (taskUsageEvent) TableName() string { return "usage_events" }
+func (taskLogFixture) TableName() string { return "logs" }
 
 type serviceGroupFixture struct {
 	ID        int
@@ -60,8 +61,7 @@ func TestMain(m *testing.M) {
 		&model.Task{},
 		&model.User{},
 		&model.Token{},
-		&model.Log{},
-		&taskUsageEvent{},
+		&taskLogFixture{},
 		&model.UsageIncident{},
 		&model.Channel{}, &model.ChannelPricingGroup{}, &serviceGroupFixture{},
 		&model.TopUp{},
@@ -89,7 +89,6 @@ func truncate(t *testing.T) {
 		model.DB.Exec("DELETE FROM users")
 		model.DB.Exec("DELETE FROM tokens")
 		model.DB.Exec("DELETE FROM logs")
-		model.DB.Exec("DELETE FROM usage_events")
 		model.DB.Exec("DELETE FROM usage_incidents")
 		model.DB.Exec("DELETE FROM channels")
 		model.DB.Exec("DELETE FROM top_ups")
@@ -276,10 +275,12 @@ func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"test-model":99}`))
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"billing-sale":0.9}`))
-	operation_setting.USDExchangeRate = 99
-
+	const userID, channelID = 41, 41
+	operation_setting.USDExchangeRate = 7
+	selected := model.Channel{Id: channelID, PriceMultiplier: 0.7}
 	privateData := model.TaskPrivateData{
 		BillingContext: &model.TaskBillingContext{
+			CostPrice:       selected.CostPrice(),
 			ModelRatio:      2,
 			GroupRatio:      0.05,
 			OriginModelName: "test-model",
@@ -293,7 +294,7 @@ func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 	require.NoError(t, restored.Scan(storedBytes))
 	require.NotNil(t, restored.BillingContext)
 
-	const userID, channelID = 41, 41
+	operation_setting.USDExchangeRate = 99
 	const initialQuota, preConsumedQuota = 10000, 50
 	seedUser(t, userID, initialQuota)
 	seedChannel(t, channelID)
@@ -312,6 +313,10 @@ func TestRecalculateTaskQuotaByTokensUsesPersistedBillingContext(t *testing.T) {
 	var other map[string]interface{}
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
 	assert.NotContains(t, other, "quota_currency")
+	require.NotNil(t, log.CostQuota)
+	// Only the 50-quota delta is procured, using the original 0.7 / 7 price.
+	assert.Equal(t, "100", log.CostQuota.String())
+	assert.False(t, log.CostBackfilled)
 }
 
 func TestRecalculateLegacyTaskQuotaUsesBaseGroupRatio(t *testing.T) {
@@ -386,11 +391,6 @@ func getLastLog(t *testing.T) *model.Log {
 	if err != nil {
 		return nil
 	}
-	if log.EventID != "" {
-		var event model.UsageEvent
-		require.NoError(t, model.LOG_DB.Where("event_id=?", log.EventID).First(&event).Error)
-		log.Quota = int(event.Quota)
-	}
 	return &log
 }
 
@@ -463,11 +463,8 @@ func TestRefundTaskQuota_Wallet(t *testing.T) {
 	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
 	assert.Equal(t, BillingSourceWallet, other["billing_source"])
 	assert.Equal(t, 0.05, other["group_ratio"])
-	var refund model.UsageEvent
-	require.NoError(t, model.LOG_DB.First(&refund, "event_id = ?", "task:refund:"+task.TaskID).Error)
-	assert.Equal(t, refund.EventID, log.EventID)
-	assert.Equal(t, task.TaskID, refund.TaskID)
-	assert.Equal(t, int64(preConsumed), refund.Quota)
+	assert.Equal(t, "task:refund:"+task.TaskID, log.EventID)
+	assert.Equal(t, task.TaskID, log.TaskID)
 }
 
 func TestRefundTaskQuota_Subscription(t *testing.T) {

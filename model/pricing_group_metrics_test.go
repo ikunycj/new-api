@@ -32,9 +32,12 @@ func TestPricingGroupMetricsAggregateUsageAndChannelCounts(t *testing.T) {
 	} {
 		seedUsage(t, log, UsageCustomer, "", 1)
 	}
-	for boundary := usageTestDay() + 86400; boundary <= todayStart.Unix()+86400; boundary += 86400 {
-		_, err := RunConsoleRollup(t.Context(), boundary)
+	for {
+		result, err := RunConsoleRollup(t.Context(), todayStart.Add(3*time.Hour+5*time.Minute).Unix())
 		require.NoError(t, err)
+		if !result.Pending {
+			break
+		}
 	}
 	require.NoError(t, LOG_DB.Where("created_at < ?", now.Unix()).Delete(&Log{}).Error)
 

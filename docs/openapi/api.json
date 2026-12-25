@@ -3889,11 +3889,21 @@
       "get": {
         "summary": "获取日志统计",
         "deprecated": false,
-        "description": "👨‍💼 需要管理员权限（Admin）",
+        "description": "管理员查询消费明细。quota 含补扣和违规费，未扣除退款。缓存指标按所选时间统计，rpm、tpm 使用相同维度下最近 60 秒的请求，排除补扣和违规费。data.coverage 返回完整明细起点 available_from、发布上界 published_until（不含）、历史截断 truncated、未解决采集异常 has_incidents 和完整覆盖 complete。可查询尚未发布的实时明细。",
         "tags": [
           "日志"
         ],
-        "parameters": [],
+        "parameters": [
+          { "name": "start_timestamp", "in": "query", "description": "起始 Unix 秒，含", "schema": { "type": "integer", "format": "int64" } },
+          { "name": "end_timestamp", "in": "query", "description": "结束 Unix 秒，含", "schema": { "type": "integer", "format": "int64" } },
+          { "name": "keyword", "in": "query", "schema": { "type": "string" } },
+          { "name": "model_name", "in": "query", "schema": { "type": "string" } },
+          { "name": "token_name", "in": "query", "schema": { "type": "string" } },
+          { "name": "group", "in": "query", "schema": { "type": "string" } },
+          { "name": "channel", "in": "query", "schema": { "type": "integer" } },
+          { "name": "request_id", "in": "query", "schema": { "type": "string" } },
+          { "name": "upstream_request_id", "in": "query", "schema": { "type": "string" } }
+        ],
         "responses": {
           "200": {
             "description": "成功",
@@ -3910,15 +3920,46 @@
         ]
       }
     },
+    "/api/log/analytics": {
+      "get": {
+        "summary": "获取日志分析",
+        "description": "管理员按明细查询，起止 Unix 秒均包含，跨度最长 90 天。返回 summary、token_trend、user_trend、group_distribution、model_distribution 及与 /api/log/stat 一致的 coverage。补扣和违规费保留金额，不计入成功请求和耗时样本。",
+        "tags": ["日志"],
+        "parameters": [
+          { "name": "start_timestamp", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64" } },
+          { "name": "end_timestamp", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64" } },
+          { "name": "granularity", "in": "query", "schema": { "type": "string", "enum": ["hour", "day"], "default": "hour" } },
+          { "name": "timezone_offset", "in": "query", "description": "时区偏移分钟数", "schema": { "type": "integer", "minimum": -840, "maximum": 840 } },
+          { "name": "type", "in": "query", "schema": { "type": "integer" } },
+          { "name": "keyword", "in": "query", "schema": { "type": "string" } },
+          { "name": "model_name", "in": "query", "schema": { "type": "string" } },
+          { "name": "token_name", "in": "query", "schema": { "type": "string" } },
+          { "name": "group", "in": "query", "schema": { "type": "string" } },
+          { "name": "channel", "in": "query", "schema": { "type": "integer" } },
+          { "name": "user_keyword", "in": "query", "schema": { "type": "string" } },
+          { "name": "user_limit", "in": "query", "schema": { "type": "integer", "enum": [10, 20], "default": 10 } }
+        ],
+        "responses": { "200": { "description": "成功" } },
+        "security": [{ "Combination343": [] }, { "Combination1243": [] }]
+      }
+    },
     "/api/log/self/stat": {
       "get": {
         "summary": "获取个人日志统计",
         "deprecated": false,
-        "description": "🔐 需要登录（User权限）",
+        "description": "仅统计登录用户的消费明细。金额、缓存、最近 60 秒的 rpm、tpm 和 data.coverage 与 /api/log/stat 使用相同口径。拒绝按内部渠道或上游请求 ID 筛选。",
         "tags": [
           "日志"
         ],
-        "parameters": [],
+        "parameters": [
+          { "name": "start_timestamp", "in": "query", "description": "起始 Unix 秒，含", "schema": { "type": "integer", "format": "int64" } },
+          { "name": "end_timestamp", "in": "query", "description": "结束 Unix 秒，含", "schema": { "type": "integer", "format": "int64" } },
+          { "name": "keyword", "in": "query", "schema": { "type": "string" } },
+          { "name": "model_name", "in": "query", "schema": { "type": "string" } },
+          { "name": "token_name", "in": "query", "schema": { "type": "string" } },
+          { "name": "group", "in": "query", "schema": { "type": "string" } },
+          { "name": "request_id", "in": "query", "schema": { "type": "string" } }
+        ],
         "responses": {
           "200": {
             "description": "成功",
@@ -4094,7 +4135,7 @@
       "get": {
         "summary": "获取个人额度数据",
         "deprecated": false,
-        "description": "🔐 需要登录（User权限）。请求余额统计时，响应可在 data 同级返回 balance_usage。wallet_quota 是钱包净扣额度，official_usd 是按模型基础价估算的美元金额。无法可靠估算时省略 official_usd，无法区分付款来源时省略 balance_usage。",
+        "description": "🔐 需要登录（User权限）。请求余额统计时，响应可在 data 同级返回 balance_usage。wallet_quota 是钱包净扣额度，official_quota 是按消费时分组倍率还原的官方参考额度。无法可靠估算时省略 official_quota，无法区分付款来源时省略 balance_usage。",
         "tags": [
           "数据统计"
         ],

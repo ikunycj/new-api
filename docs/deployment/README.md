@@ -49,7 +49,7 @@ bun run dev
 
 主节点对主库和日志库分别检查当前 schema 的 `CREATE` 权限。具备该权限的账号沿用自动迁移，还需有改表、建索引权限。无此权限时，由所有者在停写并验证可恢复备份后离线升级，给运行账号授予业务表读写及所需的序列权限。启动时保留离线切换检查，核对模型列可见性、主键、声明的索引、唯一约束和检查约束，缺项即停止。字段类型、默认值、索引具体表达式和实际写入权限仍须在发布演练中核对。
 
-部署前核对实际目标库、schema、表和索引，确认 `usage_events`、`usage_progress`、各汇总表和主库 `usage_incidents` 齐全。部署后检查发布截止时间、[控制台与渠道用量](../design/admin-console-statistics.md)和详情清理保护。不要手动重置进度或输出连接凭证。
+部署前核对实际目标库、schema、表和索引。已有环境需确认日志库的 `logs`、`usage_progress`、`usage_5m`、`usage_1h`、`usage_1d` 和主库的 `usage_incidents` 齐全。旧版定价配置转换按[存量环境切换流程](../design/database-usage-design.md)离线处理。若仍有 `usage_events`，须先按[存量环境一次性切换](../design/database-usage-design.md#存量环境一次性切换)停写、备份、验证恢复，再用 `db-usage-migrate` 演练并提交。部署后检查发布截止时间、[控制台与渠道用量](../design/admin-console-statistics.md)和详情清理保护。不要手动重置进度或输出连接凭证。
 
 ## 配置边界
 

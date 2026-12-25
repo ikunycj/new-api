@@ -17,8 +17,8 @@ func CanDeleteLogsBefore(ctx context.Context, targetTimestamp int64) (bool, erro
 	return state.Snapshot != "" && state.UntilAt >= boundary, nil
 }
 
-// Removing diagnostic details cannot change a projection. Keep the immutable
-// events for corrections, reconciliation and spans crossing the cutoff.
+// Move the detail boundary atomically with each batch, even if a later
+// batch is blocked by a late commit.
 func deletePublishedLogBatch(ctx context.Context, cutoff int64, limit int) (int64, error) {
 	var deleted int64
 	err := LOG_DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -31,9 +31,10 @@ func deletePublishedLogBatch(ctx context.Context, cutoff int64, limit int) (int6
 		}
 		var rows []struct {
 			ID        int
+			CreatedAt int64
 			Published bool
 		}
-		if err := tx.Table("logs l").Select(`l.id, (l.type NOT IN ? OR (e.occurred_at<? AND txid_visible_in_snapshot(e.ingest_xid,?::txid_snapshot))) AS published`, []int{LogTypeConsume, LogTypeError, LogTypeRefund}, state.UntilAt, state.Snapshot).Joins("LEFT JOIN usage_events e ON e.event_id=l.event_id").Where("l.created_at<?", cutoff).Order("l.created_at,l.id").Limit(limit).Scan(&rows).Error; err != nil {
+		if err := tx.Table("logs l").Select(`l.id, l.created_at, (l.type NOT IN ? OR (l.created_at<? AND txid_visible_in_snapshot(l.ingest_xid,?::txid_snapshot))) AS published`, []int{LogTypeConsume, LogTypeError, LogTypeRefund}, state.UntilAt, state.Snapshot).Where("l.created_at<?", cutoff).Order("l.created_at,l.id").Limit(limit).Scan(&rows).Error; err != nil {
 			return err
 		}
 		ids := make([]int, 0, len(rows))
@@ -54,7 +55,13 @@ func deletePublishedLogBatch(ctx context.Context, cutoff int64, limit int) (int6
 			return errors.New("清理日志数量不一致")
 		}
 		deleted = result.RowsAffected
-		return nil
+		// Deleting even one row makes its entire second incomplete. Later
+		// batches still select by cutoff, including rows behind detail_from.
+		from := rows[len(rows)-1].CreatedAt + 1
+		if from <= state.DetailFrom {
+			return nil
+		}
+		return tx.Model(&state).Updates(map[string]any{"detail_from": from, "revision": state.Revision + 1}).Error
 	})
 	if err != nil {
 		return 0, err
