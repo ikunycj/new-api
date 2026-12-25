@@ -888,7 +888,7 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 	milliseconds := tok.Sub(tik).Milliseconds()
 	consumedTime := float64(milliseconds) / 1000.0
 	other := buildTestLogOther(c, info, priceData, usage, tieredResult)
-	cacheInputTokens, cacheStatsAvailable := service.CacheStatsInputTokens(info, usage)
+	cacheInputTokens, cacheRead, cacheWrite, cacheStatsAvailable := service.CacheStatsForLog(info, usage)
 	ttftMs := testTTFTMilliseconds(info)
 	model.RecordConsumeLog(c, testUserID, model.RecordConsumeLogParams{
 		Origin:              origin,
@@ -896,8 +896,8 @@ func testChannelWithPromptEngine(ctx context.Context, channel *model.Channel, te
 		PromptTokens:        usage.PromptTokens,
 		CompletionTokens:    usage.CompletionTokens,
 		InputTokensTotal:    cacheInputTokens,
-		CacheReadTokens:     usage.PromptTokensDetails.CachedTokens,
-		CacheWriteTokens:    usage.PromptTokensDetails.CacheCreationTokensTotal(),
+		CacheReadTokens:     cacheRead,
+		CacheWriteTokens:    cacheWrite,
 		CacheStatsAvailable: cacheStatsAvailable,
 		ModelName:           info.OriginModelName,
 		TokenName:           tokenName,

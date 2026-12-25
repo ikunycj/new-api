@@ -430,9 +430,10 @@ func TestOaiResponsesStreamHandlerEstimatesOnlyMissingProviderCounters(t *testin
 		upstreamUsage string
 		inputTokens   int
 		outputTokens  int
+		cacheInput    int
 	}{
 		{name: "only cache details", inputTokens: 100, outputTokens: 1},
-		{name: "keep upstream input", upstreamUsage: `"input_tokens":120,`, inputTokens: 120, outputTokens: 1},
+		{name: "keep upstream input", upstreamUsage: `"input_tokens":120,`, inputTokens: 120, outputTokens: 1, cacheInput: 120},
 		{name: "keep upstream output", upstreamUsage: `"output_tokens":5,`, inputTokens: 100, outputTokens: 5},
 	}
 	for _, tt := range tests {
@@ -455,6 +456,9 @@ func TestOaiResponsesStreamHandlerEstimatesOnlyMissingProviderCounters(t *testin
 			require.NotNil(t, usage.BillingUsage)
 			assert.Equal(t, dto.BillingUsageSourceOAIResponses, usage.BillingUsage.Source)
 			assert.True(t, usage.BillingUsage.Estimated)
+			input, _, _, available := service.CacheStatsForLog(info, usage)
+			assert.Equal(t, tt.cacheInput, input)
+			assert.Equal(t, tt.cacheInput > 0, available)
 			snapshot := usage.BillingUsage.OpenAIUsage
 			require.NotNil(t, snapshot)
 			assert.Equal(t, tt.inputTokens, snapshot.InputTokens)
@@ -506,10 +510,13 @@ func TestOpenaiHandlerEstimatedPromptRetainsCacheFields(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	info := &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}, RelayFormat: types.RelayFormatOpenAI}
+	info.SetEstimatePromptTokens(100)
 	resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{"Content-Type": []string{"application/json"}}}
 	usage, apiErr := OpenaiHandler(c, info, resp)
 	require.Nil(t, apiErr)
 	require.NotNil(t, usage)
+	_, _, _, available := service.CacheStatsForLog(info, usage)
+	assert.False(t, available)
 	assert.Equal(t, 2, usage.CompletionTokens)
 	assert.Equal(t, 12, usage.PromptTokensDetails.CacheCreationTokensTotal())
 	assert.Equal(t, 7, usage.PromptTokensDetails.CacheWrite12hTokens())

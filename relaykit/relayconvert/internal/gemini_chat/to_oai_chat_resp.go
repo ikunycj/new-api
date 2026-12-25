@@ -14,21 +14,23 @@ func UsageFromGeminiMetadata(metadata *dto.GeminiUsageMetadata, fallbackPromptTo
 		if fallbackPromptTokens <= 0 {
 			return nil
 		}
-		usage := &dto.Usage{PromptTokens: fallbackPromptTokens}
+		usage := &dto.Usage{PromptTokens: fallbackPromptTokens, InputTokensEstimated: true}
 		usage.PromptTokensDetails.TextTokens = fallbackPromptTokens
 		return usage
 	}
 
 	promptTokens := metadata.PromptTokenCount + metadata.ToolUsePromptTokenCount
-	if promptTokens <= 0 && fallbackPromptTokens > 0 {
+	estimatedInput := promptTokens <= 0 && fallbackPromptTokens > 0
+	if estimatedInput {
 		promptTokens = fallbackPromptTokens
 	}
 
 	usage := &dto.Usage{
-		PromptTokens:     promptTokens,
-		CompletionTokens: metadata.CandidatesTokenCount + metadata.ThoughtsTokenCount,
-		TotalTokens:      metadata.TotalTokenCount,
-		BillingUsage:     dto.CloneBillingUsage(metadata.BillingUsage),
+		InputTokensEstimated: estimatedInput,
+		PromptTokens:         promptTokens,
+		CompletionTokens:     metadata.CandidatesTokenCount + metadata.ThoughtsTokenCount,
+		TotalTokens:          metadata.TotalTokenCount,
+		BillingUsage:         dto.CloneBillingUsage(metadata.BillingUsage),
 	}
 	if usage.BillingUsage == nil {
 		usage.BillingUsage = dto.NewGeminiChatBillingUsage(metadata)

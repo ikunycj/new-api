@@ -252,6 +252,7 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			}
 		}
 		simpleResponse.Usage.PromptTokens = info.GetEstimatePromptTokens()
+		simpleResponse.Usage.InputTokensEstimated = true
 		simpleResponse.Usage.CompletionTokens = completionTokens
 		simpleResponse.Usage.TotalTokens = info.GetEstimatePromptTokens() + completionTokens
 		usageModified = true

@@ -12,6 +12,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -173,6 +174,20 @@ func TestGeminiTextGenerationHandlerPromptTokensIncludeToolUsePromptTokens(t *te
 	require.Equal(t, 2209, usage.CompletionTokens)
 	require.Equal(t, 20689, usage.TotalTokens)
 	require.Equal(t, 1120, usage.CompletionTokenDetails.ReasoningTokens)
+}
+
+func TestGeminiCacheStatsRequireMeasuredInputWhenOutputEstimated(t *testing.T) {
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatGemini, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "gemini-test"}}
+	for _, prompt := range []int{0, 100} {
+		usage := buildUsageFromGeminiMetadata(&dto.GeminiUsageMetadata{PromptTokenCount: prompt, CachedContentTokenCount: 32}, 70)
+		patchGeminiZeroCompletionUsage(c, info, &usage, "answer", 0)
+		require.Positive(t, usage.CompletionTokens)
+		input, read, _, ok := service.CacheStatsForLog(info, &usage)
+		assert.Equal(t, prompt > 0, ok)
+		assert.Equal(t, prompt, input)
+		assert.Equal(t, 32, read)
+	}
 }
 
 func TestGeminiChatHandlerUsesEstimatedPromptTokensWhenUsagePromptMissing(t *testing.T) {

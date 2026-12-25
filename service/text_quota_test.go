@@ -286,7 +286,8 @@ func TestCacheStatsInputTokensUsesPromptTokensWithUsageSource(t *testing.T) {
 		},
 	}
 
-	inputTokens, ok := CacheStatsInputTokens(relayInfo, usage)
+	inputTokens, read, _, ok := CacheStatsForLog(relayInfo, usage)
+	require.Equal(t, 3840, read)
 
 	require.True(t, ok)
 	require.Equal(t, 4387, inputTokens)
@@ -303,10 +304,24 @@ func TestCacheStatsInputTokensNormalizesOpenAIBillingUsage(t *testing.T) {
 		}),
 	}
 
-	inputTokens, ok := CacheStatsInputTokens(relayInfo, usage)
+	inputTokens, read, _, ok := CacheStatsForLog(relayInfo, usage)
+	require.Equal(t, 3840, read)
 
 	require.True(t, ok)
 	require.Equal(t, 4387, inputTokens)
+}
+
+func TestCacheStatsExcludeReadAboveInputWithoutDroppingDiagnostics(t *testing.T) {
+	info := &relaycommon.RelayInfo{FinalRequestRelayFormat: types.RelayFormatOpenAI}
+	for _, usage := range []*dto.Usage{
+		{PromptTokens: 50, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 51}},
+		{BillingUsage: dto.NewOpenAIChatBillingUsage(&dto.Usage{PromptTokens: 50, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 51}})},
+	} {
+		input, read, _, ok := CacheStatsForLog(info, usage)
+		assert.False(t, ok)
+		assert.Zero(t, input)
+		assert.Equal(t, 51, read)
+	}
 }
 
 func TestCacheStatsInputTokensUsesPromptTokensForGeminiCacheStats(t *testing.T) {
@@ -318,7 +333,8 @@ func TestCacheStatsInputTokensUsesPromptTokensForGeminiCacheStats(t *testing.T) 
 		}),
 	}
 
-	inputTokens, ok := CacheStatsInputTokens(relayInfo, usage)
+	inputTokens, read, _, ok := CacheStatsForLog(relayInfo, usage)
+	require.Equal(t, 3840, read)
 
 	require.True(t, ok)
 	require.Equal(t, 4387, inputTokens)
@@ -334,7 +350,8 @@ func TestCacheStatsInputTokensDoesNotInferClaudeUsageSource(t *testing.T) {
 		},
 	}
 
-	inputTokens, ok := CacheStatsInputTokens(relayInfo, usage)
+	inputTokens, read, _, ok := CacheStatsForLog(relayInfo, usage)
+	require.Equal(t, 3840, read)
 
 	require.False(t, ok)
 	require.Zero(t, inputTokens)

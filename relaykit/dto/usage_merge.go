@@ -21,6 +21,7 @@ func MergeUsageNonZero(current *Usage, incoming *Usage) *Usage {
 	}
 	if incoming.PromptTokens > 0 {
 		current.PromptTokens = incoming.PromptTokens
+		current.InputTokensEstimated = incoming.InputTokensEstimated
 	}
 	if incoming.CompletionTokens > 0 {
 		current.CompletionTokens = incoming.CompletionTokens

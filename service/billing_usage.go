@@ -20,6 +20,7 @@ const (
 
 func effectiveBillingUsage(usage *dto.Usage) *dto.Usage {
 	if billingUsage, ok := usageFromBillingUsage(usage); ok {
+		billingUsage.InputTokensEstimated = usage.InputTokensEstimated
 		return billingUsage
 	}
 	return usage

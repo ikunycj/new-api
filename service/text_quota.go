@@ -90,24 +90,40 @@ func isLegacyClaudeDerivedOpenAIUsage(relayInfo *relaycommon.RelayInfo, usage *d
 	return usage.ClaudeCacheCreation5mTokens > 0 || usage.ClaudeCacheCreation1hTokens > 0
 }
 
-// CacheStatsInputTokens returns the reliable input-token denominator used by
-// cache analytics. OpenAI-compatible and native Gemini responses may expose
+// CacheStatsForLog takes all counters from the same provider snapshot, even
+// when a protocol conversion only populated the nested billing usage.
+func CacheStatsForLog(info *relaycommon.RelayInfo, usage *dto.Usage) (input, read, write int, available bool) {
+	usage = effectiveBillingUsage(usage)
+	if usage == nil {
+		return 0, 0, 0, false
+	}
+	input, available = cacheStatsInputTokens(info, usage)
+	read = usage.PromptTokensDetails.CachedTokens
+	write = cacheWriteTokensTotal(textQuotaSummary{
+		CacheCreationTokens:   usage.PromptTokensDetails.CacheCreationTokensTotal(),
+		CacheCreationTokens5m: usage.ClaudeCacheCreation5mTokens,
+		CacheCreationTokens1h: usage.ClaudeCacheCreation1hTokens,
+	})
+	return input, read, write, available
+}
+
+// OpenAI-compatible and native Gemini responses may expose
 // cache details while leaving the normalized input_tokens field empty, in which
 // case prompt_tokens is the full input total. Claude prompt_tokens has
 // different semantics and is intentionally excluded from this fallback.
-func CacheStatsInputTokens(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) (int, bool) {
-	return cacheStatsInputTokens(relayInfo, effectiveBillingUsage(usage))
-}
-
 func cacheStatsInputTokens(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) (int, bool) {
-	if usage == nil {
+	if usage == nil || usage.InputTokensEstimated {
 		return 0, false
 	}
+	read := usage.PromptTokensDetails.CachedTokens
 	if usage.InputTokens > 0 && (usage.UsageSource != "" || usage.UsageSemantic != "") {
+		if read < 0 || read > usage.InputTokens {
+			return 0, false
+		}
 		return usage.InputTokens, true
 	}
-	if usage.PromptTokens <= 0 ||
-		(usage.PromptTokensDetails.CachedTokens <= 0 && usage.PromptTokensDetails.CacheCreationTokensTotal() <= 0) {
+	if usage.PromptTokens <= 0 || read < 0 || read > usage.PromptTokens ||
+		(read == 0 && usage.PromptTokensDetails.CacheCreationTokensTotal() <= 0) {
 		return 0, false
 	}
 	if strings.EqualFold(usage.UsageSemantic, dto.BillingUsageSemanticAnthropic) ||

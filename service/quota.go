@@ -233,23 +233,39 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 	}
 	other := GenerateWssOtherInfo(ctx, relayInfo, usage, modelRatio, groupRatio,
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
+	var inputTokens, cacheRead, cacheWrite int
+	if usage.CacheStatsAvailable {
+		inputTokens = usage.InputTokens
+		cacheRead = usage.InputTokenDetails.CachedTokens
+		cacheWrite = usage.CacheWriteTokens
+		other["input_tokens_total"] = inputTokens
+		other["cache_tokens"] = cacheRead
+		if cacheWrite > 0 {
+			other["cache_write_tokens"] = cacheWrite
+			other["cache_creation_tokens"] = cacheWrite
+		}
+	}
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
 	attachQuotaSaturation(ctx, relayInfo, other)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
-		ChannelId:        relayInfo.ChannelId,
-		PromptTokens:     usage.InputTokens,
-		CompletionTokens: usage.OutputTokens,
-		ModelName:        logModel,
-		TokenName:        tokenName,
-		Quota:            quota,
-		Content:          logContent,
-		TokenId:          relayInfo.TokenId,
-		UseTimeSeconds:   int(useTimeSeconds),
-		IsStream:         relayInfo.IsStream,
-		Group:            relayInfo.UsingGroup,
-		Other:            other,
+		ChannelId:           relayInfo.ChannelId,
+		PromptTokens:        usage.InputTokens,
+		CompletionTokens:    usage.OutputTokens,
+		InputTokensTotal:    inputTokens,
+		CacheReadTokens:     cacheRead,
+		CacheWriteTokens:    cacheWrite,
+		CacheStatsAvailable: usage.CacheStatsAvailable,
+		ModelName:           logModel,
+		TokenName:           tokenName,
+		Quota:               quota,
+		Content:             logContent,
+		TokenId:             relayInfo.TokenId,
+		UseTimeSeconds:      int(useTimeSeconds),
+		IsStream:            relayInfo.IsStream,
+		Group:               relayInfo.UsingGroup,
+		Other:               other,
 	})
 }
 
@@ -359,23 +375,36 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 	}
 	other := GenerateAudioOtherInfo(ctx, relayInfo, usage, modelRatio, groupRatio,
 		completionRatio.InexactFloat64(), audioRatio.InexactFloat64(), audioCompletionRatio.InexactFloat64(), modelPrice, relayInfo.PriceData.GroupRatioInfo.GroupSpecialRatio)
+	inputTokens, cacheRead, cacheWrite, cacheAvailable := CacheStatsForLog(relayInfo, usage)
+	other["cache_tokens"] = cacheRead
+	if cacheWrite > 0 {
+		other["cache_creation_tokens"] = cacheWrite
+		other["cache_write_tokens"] = cacheWrite
+	}
+	if cacheAvailable {
+		other["input_tokens_total"] = inputTokens
+	}
 	if tieredResult != nil {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
 	attachQuotaSaturation(ctx, relayInfo, other)
 	model.RecordConsumeLog(ctx, relayInfo.UserId, model.RecordConsumeLogParams{
-		ChannelId:        relayInfo.ChannelId,
-		PromptTokens:     usage.PromptTokens,
-		CompletionTokens: usage.CompletionTokens,
-		ModelName:        logModel,
-		TokenName:        tokenName,
-		Quota:            quota,
-		Content:          logContent,
-		TokenId:          relayInfo.TokenId,
-		UseTimeSeconds:   int(useTimeSeconds),
-		IsStream:         relayInfo.IsStream,
-		Group:            relayInfo.UsingGroup,
-		Other:            other,
+		ChannelId:           relayInfo.ChannelId,
+		PromptTokens:        usage.PromptTokens,
+		CompletionTokens:    usage.CompletionTokens,
+		InputTokensTotal:    inputTokens,
+		CacheReadTokens:     cacheRead,
+		CacheWriteTokens:    cacheWrite,
+		CacheStatsAvailable: cacheAvailable,
+		ModelName:           logModel,
+		TokenName:           tokenName,
+		Quota:               quota,
+		Content:             logContent,
+		TokenId:             relayInfo.TokenId,
+		UseTimeSeconds:      int(useTimeSeconds),
+		IsStream:            relayInfo.IsStream,
+		Group:               relayInfo.UsingGroup,
+		Other:               other,
 	})
 	gopool.Go(func() {
 		perfmetrics.RecordRelaySample(relayInfo, true, int64(usage.CompletionTokens))

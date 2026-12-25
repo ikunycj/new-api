@@ -14,10 +14,29 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestClaudeStreamCacheStatsDistinguishMissingAndZeroInput(t *testing.T) {
+	for _, measured := range []bool{true, false} {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatClaude, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-test"}}
+		info.SetEstimatePromptTokens(100)
+		stream := &ClaudeResponseInfo{HasInputTokens: measured, Usage: &dto.Usage{PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 80}}}
+		HandleStreamFinalResponse(ctx, info, stream)
+		input, read, _, ok := service.CacheStatsForLog(info, stream.Usage)
+		assert.Equal(t, measured, ok)
+		assert.Equal(t, 80, read)
+		if measured {
+			assert.Equal(t, 80, input)
+		} else {
+			assert.Zero(t, input)
+		}
+	}
+}
 
 func TestHandleClaudeResponseDataOpenAIResponses(t *testing.T) {
 	gin.SetMode(gin.TestMode)

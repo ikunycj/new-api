@@ -20,10 +20,11 @@ import (
 )
 
 func mergeEstimatedOpenAIUsage(current, estimate *dto.Usage) *dto.Usage {
-	if current == nil || current.BillingUsage == nil || current.BillingUsage.OpenAIUsage == nil {
-		return dto.MergeUsageNonZero(current, estimate)
-	}
 	incoming := *estimate
+	incoming.InputTokensEstimated = estimate.PromptTokens > 0
+	if current == nil || current.BillingUsage == nil || current.BillingUsage.OpenAIUsage == nil {
+		return dto.MergeUsageNonZero(current, &incoming)
+	}
 	native := *estimate
 	native.InputTokens = native.PromptTokens
 	native.OutputTokens = native.CompletionTokens

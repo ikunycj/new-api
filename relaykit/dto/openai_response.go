@@ -221,6 +221,8 @@ type CompletionsStreamResponse struct {
 }
 
 type Usage struct {
+	// Cache analytics require a measured input even when output is estimated.
+	InputTokensEstimated bool          `json:"-"`
 	PromptTokens         int           `json:"prompt_tokens"`
 	CompletionTokens     int           `json:"completion_tokens"`
 	TotalTokens          int           `json:"total_tokens"`
