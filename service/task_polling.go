@@ -212,25 +212,27 @@ func updateSunoTasks(ctx context.Context, channelId int, taskIds []string, taskM
 	if len(taskIds) == 0 {
 		return nil
 	}
+	var updateErr error
 	ch, err := model.CacheGetChannel(channelId)
 	if err != nil {
 		common.SysLog(fmt.Sprintf("CacheGetChannel: %v", err))
-		// Collect DB primary key IDs for bulk update (taskIds are upstream IDs, not task_id column values)
-		var failedIDs []int64
 		for _, upstreamID := range taskIds {
-			if t, ok := taskM[upstreamID]; ok {
-				failedIDs = append(failedIDs, t.ID)
+			task := taskM[upstreamID]
+			if task == nil || task.Status == model.TaskStatusFailure || task.Status == model.TaskStatusSuccess {
+				continue
+			}
+			updated := *task
+			updated.Status = model.TaskStatusFailure
+			updated.Progress = "100%"
+			updated.FailReason = fmt.Sprintf("获取渠道信息失败，请联系管理员，渠道ID：%d", channelId)
+			won, err := updated.UpdateWithStatus(task.Status)
+			if err != nil {
+				updateErr = errors.Join(updateErr, fmt.Errorf("update Suno task %s: %w", task.TaskID, err))
+			} else if won {
+				*task = updated
 			}
 		}
-		err = model.TaskBulkUpdateByID(failedIDs, map[string]any{
-			"fail_reason": fmt.Sprintf("获取渠道信息失败，请联系管理员，渠道ID：%d", channelId),
-			"status":      "FAILURE",
-			"progress":    "100%",
-		})
-		if err != nil {
-			common.SysLog(fmt.Sprintf("UpdateSunoTask error: %v", err))
-		}
-		return err
+		return updateErr
 	}
 	adaptor := GetTaskAdaptorFunc(constant.TaskPlatformSuno)
 	if adaptor == nil {
@@ -274,31 +276,43 @@ func updateSunoTasks(ctx context.Context, channelId int, taskIds []string, taskM
 			logger.LogWarn(ctx, fmt.Sprintf("Suno task response ignored: unknown task_id=%s", responseItem.TaskID))
 			continue
 		}
+		if task.Status == model.TaskStatusFailure || task.Status == model.TaskStatusSuccess {
+			continue
+		}
+		if responseItem.FailReason != "" {
+			responseItem.Status = model.TaskStatusFailure
+		}
 		if !taskNeedsUpdate(task, responseItem) {
 			continue
 		}
 
-		task.Status = lo.If(model.TaskStatus(responseItem.Status) != "", model.TaskStatus(responseItem.Status)).Else(task.Status)
-		task.FailReason = lo.If(responseItem.FailReason != "", responseItem.FailReason).Else(task.FailReason)
-		task.SubmitTime = lo.If(responseItem.SubmitTime != 0, responseItem.SubmitTime).Else(task.SubmitTime)
-		task.StartTime = lo.If(responseItem.StartTime != 0, responseItem.StartTime).Else(task.StartTime)
-		task.FinishTime = lo.If(responseItem.FinishTime != 0, responseItem.FinishTime).Else(task.FinishTime)
-		if responseItem.FailReason != "" || task.Status == model.TaskStatusFailure {
+		updated := *task
+		updated.Status = lo.If(responseItem.Status != "", model.TaskStatus(responseItem.Status)).Else(task.Status)
+		updated.FailReason = lo.If(responseItem.FailReason != "", responseItem.FailReason).Else(task.FailReason)
+		updated.SubmitTime = lo.If(responseItem.SubmitTime != 0, responseItem.SubmitTime).Else(task.SubmitTime)
+		updated.StartTime = lo.If(responseItem.StartTime != 0, responseItem.StartTime).Else(task.StartTime)
+		updated.FinishTime = lo.If(responseItem.FinishTime != 0, responseItem.FinishTime).Else(task.FinishTime)
+		if updated.Status == model.TaskStatusFailure || updated.Status == model.TaskStatusSuccess {
+			updated.Progress = "100%"
+		}
+		updated.Data = responseItem.Data
+
+		// 只有成功推进到失败终态的轮询才能退款。
+		won, err := updated.UpdateWithStatus(task.Status)
+		if err != nil {
+			updateErr = errors.Join(updateErr, fmt.Errorf("update Suno task %s: %w", task.TaskID, err))
+			continue
+		}
+		if !won {
+			continue
+		}
+		*task = updated
+		if task.Status == model.TaskStatusFailure {
 			logger.LogInfo(ctx, task.TaskID+" 构建失败，"+task.FailReason)
-			task.Progress = "100%"
 			RefundTaskQuota(ctx, task, task.FailReason)
 		}
-		if responseItem.Status == model.TaskStatusSuccess {
-			task.Progress = "100%"
-		}
-		task.Data = responseItem.Data
-
-		err = task.Update()
-		if err != nil {
-			common.SysLog("UpdateSunoTask task error: " + err.Error())
-		}
 	}
-	return nil
+	return updateErr
 }
 
 // taskNeedsUpdate 检查 Suno 任务是否需要更新

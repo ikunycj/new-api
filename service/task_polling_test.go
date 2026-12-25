@@ -30,27 +30,16 @@ type taskPollingFetchAdaptor struct {
 	blockOnce    sync.Once
 }
 
-type sunoFailurePollingAdaptor struct {
-	failReason string
+type sunoPollingAdaptor struct {
+	items []taskdto.SunoDataResponse
 }
 
-func (a *sunoFailurePollingAdaptor) Init(_ *relaycommon.RelayInfo) {}
+func (a *sunoPollingAdaptor) Init(_ *relaycommon.RelayInfo) {}
 
-func (a *sunoFailurePollingAdaptor) FetchTask(_ string, _ string, body map[string]any, _ string) (*http.Response, error) {
-	taskIDs, _ := body["ids"].([]string)
-	items := make([]taskdto.SunoDataResponse, 0, len(taskIDs))
-	for _, taskID := range taskIDs {
-		items = append(items, taskdto.SunoDataResponse{
-			TaskID:     taskID,
-			Status:     string(model.TaskStatusFailure),
-			FailReason: a.failReason,
-			FinishTime: time.Now().Unix(),
-		})
-	}
-
+func (a *sunoPollingAdaptor) FetchTask(_ string, _ string, _ map[string]any, _ string) (*http.Response, error) {
 	responseBody, err := common.Marshal(taskdto.TaskResponse[[]taskdto.SunoDataResponse]{
 		Code: taskdto.TaskSuccessCode,
-		Data: items,
+		Data: a.items,
 	})
 	if err != nil {
 		return nil, err
@@ -61,13 +50,96 @@ func (a *sunoFailurePollingAdaptor) FetchTask(_ string, _ string, body map[strin
 	}, nil
 }
 
-func (a *sunoFailurePollingAdaptor) ParseTaskResult([]byte) (*relaycommon.TaskInfo, error) {
+func (a *sunoPollingAdaptor) ParseTaskResult([]byte) (*relaycommon.TaskInfo, error) {
 	return nil, nil
 }
 
-func (a *sunoFailurePollingAdaptor) AdjustBillingOnComplete(_ *model.Task, _ *relaycommon.TaskInfo) int {
+func (a *sunoPollingAdaptor) AdjustBillingOnComplete(_ *model.Task, _ *relaycommon.TaskInfo) int {
 	return 0
 }
+
+func setupSunoPollingPostgres(t *testing.T) (*model.Task, *sunoPollingAdaptor) {
+	t.Helper()
+	setupImageBillingPostgres(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.PricingGroup{}, &model.ChannelPricingGroup{},
+		&model.Task{}, &model.Token{}, &model.Log{}, &model.UsageIncident{}))
+	adaptor := &sunoPollingAdaptor{}
+	previousFactory, previousCache := GetTaskAdaptorFunc, common.MemoryCacheEnabled
+	GetTaskAdaptorFunc = func(constant.TaskPlatform) TaskPollingAdaptor { return adaptor }
+	common.MemoryCacheEnabled = false
+	t.Cleanup(func() {
+		GetTaskAdaptorFunc, common.MemoryCacheEnabled = previousFactory, previousCache
+	})
+	seedChannel(t, 41)
+	seedUser(t, 42, 900)
+	seedToken(t, 43, 42, "suno-test", 400)
+	task := makeTask(42, 41, 100, 43, BillingSourceWallet, 0)
+	task.TaskID = "task_suno"
+	task.Platform = constant.TaskPlatformSuno
+	task.PrivateData.UpstreamTaskID = "upstream"
+	task.Progress = "30%"
+	require.NoError(t, model.DB.Create(task).Error)
+	return task, adaptor
+}
+
+func TestUpdateSunoTasksRefundsOnlyFirstFailurePostgres(t *testing.T) {
+	task, adaptor := setupSunoPollingPostgres(t)
+	staleFailure, staleProgress := *task, *task
+	ids := []string{"upstream"}
+	adaptor.items = []taskdto.SunoDataResponse{
+		{TaskID: "upstream", FailReason: "missing audio", FinishTime: 100},
+		{TaskID: "upstream", Status: model.TaskStatusFailure, FailReason: "duplicate", FinishTime: 101},
+	}
+	require.NoError(t, updateSunoTasks(context.Background(), task.ChannelId, ids, map[string]*model.Task{"upstream": task}))
+	adaptor.items = adaptor.items[1:]
+	require.NoError(t, updateSunoTasks(context.Background(), task.ChannelId, ids, map[string]*model.Task{"upstream": &staleFailure}))
+	adaptor.items = []taskdto.SunoDataResponse{{TaskID: "upstream", Status: model.TaskStatusInProgress, StartTime: 88}}
+	require.NoError(t, updateSunoTasks(context.Background(), task.ChannelId, ids, map[string]*model.Task{"upstream": &staleProgress}))
+
+	var saved model.Task
+	require.NoError(t, model.DB.First(&saved, task.ID).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusFailure), saved.Status)
+	assert.Equal(t, "100%", saved.Progress)
+	assert.Equal(t, "missing audio", saved.FailReason)
+	assert.Equal(t, int64(100), saved.FinishTime)
+	assert.Equal(t, 1000, getUserQuota(t, task.UserId))
+	assert.Equal(t, 500, getTokenRemainQuota(t, task.PrivateData.TokenId))
+	var logs []model.Log
+	require.NoError(t, model.LOG_DB.Find(&logs).Error)
+	require.Len(t, logs, 1)
+	assert.Equal(t, model.LogTypeRefund, logs[0].Type)
+	assert.Equal(t, "task:refund:"+task.TaskID, logs[0].EventID)
+	assert.Equal(t, task.Quota, logs[0].Quota)
+	assert.Equal(t, task.PrivateData.TokenId, logs[0].TokenId)
+}
+
+func TestUpdateSunoTasksProtectsSuccessPostgres(t *testing.T) {
+	task, adaptor := setupSunoPollingPostgres(t)
+	staleFailure, staleChannel := *task, *task
+	ids := []string{"upstream"}
+	adaptor.items = []taskdto.SunoDataResponse{
+		{TaskID: "upstream", Status: model.TaskStatusInProgress, StartTime: 88},
+		{TaskID: "upstream", Status: model.TaskStatusSuccess, FinishTime: 100},
+	}
+	require.NoError(t, updateSunoTasks(context.Background(), task.ChannelId, ids, map[string]*model.Task{"upstream": task}))
+	adaptor.items = []taskdto.SunoDataResponse{{TaskID: "upstream", Status: model.TaskStatusFailure, FailReason: "late"}}
+	require.NoError(t, updateSunoTasks(context.Background(), task.ChannelId, ids, map[string]*model.Task{"upstream": &staleFailure}))
+	require.NoError(t, model.DB.Delete(&model.Channel{}, task.ChannelId).Error)
+	require.NoError(t, updateSunoTasks(context.Background(), task.ChannelId, ids, map[string]*model.Task{"upstream": &staleChannel}))
+
+	var saved model.Task
+	require.NoError(t, model.DB.First(&saved, task.ID).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), saved.Status)
+	assert.Equal(t, "100%", saved.Progress)
+	assert.Equal(t, int64(88), saved.StartTime)
+	assert.Equal(t, int64(100), saved.FinishTime)
+	assert.Equal(t, 900, getUserQuota(t, task.UserId))
+	assert.Equal(t, 400, getTokenRemainQuota(t, task.PrivateData.TokenId))
+	var logs []model.Log
+	require.NoError(t, model.LOG_DB.Find(&logs).Error)
+	assert.Empty(t, logs)
+}
+
 func (a *taskPollingFetchAdaptor) Init(_ *relaycommon.RelayInfo) {}
 
 func (a *taskPollingFetchAdaptor) FetchTask(_ string, _ string, body map[string]any, _ string) (*http.Response, error) {
