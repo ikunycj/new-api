@@ -33,6 +33,7 @@ import (
 const (
 	channelConcurrencyLeaseDuration = 90 * time.Second
 	channelConcurrencyReadCache     = 100 * time.Millisecond
+	channelConcurrencyReadCooldown  = time.Second
 )
 
 const acquireChannelConcurrencyScript = `
@@ -84,8 +85,58 @@ return redis.call('ZCARD', key)
 `
 
 type channelConcurrencyState struct {
-	current           atomic.Int64
-	redisSyncedAtUnix atomic.Int64
+	current atomic.Int64
+
+	sharedMu sync.Mutex
+	nextRead time.Time
+	reading  chan struct{}
+}
+
+func (s *channelConcurrencyState) recordSharedCount(count int64) {
+	s.sharedMu.Lock()
+	defer s.sharedMu.Unlock()
+	s.current.Store(count)
+	s.nextRead = time.Now().Add(channelConcurrencyReadCache)
+	// A reservation or release supersedes a pending read. Wake its waiters
+	// immediately and discard the old response when it arrives.
+	if s.reading != nil {
+		close(s.reading)
+		s.reading = nil
+	}
+}
+
+func (s *channelConcurrencyState) sharedCount(read func() (int64, error)) int {
+	s.sharedMu.Lock()
+	if time.Now().Before(s.nextRead) {
+		s.sharedMu.Unlock()
+		return int(s.current.Load())
+	}
+	if done := s.reading; done != nil {
+		s.sharedMu.Unlock()
+		<-done
+		return int(s.current.Load())
+	}
+	done := make(chan struct{})
+	s.reading = done
+	s.sharedMu.Unlock()
+
+	count, err := read()
+	if err != nil {
+		common.SysError("failed to read shared channel concurrency: " + err.Error())
+	}
+	s.sharedMu.Lock()
+	if s.reading == done {
+		if err != nil {
+			s.nextRead = time.Now().Add(channelConcurrencyReadCooldown)
+		} else {
+			s.current.Store(count)
+			s.nextRead = time.Now().Add(channelConcurrencyReadCache)
+		}
+		close(done)
+		s.reading = nil
+	}
+	s.sharedMu.Unlock()
+	return int(s.current.Load())
 }
 
 var channelConcurrencyStates sync.Map // map[int]*channelConcurrencyState
@@ -151,13 +202,11 @@ func TryAcquireChannelConcurrency(channelID, limit int) (*ChannelConcurrencyLeas
 		return nil, false
 	}
 	if result <= 0 {
-		state.current.Store(-result - 1)
-		state.redisSyncedAtUnix.Store(time.Now().UnixMilli())
+		state.recordSharedCount(-result - 1)
 		return nil, false
 	}
 
-	state.current.Store(result)
-	state.redisSyncedAtUnix.Store(time.Now().UnixMilli())
+	state.recordSharedCount(result)
 	lease := &ChannelConcurrencyLease{
 		channelID: channelID,
 		token:     token,
@@ -221,9 +270,7 @@ func (lease *ChannelConcurrencyLease) Release() {
 			common.SysError("failed to release shared channel concurrency: " + err.Error())
 			return
 		}
-		state := channelConcurrencyStateFor(lease.channelID)
-		state.current.Store(result)
-		state.redisSyncedAtUnix.Store(time.Now().UnixMilli())
+		channelConcurrencyStateFor(lease.channelID).recordSharedCount(result)
 	})
 }
 
@@ -249,26 +296,16 @@ func CurrentChannelConcurrency(channelID int) int {
 		return 0
 	}
 	state := channelConcurrencyStateFor(channelID)
-	if common.RedisEnabled && common.RDB != nil {
-		previous := state.redisSyncedAtUnix.Load()
-		now := time.Now().UnixMilli()
-		if previous > 0 && now-previous < channelConcurrencyReadCache.Milliseconds() {
-			return int(state.current.Load())
-		}
+	if !common.RedisEnabled || common.RDB == nil {
+		return int(state.current.Load())
+	}
+	return state.sharedCount(func() (int64, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		current, err := common.RDB.Eval(
+		return common.RDB.Eval(
 			ctx,
 			currentChannelConcurrencyScript,
 			[]string{sharedChannelConcurrencyKey(channelID)},
 		).Int64()
-		if err != nil {
-			common.SysError("failed to read shared channel concurrency: " + err.Error())
-			return int(state.current.Load())
-		}
-		state.current.Store(current)
-		state.redisSyncedAtUnix.Store(now)
-		return int(current)
-	}
-	return int(state.current.Load())
+	})
 }

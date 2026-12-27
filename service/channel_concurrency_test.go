@@ -19,8 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 package service
 
 import (
+	"context"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -133,4 +135,66 @@ func TestSharedChannelConcurrencyFailsClosedWhenRedisIsUnavailable(t *testing.T)
 	lease, acquired := TryAcquireChannelConcurrency(999001, 1)
 	assert.False(t, acquired)
 	assert.Nil(t, lease)
+}
+
+func TestSharedChannelConcurrencyCoalescesReadsAndRecoversAfterFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var state channelConcurrencyState
+		state.recordSharedCount(4)
+		calls := 0
+		fail := make(chan struct{})
+		read := func() (int64, error) {
+			calls++
+			if calls == 1 {
+				<-fail
+				return 0, context.DeadlineExceeded
+			}
+			return 2, nil
+		}
+
+		assert.Equal(t, 4, state.sharedCount(read))
+		assert.Zero(t, calls)
+		<-time.After(100 * time.Millisecond)
+		results := make(chan int, 2)
+		go func() { results <- state.sharedCount(read) }()
+		synctest.Wait()
+		go func() { results <- state.sharedCount(read) }()
+		synctest.Wait()
+		assert.Equal(t, 1, calls)
+		// Advance the virtual clock through a slow Redis read. The cooldown
+		// must start when the read fails, not when it was scheduled.
+		<-time.After(3 * time.Second)
+		close(fail)
+		assert.Equal(t, 4, <-results)
+		assert.Equal(t, 4, <-results)
+		<-time.After(500 * time.Millisecond)
+		assert.Equal(t, 4, state.sharedCount(read))
+		assert.Equal(t, 1, calls)
+		<-time.After(500 * time.Millisecond)
+		assert.Equal(t, 2, state.sharedCount(read))
+		assert.Equal(t, 2, state.sharedCount(read))
+		assert.Equal(t, 2, calls)
+	})
+}
+
+func TestSharedChannelConcurrencyReservationSupersedesPendingRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var state channelConcurrencyState
+		finish := make(chan struct{})
+		read := func() (int64, error) {
+			<-finish
+			return 1, nil
+		}
+		first, waiter := make(chan int, 1), make(chan int, 1)
+		go func() { first <- state.sharedCount(read) }()
+		synctest.Wait()
+		go func() { waiter <- state.sharedCount(read) }()
+		synctest.Wait()
+
+		state.recordSharedCount(2)
+		assert.Equal(t, 2, <-waiter)
+		close(finish)
+		assert.Equal(t, 2, <-first)
+		assert.Equal(t, 2, state.sharedCount(read))
+	})
 }
