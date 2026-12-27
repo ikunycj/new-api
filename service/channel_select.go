@@ -42,6 +42,7 @@ type RetryParam struct {
 	channelLimits      map[int]int
 	groupAttemptCounts map[string]int
 	groupRetryLimits   map[string]int
+	selectionLoad      channelConcurrencySnapshot
 	excludedChannels   map[int]struct{}
 	excludedProviders  map[int]struct{}
 	currentChannelID   int
@@ -60,6 +61,7 @@ type RetryParam struct {
 
 type dynamicChannelCandidate struct {
 	channel         *model.Channel
+	selectionLoad   channelConcurrencySnapshot
 	group           string
 	groupIndex      int
 	routeConfigured bool
@@ -68,6 +70,21 @@ type dynamicChannelCandidate struct {
 	score           float64
 	selectionWeight float64
 	routingStrategy ratio_setting.PricingGroupRoutingStrategy
+}
+
+// A selection reads each channel once, including channels shared by groups.
+// Standalone budget and priority calculations have no selection snapshot.
+type channelConcurrencySnapshot map[int]int
+
+func (s channelConcurrencySnapshot) current(channelID int) int {
+	if count, ok := s[channelID]; ok {
+		return count
+	}
+	count := CurrentChannelConcurrency(channelID)
+	if s != nil {
+		s[channelID] = count
+	}
+	return count
 }
 
 const (
@@ -498,7 +515,7 @@ func (p *RetryParam) followChannelRetryBudget(group string) (int, error) {
 		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || !policy.RoutingStrategy.AllowsPriceMultiplier(channel.GetPriceMultiplier()) {
 			continue
 		}
-		if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
+		if p.selectionLoad.current(channel.Id) >= channel.GetMaxConcurrency() {
 			continue
 		}
 		if routeConfigured {
@@ -854,7 +871,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		selected.channel.Id,
 		selected.score,
 		selected.selectionWeight,
-		CurrentChannelConcurrency(selected.channel.Id),
+		selected.selectionLoad.current(selected.channel.Id),
 		selected.channel.GetMaxConcurrency(),
 		selected.channel.IsForcePriority(),
 	)
@@ -866,6 +883,8 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 	if len(groups) == 0 {
 		return nil, nil
 	}
+	p.selectionLoad = make(channelConcurrencySnapshot)
+	defer func() { p.selectionLoad = nil }()
 	groupCandidates := make([][]dynamicChannelCandidate, len(groups))
 	for index, group := range groups {
 		if p.groupIsDisabled(group) {
@@ -906,7 +925,7 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 			if !channel.HasEnabledKey() {
 				continue
 			}
-			if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
+			if p.selectionLoad.current(channel.Id) >= channel.GetMaxConcurrency() {
 				continue
 			}
 			if previousGroup, attempted := p.channelGroups[channel.Id]; attempted && previousGroup != group {
@@ -914,6 +933,7 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 			}
 			candidate := dynamicChannelCandidate{
 				channel:         channel,
+				selectionLoad:   p.selectionLoad,
 				group:           group,
 				groupIndex:      groupIndex,
 				routeConfigured: configured,
@@ -1402,7 +1422,7 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 		// At the group level, load represents aggregate remaining capacity.
 		if maxConcurrency := candidate.channel.GetMaxConcurrency(); maxConcurrency > 0 {
 			totalCapacity += float64(maxConcurrency)
-			current := CurrentChannelConcurrency(candidate.channel.Id)
+			current := candidate.selectionLoad.current(candidate.channel.Id)
 			if current < 0 {
 				current = 0
 			}
@@ -1573,7 +1593,7 @@ func dynamicCandidateUtilization(candidate dynamicChannelCandidate) float64 {
 	if maxConcurrency <= 0 {
 		return 0
 	}
-	current := CurrentChannelConcurrency(candidate.channel.Id)
+	current := candidate.selectionLoad.current(candidate.channel.Id)
 	utilization := float64(current) / float64(maxConcurrency)
 	return math.Min(1, math.Max(0, utilization))
 }
