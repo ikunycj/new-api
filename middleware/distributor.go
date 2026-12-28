@@ -165,12 +165,8 @@ func Distribute() func(c *gin.Context) {
 					if preferredErr == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled && service.ChannelMeetsRoutingLimits(preferred, strategy) &&
 						channelSupportsRequestPath(preferred, c.Request.URL.Path, modelRequest.Model) &&
 						model.IsChannelEnabledForGroupModel(selectGroup, modelRequest.Model, preferred.Id) {
-						// Affinity is a stability hint, not a hard routing rule. It
-						// must not bypass a selected force layer, an exhausted
-						// channel, or a disabled route entry.
-						if (!channel.IsForcePriority() || preferred.Id == channel.Id) &&
-							preferred.HasEnabledKey() &&
-							service.CurrentChannelConcurrency(preferred.Id) < preferred.GetMaxConcurrency() {
+						// Affinity must respect force priority, usable keys and enabled routes.
+						if (!channel.IsForcePriority() || preferred.Id == channel.Id) && preferred.HasEnabledKey() {
 							_, entries, configured := model.ResolveBillingGroupRoute(selectGroup)
 							if !configured || affinityRouteEntryAllows(entries, preferred) {
 								if preferred.Id != channel.Id {

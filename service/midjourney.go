@@ -165,18 +165,14 @@ func ConvertSimpleChangeParams(content string) *dto.MidjourneyRequest {
 func DoMidjourneyHttpRequest(c *gin.Context, timeout time.Duration, fullRequestURL string) (*dto.MidjourneyResponseWithStatusCode, []byte, error) {
 	var nullBytes []byte
 	// Midjourney routes bypass the generic Relay loop, so this helper owns the
-	// channel reservation for each direct upstream request.
-	if channelID := c.GetInt("channel_id"); channelID > 0 {
+	// local count for each direct upstream request.
+	channelID := c.GetInt("channel_id")
+	if channelID > 0 {
 		channel, err := model.CacheGetChannel(channelID)
 		if err != nil || channel == nil {
 			logger.LogError(c, "selected Midjourney channel is no longer available")
 			return MidjourneyErrorWithStatusCodeWrapper(constant.MjErrorUnknown, "channel_unavailable", http.StatusServiceUnavailable), nullBytes, nil
 		}
-		lease, acquired := TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
-		if !acquired {
-			return MidjourneyErrorWithStatusCodeWrapper(30, "channel_concurrency_limit", http.StatusTooManyRequests), nullBytes, nil
-		}
-		defer lease.Release()
 	}
 	//var requestBody io.Reader
 	//requestBody = c.Request.Body
@@ -225,7 +221,10 @@ func DoMidjourneyHttpRequest(c *gin.Context, timeout time.Duration, fullRequestU
 		req.Header.Set("mj-api-secret", auth)
 	}
 	defer cancel()
-	commitPendingRoutingSelection(c, c.GetInt("channel_id"))
+	commitPendingRoutingSelection(c, channelID)
+	if channelID > 0 {
+		defer BeginChannelRequest(channelID)()
+	}
 	resp, err := GetHttpClient().Do(req)
 	if err != nil {
 		common.SysLog("do request failed: " + err.Error())

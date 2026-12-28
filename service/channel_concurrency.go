@@ -10,255 +10,122 @@ package service
 
 import (
 	"context"
-	"strconv"
+	"maps"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
 )
 
 const (
-	channelConcurrencyLeaseDuration = 90 * time.Second
-	channelConcurrencyReadCache     = 100 * time.Millisecond
+	channelConcurrencyInterval = time.Minute
+	channelConcurrencyTTL      = 2 * time.Minute
 )
 
-const acquireChannelConcurrencyScript = `
-local key = KEYS[1]
-local now_parts = redis.call('TIME')
-local now = tonumber(now_parts[1]) * 1000 + math.floor(tonumber(now_parts[2]) / 1000)
-redis.call('ZREMRANGEBYSCORE', key, '-inf', now)
-local count = redis.call('ZCARD', key)
-if count >= tonumber(ARGV[1]) then
-  return -count - 1
+// Replace the entire instance report, including when the instance is idle.
+// Use Redis time for all reporters. The expiry index lets us evict individual
+// reports on Redis versions without hash-field expiration.
+const syncChannelConcurrencyScript = `
+local reports, updated = KEYS[1], KEYS[2]
+local instance, counts, ttl = ARGV[1], ARGV[2], tonumber(ARGV[3])
+local now = tonumber(redis.call('TIME')[1])
+redis.call('HSET', reports, instance, counts)
+redis.call('ZADD', updated, now, instance)
+for _, id in ipairs(redis.call('ZRANGEBYSCORE', updated, '-inf', now - ttl)) do
+  redis.call('HDEL', reports, id)
+  redis.call('ZREM', updated, id)
 end
-redis.call('ZADD', key, now + tonumber(ARGV[2]), ARGV[3])
-redis.call('PEXPIRE', key, tonumber(ARGV[2]) * 2)
-return count + 1
+redis.call('EXPIRE', reports, ttl)
+redis.call('EXPIRE', updated, ttl)
+return redis.call('HVALS', reports)
 `
 
-const renewChannelConcurrencyScript = `
-local key = KEYS[1]
-local now_parts = redis.call('TIME')
-local now = tonumber(now_parts[1]) * 1000 + math.floor(tonumber(now_parts[2]) / 1000)
-redis.call('ZREMRANGEBYSCORE', key, '-inf', now)
-if redis.call('ZSCORE', key, ARGV[1]) == false then
-  return 0
-end
-redis.call('ZADD', key, now + tonumber(ARGV[2]), ARGV[1])
-redis.call('PEXPIRE', key, tonumber(ARGV[2]) * 2)
-return 1
-`
-
-const releaseChannelConcurrencyScript = `
-local key = KEYS[1]
-local now_parts = redis.call('TIME')
-local now = tonumber(now_parts[1]) * 1000 + math.floor(tonumber(now_parts[2]) / 1000)
-redis.call('ZREMRANGEBYSCORE', key, '-inf', now)
-redis.call('ZREM', key, ARGV[1])
-local count = redis.call('ZCARD', key)
-if count == 0 then
-  redis.call('DEL', key)
-end
-return count
-`
-
-const currentChannelConcurrencyScript = `
-local key = KEYS[1]
-local now_parts = redis.call('TIME')
-local now = tonumber(now_parts[1]) * 1000 + math.floor(tonumber(now_parts[2]) / 1000)
-redis.call('ZREMRANGEBYSCORE', key, '-inf', now)
-return redis.call('ZCARD', key)
-`
-
-type channelConcurrencyState struct {
-	current           atomic.Int64
-	redisSyncedAtUnix atomic.Int64
+type channelConcurrencyTracker struct {
+	mu       sync.RWMutex
+	active   map[int]int
+	totals   map[int]int
+	syncedAt time.Time
 }
 
-var channelConcurrencyStates sync.Map // map[int]*channelConcurrencyState
+var channelConcurrency = &channelConcurrencyTracker{active: make(map[int]int)}
 
-func channelConcurrencyStateFor(channelID int) *channelConcurrencyState {
-	if state, ok := channelConcurrencyStates.Load(channelID); ok {
-		return state.(*channelConcurrencyState)
+// BeginChannelRequest counts one local upstream attempt. Defer the returned
+// function at the attempt boundary so retries and streams are counted once.
+func BeginChannelRequest(channelID int) func() {
+	tracker := channelConcurrency
+	tracker.mu.Lock()
+	tracker.active[channelID]++
+	tracker.mu.Unlock()
+	return func() {
+		tracker.mu.Lock()
+		tracker.active[channelID]--
+		if tracker.active[channelID] == 0 {
+			delete(tracker.active, channelID)
+		}
+		tracker.mu.Unlock()
 	}
-	state := &channelConcurrencyState{}
-	actual, _ := channelConcurrencyStates.LoadOrStore(channelID, state)
-	return actual.(*channelConcurrencyState)
 }
 
-func sharedChannelConcurrencyKey(channelID int) string {
-	return "new-api:channel-concurrency:" + model.CacheDatabaseScope() + ":" + strconv.Itoa(channelID)
+// CurrentChannelConcurrency returns the same advisory count for routing and
+// the admin UI. The last successful sum already includes this instance.
+func CurrentChannelConcurrency(channelID int) int {
+	tracker := channelConcurrency
+	tracker.mu.RLock()
+	defer tracker.mu.RUnlock()
+	if time.Since(tracker.syncedAt) < channelConcurrencyTTL {
+		return tracker.totals[channelID]
+	}
+	return tracker.active[channelID]
 }
 
-// ChannelConcurrencyLease represents one process-safe reservation. In
-// multi-node deployments, Redis owns the reservation and its expiry. A
-// heartbeat keeps long streaming requests reserved until they finish.
-type ChannelConcurrencyLease struct {
-	channelID int
-	token     string
-	local     bool
-	stop      chan struct{}
-	once      sync.Once
-}
+func (tracker *channelConcurrencyTracker) sync(ctx context.Context, client *redis.Client, scope, instance string) error {
+	tracker.mu.RLock()
+	active := maps.Clone(tracker.active)
+	tracker.mu.RUnlock()
 
-// TryAcquireChannelConcurrency atomically reserves one active upstream request.
-// Redis errors fail closed when Redis is configured, so a cache outage cannot
-// cause multiple New API instances to overrun the same channel limit.
-func TryAcquireChannelConcurrency(channelID, limit int) (*ChannelConcurrencyLease, bool) {
-	if channelID <= 0 || limit <= 0 {
-		return nil, false
+	payload, err := common.Marshal(active)
+	if err != nil {
+		return err
+	}
+	key := "new-api:channel-concurrency:{" + scope + "}"
+	reports, err := client.Eval(ctx, syncChannelConcurrencyScript, []string{key + ":reports", key + ":updated"},
+		instance, payload, int(channelConcurrencyTTL/time.Second)).StringSlice()
+	if err != nil {
+		return err
 	}
 
-	state := channelConcurrencyStateFor(channelID)
-	if !common.RedisEnabled || common.RDB == nil {
-		for {
-			current := state.current.Load()
-			if current >= int64(limit) {
-				return nil, false
-			}
-			if state.current.CompareAndSwap(current, current+1) {
-				return &ChannelConcurrencyLease{channelID: channelID, local: true}, true
-			}
+	totals := make(map[int]int)
+	for _, report := range reports {
+		var counts map[int]int
+		if err := common.UnmarshalJsonStr(report, &counts); err != nil {
+			return err
+		}
+		for id, count := range counts {
+			totals[id] += count
 		}
 	}
-
-	token := uuid.NewString()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	result, err := common.RDB.Eval(
-		ctx,
-		acquireChannelConcurrencyScript,
-		[]string{sharedChannelConcurrencyKey(channelID)},
-		limit,
-		channelConcurrencyLeaseDuration.Milliseconds(),
-		token,
-	).Int64()
-	if err != nil {
-		common.SysError("failed to acquire shared channel concurrency: " + err.Error())
-		return nil, false
-	}
-	if result <= 0 {
-		state.current.Store(-result - 1)
-		state.redisSyncedAtUnix.Store(time.Now().UnixMilli())
-		return nil, false
-	}
-
-	state.current.Store(result)
-	state.redisSyncedAtUnix.Store(time.Now().UnixMilli())
-	lease := &ChannelConcurrencyLease{
-		channelID: channelID,
-		token:     token,
-		stop:      make(chan struct{}),
-	}
-	go lease.renew()
-	return lease, true
+	tracker.mu.Lock()
+	tracker.totals = totals
+	tracker.syncedAt = time.Now()
+	tracker.mu.Unlock()
+	return nil
 }
 
-func (lease *ChannelConcurrencyLease) renew() {
-	interval := channelConcurrencyLeaseDuration / 3
-	ticker := time.NewTicker(interval)
+// SyncChannelConcurrency runs once per process on both master and slave nodes.
+func SyncChannelConcurrency() {
+	scope, instance := model.CacheDatabaseScope(), uuid.NewString()
+	ticker := time.NewTicker(channelConcurrencyInterval)
 	defer ticker.Stop()
 	for {
-		select {
-		case <-lease.stop:
-			return
-		case <-ticker.C:
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			result, err := common.RDB.Eval(
-				ctx,
-				renewChannelConcurrencyScript,
-				[]string{sharedChannelConcurrencyKey(lease.channelID)},
-				lease.token,
-				channelConcurrencyLeaseDuration.Milliseconds(),
-			).Int()
-			cancel()
-			if err != nil {
-				common.SysError("failed to renew shared channel concurrency: " + err.Error())
-				continue
-			}
-			if result != 1 {
-				common.SysError("shared channel concurrency lease expired before request completion")
-				return
-			}
-		}
-	}
-}
-
-// Release relinquishes this request's reservation. Token-based deletion keeps
-// delayed cleanup from reducing a different request's active reservation.
-func (lease *ChannelConcurrencyLease) Release() {
-	if lease == nil {
-		return
-	}
-	lease.once.Do(func() {
-		if lease.local {
-			releaseLocalChannelConcurrency(lease.channelID)
-			return
-		}
-		close(lease.stop)
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		result, err := common.RDB.Eval(
-			ctx,
-			releaseChannelConcurrencyScript,
-			[]string{sharedChannelConcurrencyKey(lease.channelID)},
-			lease.token,
-		).Int64()
+		err := channelConcurrency.sync(ctx, common.RDB, scope, instance)
+		cancel()
 		if err != nil {
-			common.SysError("failed to release shared channel concurrency: " + err.Error())
-			return
+			common.SysError("failed to sync channel concurrency: " + err.Error())
 		}
-		state := channelConcurrencyStateFor(lease.channelID)
-		state.current.Store(result)
-		state.redisSyncedAtUnix.Store(time.Now().UnixMilli())
-	})
-}
-
-func releaseLocalChannelConcurrency(channelID int) {
-	stateValue, ok := channelConcurrencyStates.Load(channelID)
-	if !ok {
-		return
+		<-ticker.C
 	}
-	state := stateValue.(*channelConcurrencyState)
-	for {
-		current := state.current.Load()
-		if current <= 0 {
-			return
-		}
-		if state.current.CompareAndSwap(current, current-1) {
-			return
-		}
-	}
-}
-
-func CurrentChannelConcurrency(channelID int) int {
-	if channelID <= 0 {
-		return 0
-	}
-	state := channelConcurrencyStateFor(channelID)
-	if common.RedisEnabled && common.RDB != nil {
-		previous := state.redisSyncedAtUnix.Load()
-		now := time.Now().UnixMilli()
-		if previous > 0 && now-previous < channelConcurrencyReadCache.Milliseconds() {
-			return int(state.current.Load())
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		current, err := common.RDB.Eval(
-			ctx,
-			currentChannelConcurrencyScript,
-			[]string{sharedChannelConcurrencyKey(channelID)},
-		).Int64()
-		if err != nil {
-			common.SysError("failed to read shared channel concurrency: " + err.Error())
-			return int(state.current.Load())
-		}
-		state.current.Store(current)
-		state.redisSyncedAtUnix.Store(now)
-		return int(current)
-	}
-	return int(state.current.Load())
 }

@@ -2,10 +2,9 @@
 Copyright (C) 2023-2026 QuantumNous
 
 This program is free software: you can redistribute it and/or modify
-
-	it under the terms of the GNU Affero General Public License as published by
-	it the Free Software Foundation, either version 3 of the License, or
-	(at your option) any later version.
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
 */
 package service
 
@@ -14,58 +13,44 @@ import (
 	"testing"
 	"time"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/go-redis/redis/v8"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func releaseTestChannelConcurrencyLeases(leases []*ChannelConcurrencyLease) {
-	for _, lease := range leases {
-		lease.Release()
+func TestChannelConcurrencyTracksOverlappingAttemptsLocally(t *testing.T) {
+	const id = 987654321
+	finishFirst := BeginChannelRequest(id)
+	finishSecond := BeginChannelRequest(id)
+	assert.Equal(t, 2, CurrentChannelConcurrency(id))
+	finishFirst()
+	assert.Equal(t, 1, CurrentChannelConcurrency(id))
+	finishSecond()
+	assert.Zero(t, CurrentChannelConcurrency(id))
+}
+
+func TestChannelConcurrencySyncFailureKeepsSnapshotThenUsesLocalCounts(t *testing.T) {
+	previous := channelConcurrency
+	t.Cleanup(func() { channelConcurrency = previous })
+	channelConcurrency = &channelConcurrencyTracker{
+		active:   make(map[int]int),
+		totals:   map[int]int{1: 9},
+		syncedAt: time.Now(),
 	}
-}
+	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	require.NoError(t, client.Close())
 
-func TestChannelConcurrencyAcquireAndRelease(t *testing.T) {
-	previousRedisEnabled, previousRedis := common.RedisEnabled, common.RDB
-	common.RedisEnabled = false
-	common.RDB = nil
-	t.Cleanup(func() {
-		common.RedisEnabled, common.RDB = previousRedisEnabled, previousRedis
-	})
+	defer BeginChannelRequest(1)()
+	defer BeginChannelRequest(2)()
+	require.Error(t, channelConcurrency.sync(t.Context(), client, "test", "a"))
+	assert.Equal(t, 9, CurrentChannelConcurrency(1))
+	assert.Zero(t, CurrentChannelConcurrency(2), "a missing channel in a fresh snapshot has zero load")
 
-	channelID := 987654321
-	lease1, acquired := TryAcquireChannelConcurrency(channelID, 2)
-	require.True(t, acquired)
-	lease2, acquired := TryAcquireChannelConcurrency(channelID, 2)
-	require.True(t, acquired)
-	lease3, acquired := TryAcquireChannelConcurrency(channelID, 2)
-	assert.False(t, acquired)
-	assert.Nil(t, lease3)
-	assert.Equal(t, 2, CurrentChannelConcurrency(channelID))
-
-	lease1.Release()
-	assert.Equal(t, 1, CurrentChannelConcurrency(channelID))
-	lease3, acquired = TryAcquireChannelConcurrency(channelID, 2)
-	require.True(t, acquired)
-	lease2.Release()
-	lease3.Release()
-	lease1.Release()
-	assert.Equal(t, 0, CurrentChannelConcurrency(channelID))
-}
-
-func TestChannelConcurrencyRejectsInvalidInputs(t *testing.T) {
-	assert.Nil(t, func() *ChannelConcurrencyLease {
-		lease, acquired := TryAcquireChannelConcurrency(0, 100)
-		assert.False(t, acquired)
-		return lease
-	}())
-	assert.Nil(t, func() *ChannelConcurrencyLease {
-		lease, acquired := TryAcquireChannelConcurrency(1, 0)
-		assert.False(t, acquired)
-		return lease
-	}())
-	assert.Equal(t, 0, CurrentChannelConcurrency(1))
+	channelConcurrency.syncedAt = time.Now().Add(-2 * time.Minute)
+	require.Error(t, channelConcurrency.sync(t.Context(), client, "test", "a"))
+	assert.Equal(t, 1, CurrentChannelConcurrency(1))
+	assert.Equal(t, 1, CurrentChannelConcurrency(2))
 }
 
 func TestSharedChannelConcurrencyAcrossRedisClients(t *testing.T) {
@@ -79,49 +64,32 @@ func TestSharedChannelConcurrencyAcrossRedisClients(t *testing.T) {
 		_ = clientA.Close()
 		_ = clientB.Close()
 	})
-	require.NoError(t, clientA.Ping(t.Context()).Err())
-	require.NoError(t, clientB.Ping(t.Context()).Err())
 
-	previousRedisEnabled, previousRedis := common.RedisEnabled, common.RDB
-	common.RedisEnabled = true
-	common.RDB = clientA
-	t.Cleanup(func() {
-		common.RedisEnabled, common.RDB = previousRedisEnabled, previousRedis
-	})
+	previous := channelConcurrency
+	t.Cleanup(func() { channelConcurrency = previous })
+	channelConcurrency = &channelConcurrencyTracker{active: make(map[int]int)}
+	peer := &channelConcurrencyTracker{active: map[int]int{1: 3, 2: 5}}
+	scope := uuid.NewString()
+	ctx := t.Context()
+	finish := BeginChannelRequest(1)
+	require.NoError(t, peer.sync(ctx, clientB, scope, "b"))
+	require.NoError(t, channelConcurrency.sync(ctx, clientA, scope, "a"))
+	assert.Equal(t, 4, CurrentChannelConcurrency(1))
+	assert.Equal(t, 5, CurrentChannelConcurrency(2))
 
-	channelID := int(time.Now().UnixNano() % 1000000000)
-	channelConcurrencyStates.Delete(channelID)
-	t.Cleanup(func() { channelConcurrencyStates.Delete(channelID) })
+	// Between refreshes, neither an attempt ending nor a peer publishing a
+	// replacement report changes the snapshot used by this node.
+	finish()
+	peer.active = map[int]int{1: 7}
+	require.NoError(t, peer.sync(ctx, clientB, scope, "b"))
+	assert.Equal(t, 4, CurrentChannelConcurrency(1))
+	require.NoError(t, channelConcurrency.sync(ctx, clientA, scope, "a"))
+	assert.Equal(t, 7, CurrentChannelConcurrency(1))
+	assert.Zero(t, CurrentChannelConcurrency(2))
 
-	leaseA, acquired := TryAcquireChannelConcurrency(channelID, 1)
-	require.True(t, acquired)
-	assert.Equal(t, 1, CurrentChannelConcurrency(channelID))
-
-	common.RDB = clientB
-	leaseB, acquired := TryAcquireChannelConcurrency(channelID, 1)
-	assert.False(t, acquired)
-	assert.Nil(t, leaseB)
-	assert.Equal(t, 1, CurrentChannelConcurrency(channelID))
-
-	leaseA.Release()
-	assert.Equal(t, 0, CurrentChannelConcurrency(channelID))
-	leaseB, acquired = TryAcquireChannelConcurrency(channelID, 1)
-	require.True(t, acquired)
-	leaseB.Release()
-}
-
-func TestSharedChannelConcurrencyFailsClosedWhenRedisIsUnavailable(t *testing.T) {
-	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", DialTimeout: 25 * time.Millisecond, ReadTimeout: 25 * time.Millisecond, WriteTimeout: 25 * time.Millisecond})
-	t.Cleanup(func() { _ = client.Close() })
-
-	previousRedisEnabled, previousRedis := common.RedisEnabled, common.RDB
-	common.RedisEnabled = true
-	common.RDB = client
-	t.Cleanup(func() {
-		common.RedisEnabled, common.RDB = previousRedisEnabled, previousRedis
-	})
-
-	lease, acquired := TryAcquireChannelConcurrency(999001, 1)
-	assert.False(t, acquired)
-	assert.Nil(t, lease)
+	// Simulate a stopped peer without sleeping through the expiry window.
+	updated := "new-api:channel-concurrency:{" + scope + "}:updated"
+	require.NoError(t, clientA.ZAdd(ctx, updated, &redis.Z{Member: "b", Score: 0}).Err())
+	require.NoError(t, channelConcurrency.sync(ctx, clientA, scope, "a"))
+	assert.Zero(t, CurrentChannelConcurrency(1))
 }

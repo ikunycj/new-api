@@ -221,21 +221,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			break
 		}
 		c.Request.Body = io.NopCloser(bodyStorage)
-		channelLease, acquired := service.TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
-		if !acquired {
-			retryParam.ExcludeChannel(channel.Id)
-			if retryParam.HasNextRetry() && retryParam.AdvanceRetry() {
-				continue
-			}
-			newAPIError = types.NewErrorWithStatusCode(errors.New("channel concurrency limit reached"), types.ErrorCodeUpstreamExhausted, http.StatusServiceUnavailable)
-			newAPIError.SetChannelLocation(channel.Id, channel.Name)
-			break
-		}
 
 		attemptedUpstream = true
 		retryParam.MarkChannelAttempted(channel.Id)
 		func() {
-			defer channelLease.Release()
+			defer service.BeginChannelRequest(channel.Id)()
 			switch relayFormat {
 			case types.RelayFormatOpenAIRealtime:
 				newAPIError = relay.WssHelper(c, relayInfo)
@@ -697,23 +687,9 @@ func RelayTask(c *gin.Context) {
 		}
 		c.Request.Body = io.NopCloser(bodyStorage)
 
-		channelLease, acquired := service.TryAcquireChannelConcurrency(channel.Id, channel.GetMaxConcurrency())
-		if !acquired {
-			if hasLockedChannel {
-				taskErr = service.TaskErrorWrapperLocal(fmt.Errorf("channel concurrency limit reached"), "channel_concurrency_limit", http.StatusServiceUnavailable)
-				break
-			}
-			retryParam.ExcludeChannel(channel.Id)
-			if retryParam.HasNextRetry() && retryParam.AdvanceRetry() {
-				continue
-			}
-			taskErr = service.TaskErrorWrapperLocal(fmt.Errorf("channel concurrency limit reached"), "channel_concurrency_limit", http.StatusServiceUnavailable)
-			break
-		}
-
 		retryParam.MarkChannelAttempted(channel.Id)
 		func() {
-			defer channelLease.Release()
+			defer service.BeginChannelRequest(channel.Id)()
 			result, taskErr = relay.RelayTaskSubmit(c, relayInfo)
 		}()
 		if taskErr == nil {

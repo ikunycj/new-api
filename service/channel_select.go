@@ -259,7 +259,7 @@ func (p *RetryParam) commitRoutingSelection(channelID int) {
 }
 
 // CancelRoutingSelection restores scheduler credit when a selected channel
-// never reaches an upstream attempt, including concurrency reservation races.
+// never reaches an upstream attempt.
 func (p *RetryParam) CancelRoutingSelection() {
 	if p == nil {
 		return
@@ -496,9 +496,6 @@ func (p *RetryParam) followChannelRetryBudget(group string) (int, error) {
 	budget := 0
 	for _, channel := range channels {
 		if channel == nil || !channel.HasEnabledKey() || p.isProviderExcluded(channel.Type) || !ChannelMeetsRoutingLimits(channel, policy.RoutingStrategy) {
-			continue
-		}
-		if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
 			continue
 		}
 		if routeConfigured {
@@ -902,9 +899,6 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 			if !channel.HasEnabledKey() {
 				continue
 			}
-			if CurrentChannelConcurrency(channel.Id) >= channel.GetMaxConcurrency() {
-				continue
-			}
 			if previousGroup, attempted := p.channelGroups[channel.Id]; attempted && previousGroup != group {
 				continue
 			}
@@ -925,10 +919,8 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 			}
 			candidatesForGroup = append(candidatesForGroup, candidate)
 		}
-		// A zero score excludes a route in this group, not the shared channel.
-		// Filter before both retry affinity and force-priority group selection.
 		annotateDynamicCandidateScores(candidatesForGroup)
-		groupCandidates[index] = slices.DeleteFunc(candidatesForGroup, func(c dynamicChannelCandidate) bool { return c.score == 0 })
+		groupCandidates[index] = slices.DeleteFunc(candidatesForGroup, func(c dynamicChannelCandidate) bool { return c.selectionWeight == 0 })
 	}
 
 	if p != nil && p.attempted && !groupCandidatesHaveCrossForce(groupCandidates) {
@@ -1549,6 +1541,13 @@ func annotateDynamicCandidateScores(candidates []dynamicChannelCandidate) {
 		}
 		for _, index := range indices {
 			candidate := &candidates[index]
+			// A saturated snapshot can drive the score to zero. Keep the channel
+			// eligible when load contributed to that score. Hard limits were
+			// already filtered above, and zero scores without load still exclude.
+			if candidate.score == 0 && strategy.LoadWeight == 0 {
+				candidate.selectionWeight = 0
+				continue
+			}
 			utilization := dynamicCandidateUtilization(*candidate)
 			loadFactor := math.Pow(math.Max(0, 1-utilization), 1.5)
 			if loadFactor < 0.25 {
@@ -1695,8 +1694,8 @@ func dynamicCandidateLess(left, right dynamicChannelCandidate) bool {
 	}
 	// The admin list retains excluded channels. Force priority only applies
 	// within the eligible set, just as it does during request selection.
-	if (left.score == 0) != (right.score == 0) {
-		return left.score > right.score
+	if (left.selectionWeight == 0) != (right.selectionWeight == 0) {
+		return left.selectionWeight > right.selectionWeight
 	}
 	leftCrossForce := left.channel.IsForcePriority() && left.channel.GetForcePriorityScope() == model.ChannelForcePriorityScopeCrossGroup
 	rightCrossForce := right.channel.IsForcePriority() && right.channel.GetForcePriorityScope() == model.ChannelForcePriorityScopeCrossGroup

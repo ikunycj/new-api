@@ -3,6 +3,7 @@ package service
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -704,13 +705,9 @@ func TestDynamicCandidateScoreUsesAvailabilityPriorAndLoad(t *testing.T) {
 	highLoad.Id = 93002
 	highLoad.Last24hProbeSuccessRate = 50
 	highLoad.Last24hProbeSampleCount = 1
-	leases := make([]*ChannelConcurrencyLease, 0, 9)
 	for range 9 {
-		lease, acquired := TryAcquireChannelConcurrency(highLoad.Id, highLoad.GetMaxConcurrency())
-		require.True(t, acquired)
-		leases = append(leases, lease)
+		t.Cleanup(BeginChannelRequest(highLoad.Id))
 	}
-	t.Cleanup(func() { releaseTestChannelConcurrencyLeases(leases) })
 	strategy := ratio_setting.DefaultPricingGroupRoutingStrategy()
 
 	lowScore := dynamicCandidateScore(
@@ -730,13 +727,9 @@ func TestDynamicCandidateScoreUsesAvailabilityPriorAndLoad(t *testing.T) {
 func TestDynamicGroupScoreUsesAggregateCapacity(t *testing.T) {
 	smallLimit, largeLimit := 10, 100
 	strategy := ratio_setting.DefaultPricingGroupRoutingStrategy()
-	leases := make([]*ChannelConcurrencyLease, 0, 10)
 	for range 10 {
-		lease, acquired := TryAcquireChannelConcurrency(94101, smallLimit)
-		require.True(t, acquired)
-		leases = append(leases, lease)
+		t.Cleanup(BeginChannelRequest(94101))
 	}
-	t.Cleanup(func() { releaseTestChannelConcurrencyLeases(leases) })
 	score := dynamicGroupScore([]dynamicChannelCandidate{
 		{
 			channel:         &model.Channel{Id: 94101, PriceMultiplier: 1, Last24hProbeSuccessRate: 95, Last24hProbeSampleCount: 100, MaxConcurrency: &smallLimit},
@@ -949,6 +942,47 @@ func TestDynamicRoutingUsesIQTestConfidenceWeightAndNeutralMissingData(t *testin
 	assert.InDelta(t, 62.5, groupScore, 0.0001)
 }
 
+func TestDynamicRoutingFullSnapshotReducesScoreWithoutBlockingAttempts(t *testing.T) {
+	channels := setupChannelRoute(t)
+	previousRatios := ratio_setting.GroupRatio2JSONString()
+	previousStrategies := ratio_setting.PricingGroupRoutingStrategy2JSONString()
+	previous := channelConcurrency
+	t.Cleanup(func() {
+		channelConcurrency = previous
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+		require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(previousStrategies))
+	})
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1}`))
+	require.NoError(t, ratio_setting.UpdatePricingGroupRoutingStrategyByJSONString(`{
+		"strategies":{
+			"load_only":{"name":"Load","price_weight":0,"availability_weight":0,"load_weight":100,"ttft_weight":0,"recent_test_ttft_weight":0,"iq_test_confidence_weight":0}
+		},
+		"group_bindings":{"1":"load_only"}
+	}`))
+	channelConcurrency = &channelConcurrencyTracker{
+		active:   make(map[int]int),
+		totals:   map[int]int{channels[0].Id: channels[0].GetMaxConcurrency() + 1},
+		syncedAt: time.Now(),
+	}
+	ctx, _ := gin.CreateTestContext(nil)
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
+	t.Cleanup(param.CancelRoutingSelection)
+	budget, err := param.followChannelRetryBudget("1")
+	require.NoError(t, err)
+	assert.Equal(t, 3, budget)
+
+	selected, _, err := CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, channels[1].Id, selected.Id)
+	param.CancelRoutingSelection()
+	param.ExcludeChannel(channels[1].Id)
+	selected, _, err = CacheGetRandomSatisfiedChannel(param)
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	assert.Equal(t, channels[0].Id, selected.Id)
+}
+
 func TestDynamicRoutingZeroConfidenceOnlyExcludesChannelInMatchingGroup(t *testing.T) {
 	channels := setupChannelRoute(t)
 	previousRatios := ratio_setting.GroupRatio2JSONString()
@@ -1117,7 +1151,7 @@ func TestRoutingSelectionRollbackRestoresSmoothSchedulerCredit(t *testing.T) {
 	dynamicScheduleState.Unlock()
 
 	// The controller owns a different RetryParam than the distributor. The Gin
-	// context ticket must still let a failed concurrency acquisition roll back
+	// context ticket must still let a cancelled upstream attempt roll back
 	// both scheduler reservations.
 	controllerParam := &RetryParam{Ctx: ctx}
 	controllerParam.CancelRoutingSelection()

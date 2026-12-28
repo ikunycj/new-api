@@ -80,6 +80,7 @@ func main() {
 	if common.RedisEnabled {
 		// for compatibility with old versions
 		common.MemoryCacheEnabled = true
+		go service.SyncChannelConcurrency()
 	}
 	if common.MemoryCacheEnabled {
 		common.SysLog("memory cache enabled")

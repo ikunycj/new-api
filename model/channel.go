@@ -606,9 +606,8 @@ func (channel *Channel) GetUpstreamMaxRetries() int {
 	return *channel.UpstreamMaxRetries
 }
 
-// GetMaxConcurrency returns the maximum number of requests that may be
-// active on this channel. A missing or non-positive value uses the product
-// default of 1000.
+// GetMaxConcurrency returns the reference capacity for load scoring.
+// Reaching this value does not block requests.
 func (channel *Channel) GetMaxConcurrency() int {
 	if channel == nil || channel.MaxConcurrency == nil || *channel.MaxConcurrency <= 0 {
 		return DefaultChannelMaxConcurrency
