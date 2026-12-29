@@ -128,7 +128,7 @@
       "get": {
         "summary": "获取系统状态",
         "deprecated": false,
-        "description": "🔓 无需鉴权",
+        "description": "🔓 无需鉴权。公告只返回开关 announcements_enabled，正文和未读索引通过 /api/announcements 获取。",
         "tags": [
           "系统"
         ],
@@ -197,6 +197,43 @@
             "Combination1243": []
           }
         ]
+      }
+    },
+    "/api/announcements": {
+      "get": {
+        "summary": "获取系统公告",
+        "description": "默认分页返回有效公告。指定 view=header 时忽略分页参数，返回置顶公告和全部有效公告的未读索引。公告关闭时相应列表为空。",
+        "tags": [
+          "系统"
+        ],
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["header"] }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "schema": { "type": "string", "example": "zh-CN" }
+          },
+          {
+            "name": "p",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "分页模式的 data 包含 page、page_size、total、items。页头模式的 data 包含 announcements 和 announcement_index。"
+          }
+        },
+        "security": []
       }
     },
     "/api/notice": {

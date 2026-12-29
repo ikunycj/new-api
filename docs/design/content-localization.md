@@ -258,7 +258,7 @@
 - 共用 `id`、发布时间、下架时间、撤回、置顶弹窗、重要程度及其他现有行为字段。`type` 只保留兼容旧数据的样式字段，不参与翻译。`silent`、`withdrawn`、`pinned`、`publishDate`、`expiresAt`、`importance` 和 `read_key` 只存在于公告逻辑对象，不放入语言版本。最多 100 条按逻辑公告计数。每种语言独立校验标题和正文。当前 Go 标题校验使用 `len(string)`，实际为 500 字节，前端应按同一字节限制提示。
 - 先按现有规则过滤启用、发布、到期和撤回状态，再排序、分页，最后为每条选语言。置顶弹窗和未读索引来自同一批可见记录。只有译文改变时，公告数量、顺序和未读数都不变。
 - [已读键](../../web/default/src/stores/notification-store.ts)沿用 `id:<id>`。对无 ID 的历史公告，迁移时按旧算法计算一次 `hash:…` 并固化为 `read_key`，同时分配稳定 ID。新客户端优先采用服务端给出的旧键，其余按 ID。旧算法使用原始四元组 `[publishDate, content, extra, type]`、JS 的 JSON 序列化、UTF-16 码元及有符号 32 位哈希，须在补写默认值前计算。覆盖缺失字段、空正文、中文和 emoji 用例。旧键只读，编辑时不可重算。
-- [完整状态、页头和分页](../../controller/misc.go)统一输出允许公开的业务字段、选中版本的 `content`、`extra`、`locale` 及稳定身份。索引仅返回身份和有效期。禁止将原始配置 map 透传到公开接口。已读仍按当前设备的账号或游客分别保存。另一个独立的 `/api/notice` 读取 `Notice`，本期范围为控制台系统公告。
+- [页头和分页](../../controller/misc.go)从 `/api/announcements` 获取公告。`/api/status` 的公告相关字段只有 `announcements_enabled`。页头返回置顶公告和全部有效公告的未读索引。有 ID 的索引项只含 ID 和可选的有效期，无 ID 的历史公告保留计算已读键所需的原文字段。已读仍按当前设备的账号或游客分别保存。另一个独立的 `/api/notice` 读取 `Notice`，本期范围为控制台系统公告。
 
 ### 跨入口与跨设备去重
 
@@ -309,10 +309,10 @@
 | `GET /api/site-documents/page?path=/docs/quick-start&locale=ja` | 返回同一选版结果和渲染后的 `html`，名称与目录一致 |
 | `GET /docs/quick-start?locale=ja` | 服务端注入的首屏正文、标题、元信息和前端加载结果一致 |
 | `GET /docs/quick-start?locale=ja&raw=1` | 返回相同语言的原始 Markdown，沿用地址替换、MIME 和 HEAD 语义 |
-| `GET /api/status?locale=ja` | 返回站名、页脚、客服说明及每条可见公告的选中版本。 |
+| `GET /api/status?locale=ja` | 返回站名、页脚、客服说明和公告开关等公共配置 |
 | `GET /api/about`、`/api/home_page_content`、`/api/user-agreement`、`/api/privacy-policy` | 接受 `locale`，返回对应的单份内容，保留现有响应结构和链接语义 |
 | `GET /api/pricing`、`/api/user/groups`、`/api/user/self/groups`、`/api/group/pricing-groups` | 接受 `locale`，只替换允许显示的名称、备注和标签，保留接口各自的鉴权以及分组范围 |
-| `GET /api/status?announcement_view=header&locale=ja` | 返回置顶公告和全量有效公告的稳定未读索引 |
+| `GET /api/announcements?view=header&locale=ja` | 返回置顶公告和全量有效公告的稳定未读索引 |
 | `GET /api/announcements?p=1&page_size=10&locale=ja` | 按逻辑公告分页，返回单一语言版本和总条数 |
 
 [目录与详情](../../controller/public_site_file.go)和[直接访问](../../router/public-site-file.go)使用同一个选版函数。读取时先确定原文及共享可见性，再按候选语言选择版本。目录只查元信息和状态，详情只载入所选正文。`show_in_docs=false` 只影响目录，`hidden=true` 对所有语言及图片生效。保留 `/docs` 首页隐藏或不存在时仍能展示目录的行为。文档响应保留 `no-store`，按需合并 `Vary: Accept, Cookie, Accept-Language`，单篇响应以 `Content-Language` 标明实际语言。状态和分页结果按条标注语言。
@@ -436,7 +436,7 @@
 ## 10. 实施顺序与验收
 
 1. 实现语言归一化、字段清单、原文身份、摘要、选版和事务保存。用站点信息与分组验证权限、缓存隔离、字段级手工翻译和提醒。
-2. 接入文档和公告各自的存储方式，验证新库与存量升级，再开放译文写入。打通目录、详情、首屏、原始 Markdown、图片、公告三种读取及前端缓存。
+2. 接入文档和公告各自的存储方式，验证新库与存量升级，再开放译文写入。打通目录、详情、首屏、原始 Markdown、图片、公告页头与分页读取及前端缓存。
 3. 在同一套预览、确认、保存流程上接入 AI 多选、集中筛选和列表批量翻译。测量性能后再决定是否需要额外的正文和图片缓存。
 
 | 验收场景 | 预期结果 |

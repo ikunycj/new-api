@@ -63,8 +63,8 @@ export function InformationPopover(props: { compactInHeader?: boolean }) {
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
-  const { index: announcementIndex } = useHeaderAnnouncements()
-  const showAnnouncements = open && activeTab === 'announcements'
+  const { index: announcementIndex, enabled } = useHeaderAnnouncements()
+  const showAnnouncements = enabled && open && activeTab === 'announcements'
   const {
     data,
     isPending,
@@ -153,7 +153,13 @@ export function InformationPopover(props: { compactInHeader?: boolean }) {
   )
   let announcementContent: ReactNode
 
-  if (isPending || (!data && isFetching)) {
+  if (!enabled || (data && visibleAnnouncements.length === 0 && !hasNextPage)) {
+    announcementContent = (
+      <p className='text-muted-foreground px-4 py-12 text-center text-sm'>
+        {t('No announcements at this time')}
+      </p>
+    )
+  } else if (isPending || (!data && isFetching)) {
     announcementContent = (
       <p
         role='status'
@@ -164,12 +170,6 @@ export function InformationPopover(props: { compactInHeader?: boolean }) {
     )
   } else if (!data && loadError) {
     announcementContent = retry
-  } else if (visibleAnnouncements.length === 0 && !hasNextPage) {
-    announcementContent = (
-      <p className='text-muted-foreground px-4 py-12 text-center text-sm'>
-        {t('No announcements at this time')}
-      </p>
-    )
   } else {
     announcementContent = (
       <div
@@ -347,7 +347,7 @@ export function InformationPopover(props: { compactInHeader?: boolean }) {
         </PopoverContent>
       </Popover>
       <AnnouncementDetailModal
-        open={detailOpen}
+        open={enabled && detailOpen}
         onOpenChange={setDetailOpen}
         announcement={selectedAnnouncement}
         variant='popup'

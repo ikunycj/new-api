@@ -271,7 +271,6 @@ export async function getUserGroups(locale?: string): Promise<{
 export async function getStatus() {
   const res = await api.get('/api/status', {
     params: {
-      announcement_view: 'header',
       locale: toContentLocale(i18next.resolvedLanguage || i18next.language),
     },
   })

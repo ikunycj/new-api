@@ -43,6 +43,8 @@ func TestGetAnnouncementsPagination(t *testing.T) {
 			ctx.Request = httptest.NewRequest(http.MethodGet, "/api/announcements"+test.query, nil)
 			GetAnnouncements(ctx)
 			require.Equal(t, http.StatusOK, recorder.Code)
+			assert.NotContains(t, recorder.Body.String(), `"_source_content"`)
+			assert.NotContains(t, recorder.Body.String(), `"_source_extra"`)
 			var response struct {
 				Success bool `json:"success"`
 				Data    struct {
@@ -106,21 +108,49 @@ func TestGetStatusExposesBuildMetadata(t *testing.T) {
 	assert.Equal(t, system_setting.DefaultSiteThemeCustomization(), response.Data.SiteThemeCustomization)
 }
 
-func TestGetStatusHeaderAnnouncementProjection(t *testing.T) {
+func TestGetStatusOnlyExposesAnnouncementSwitch(t *testing.T) {
+	setting := console_setting.GetConsoleSetting()
+	original := *setting
+	t.Cleanup(func() { *setting = original })
+	setting.Announcements = `[{"id":1,"content":"Pinned","pinned":true}]`
+	for _, enabled := range []bool{true, false} {
+		setting.AnnouncementsEnabled = enabled
+		for _, path := range []string{"/api/status", "/api/status?announcement_view=header&locale=en"} {
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodGet, path, nil)
+			GetStatus(ctx)
+			require.Equal(t, http.StatusOK, recorder.Code)
+			var response struct {
+				Data map[string]interface{} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			assert.Equal(t, enabled, response.Data["announcements_enabled"], path)
+			assert.NotContains(t, response.Data, "announcements", path)
+			assert.NotContains(t, response.Data, "announcement_index", path)
+		}
+	}
+}
+
+func TestGetAnnouncementsHeaderProjection(t *testing.T) {
 	setting := console_setting.GetConsoleSetting()
 	original := *setting
 	t.Cleanup(func() { *setting = original })
 	setting.AnnouncementsEnabled = true
 	setting.Announcements = `[
 		{"id":4,"content":"Numeric","publishDate":"2020-01-01T00:00:00Z","pinned":true},
-		{"id":"text","content":"Text","publishDate":"2020-01-02T00:00:00Z","pinned":false,"expiresAt":"2030-01-01T00:00:00Z"},
-		{"content":"Legacy","publishDate":"2020-01-03T00:00:00Z","type":"warning","extra":"x","pinned":true}
+		{"id":"text","content":"Text","publishDate":"2020-01-02T00:00:00Z","pinned":false,"expiresAt":"2999-01-01T00:00:00Z"},
+		{"content":"原文","locale":"zh-CN","publishDate":"2020-01-03T00:00:00Z","type":"warning","extra":"正文","pinned":true,
+		 "translations":{"en":{"content":"Legacy","extra":"Body","source_hash":"d616b91dd931cf7c562521ab0b321f790437dac8d7c2c483e629f264fda8a43e"}}},
+		{"id":"future","content":"Scheduled","pinned":true,"publishDate":"2999-01-01T00:00:00Z"},
+		{"id":"withdrawn","content":"Withdrawn","pinned":true,"withdrawn":true},
+		{"id":"expired","content":"Expired","pinned":true,"expiresAt":"2020-01-01T00:00:00Z"}
 	]`
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
-	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/status?announcement_view=header", nil)
-	GetStatus(ctx)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/announcements?view=header&locale=en&page_size=1", nil)
+	GetAnnouncements(ctx)
 	require.Equal(t, http.StatusOK, recorder.Code)
 	var response struct {
 		Data struct {
@@ -131,13 +161,32 @@ func TestGetStatusHeaderAnnouncementProjection(t *testing.T) {
 	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
 	require.Len(t, response.Data.Announcements, 2)
 	assert.Equal(t, "Legacy", response.Data.Announcements[0]["content"])
+	assert.Equal(t, "Body", response.Data.Announcements[0]["extra"])
+	assert.NotContains(t, response.Data.Announcements[0], "_source_content")
+	assert.NotContains(t, response.Data.Announcements[0], "_source_extra")
+	assert.NotContains(t, response.Data.Announcements[0], "translations")
 	assert.Equal(t, float64(4), response.Data.Announcements[1]["id"])
 	require.Len(t, response.Data.AnnouncementIndex, 3)
-	assert.Equal(t, "Legacy", response.Data.AnnouncementIndex[0]["content"])
+	assert.Equal(t, "原文", response.Data.AnnouncementIndex[0]["content"])
+	assert.Equal(t, "正文", response.Data.AnnouncementIndex[0]["extra"])
 	assert.Equal(t, "warning", response.Data.AnnouncementIndex[0]["type"])
-	assert.Equal(t, "text", response.Data.AnnouncementIndex[1]["id"])
+	assert.Equal(t, map[string]interface{}{"id": "text", "expiresAt": "2999-01-01T00:00:00Z"}, response.Data.AnnouncementIndex[1])
 	assert.Equal(t, float64(4), response.Data.AnnouncementIndex[2]["id"])
 	assert.NotContains(t, response.Data.AnnouncementIndex[2], "content")
+}
+
+func TestGetAnnouncementsHeaderDisabled(t *testing.T) {
+	setting := console_setting.GetConsoleSetting()
+	original := *setting
+	t.Cleanup(func() { *setting = original })
+	setting.AnnouncementsEnabled = false
+	setting.Announcements = `[{"id":1,"content":"Pinned","pinned":true}]`
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/announcements?view=header", nil)
+	GetAnnouncements(ctx)
+	require.Equal(t, http.StatusOK, recorder.Code)
+	assert.JSONEq(t, `{"success":true,"message":"","data":{"announcements":[],"announcement_index":[]}}`, recorder.Body.String())
 }
 
 func TestGetStatusExposesCustomerService(t *testing.T) {

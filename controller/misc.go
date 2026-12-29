@@ -151,58 +151,6 @@ func GetStatus(c *gin.Context) {
 	if cs.ApiInfoEnabled {
 		data["api_info"] = console_setting.GetApiInfo()
 	}
-	if cs.AnnouncementsEnabled {
-		announcements := console_setting.GetAnnouncementsForLocale(c.Query("locale"))
-		if c.Query("announcement_view") == "header" {
-			popups := make([]map[string]interface{}, 0)
-			index := make([]map[string]interface{}, 0, len(announcements))
-			for _, item := range announcements {
-				if pinned, _ := item["pinned"].(bool); pinned {
-					popup := make(map[string]interface{}, len(item))
-					for key, value := range item {
-						if key != "_source_content" && key != "_source_extra" {
-							popup[key] = value
-						}
-					}
-					popups = append(popups, popup)
-				}
-				entry := make(map[string]interface{})
-				if id, exists := item["id"]; exists && id != nil {
-					entry["id"] = id
-				} else {
-					for _, key := range []string{"publishDate", "type"} {
-						if value, ok := item[key]; ok {
-							entry[key] = value
-						}
-					}
-					if value, ok := item["_source_content"]; ok {
-						entry["content"] = value
-					} else {
-						entry["content"] = item["content"]
-					}
-					if value, ok := item["_source_extra"]; ok {
-						entry["extra"] = value
-					} else if value, ok := item["extra"]; ok {
-						entry["extra"] = value
-					}
-				}
-				if expiresAt, ok := item["expiresAt"]; ok {
-					entry["expiresAt"] = expiresAt
-				}
-				index = append(index, entry)
-			}
-			data["announcements"] = popups
-			data["announcement_index"] = index
-		} else {
-			publicAnnouncements := make([]map[string]interface{}, 0, len(announcements))
-			for _, item := range announcements {
-				delete(item, "_source_content")
-				delete(item, "_source_extra")
-				publicAnnouncements = append(publicAnnouncements, item)
-			}
-			data["announcements"] = publicAnnouncements
-		}
-	}
 	// Add enabled custom OAuth providers
 	customProviders := oauth.GetEnabledCustomProviders()
 	if len(customProviders) > 0 {
@@ -240,11 +188,6 @@ func GetStatus(c *gin.Context) {
 }
 
 func GetAnnouncements(c *gin.Context) {
-	page := common.GetPageQuery(c)
-	page.Page = max(1, page.Page)
-	if page.PageSize < 1 {
-		page.PageSize = common.ItemsPerPage
-	}
 	items := []map[string]interface{}{}
 	common.OptionMapRWMutex.RLock()
 	if console_setting.GetConsoleSetting().AnnouncementsEnabled {
@@ -252,11 +195,55 @@ func GetAnnouncements(c *gin.Context) {
 	}
 	common.OptionMapRWMutex.RUnlock()
 
+	if c.Query("view") == "header" {
+		popups := make([]map[string]interface{}, 0)
+		index := make([]map[string]interface{}, 0, len(items))
+		for _, item := range items {
+			entry := gin.H{}
+			if id := item["id"]; id != nil {
+				entry["id"] = id
+			} else {
+				// Older announcements use the original text in their read key.
+				entry["content"] = item["_source_content"]
+				if extra, ok := item["_source_extra"]; ok {
+					entry["extra"] = extra
+				}
+				for _, key := range []string{"publishDate", "type"} {
+					if value, ok := item[key]; ok {
+						entry[key] = value
+					}
+				}
+			}
+			if expiresAt, ok := item["expiresAt"]; ok {
+				entry["expiresAt"] = expiresAt
+			}
+			index = append(index, entry)
+
+			if pinned, _ := item["pinned"].(bool); pinned {
+				delete(item, "_source_content")
+				delete(item, "_source_extra")
+				popups = append(popups, item)
+			}
+		}
+		common.ApiSuccess(c, gin.H{"announcements": popups, "announcement_index": index})
+		return
+	}
+
+	page := common.GetPageQuery(c)
+	page.Page = max(1, page.Page)
+	if page.PageSize < 1 {
+		page.PageSize = common.ItemsPerPage
+	}
 	page.SetTotal(len(items))
 	if len(items) == 0 || page.Page-1 > (len(items)-1)/page.PageSize {
 		page.SetItems(items[:0])
 	} else {
-		page.SetItems(items[page.GetStartIdx():min(page.GetEndIdx(), len(items))])
+		visible := items[page.GetStartIdx():min(page.GetEndIdx(), len(items))]
+		for _, item := range visible {
+			delete(item, "_source_content")
+			delete(item, "_source_extra")
+		}
+		page.SetItems(visible)
 	}
 	common.ApiSuccess(c, page)
 }

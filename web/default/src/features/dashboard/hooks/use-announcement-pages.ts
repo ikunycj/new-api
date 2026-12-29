@@ -17,7 +17,7 @@ export function useAnnouncementPages(enabled: boolean, pageSize = 10) {
   const { i18n } = useTranslation()
   const locale = toContentLocale(i18n.resolvedLanguage || i18n.language)
   return useInfiniteQuery({
-    queryKey: ['announcement-pages', pageSize, locale],
+    queryKey: ['announcements', 'pages', pageSize, locale],
     enabled,
     initialPageParam: 1,
     queryFn: async ({ pageParam, signal }) => {
@@ -28,6 +28,7 @@ export function useAnnouncementPages(enabled: boolean, pageSize = 10) {
       }>('/api/announcements', {
         params: { p: pageParam, page_size: pageSize, locale },
         signal,
+        skipBusinessError: true,
         skipErrorHandler: true,
       })
       if (!data.success) throw new Error(data.message)

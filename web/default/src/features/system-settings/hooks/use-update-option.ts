@@ -29,7 +29,6 @@ const STATUS_RELATED_KEYS = new Set([
   'HeaderNavModules',
   'SidebarModulesAdmin',
   'Notice',
-  'console_setting.announcements',
   'console_setting.announcements_enabled',
   'CustomerService',
   'LogConsumeEnabled',
@@ -56,11 +55,16 @@ export function useUpdateOption() {
           queryClient.invalidateQueries({ queryKey: ['notice'] })
         }
 
+        const announcementsChanged =
+          variables.key === 'console_setting.announcements'
         if (
-          variables.key === 'console_setting.announcements' ||
+          announcementsChanged ||
           variables.key === 'console_setting.announcements_enabled'
         ) {
-          queryClient.invalidateQueries({ queryKey: ['announcement-pages'] })
+          queryClient.invalidateQueries({
+            queryKey: ['announcements'],
+            refetchType: announcementsChanged ? 'active' : 'none',
+          })
         }
 
         // If updating frontend-display-related config, also refresh status

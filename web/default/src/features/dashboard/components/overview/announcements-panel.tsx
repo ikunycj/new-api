@@ -24,6 +24,7 @@ import { AnnouncementStars } from '@/components/announcement-stars'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useAnnouncementPages } from '@/features/dashboard/hooks/use-announcement-pages'
+import { useDashboardContentVisibility } from '@/features/dashboard/hooks/use-status-data'
 import { getPreviewText } from '@/features/dashboard/lib'
 import type { AnnouncementItem } from '@/features/dashboard/types'
 import { useAnnouncementClock } from '@/hooks/use-announcement-clock'
@@ -59,7 +60,8 @@ const AnnouncementStatusDot = memo(function AnnouncementStatusDot(props: {
 
 export function AnnouncementsPanel() {
   const { t } = useTranslation()
-  const { data, isPending: loading } = useAnnouncementPages(true, 100)
+  const { announcements: enabled } = useDashboardContentVisibility()
+  const { data, isPending: loading } = useAnnouncementPages(enabled, 100)
   const announcements = data?.pages[0]?.items ?? []
   const now = useAnnouncementClock(announcements)
   const list = announcements.filter(
@@ -68,6 +70,8 @@ export function AnnouncementsPanel() {
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+
+  if (!enabled) return null
 
   const handleAnnouncementClick = (item: AnnouncementItem) => {
     setSelectedAnnouncement(item)
