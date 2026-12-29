@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
 
+import type { SystemInstanceLimits } from './lib/instance-limits'
 import type {
   SystemInstanceDeleteResponse,
   SystemInstanceListResponse,
@@ -26,6 +27,17 @@ import type {
 export async function listSystemInstances() {
   const res = await api.get<SystemInstanceListResponse>(
     '/api/system-info/instances'
+  )
+  return res.data
+}
+
+export async function updateSystemInstanceLimits(
+  nodeName: string,
+  limits: SystemInstanceLimits
+) {
+  const res = await api.put<{ success: boolean; message: string }>(
+    '/api/system-info/instances/limits',
+    { node_name: nodeName, limits }
   )
   return res.data
 }

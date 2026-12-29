@@ -1,11 +1,15 @@
 package common
 
 import (
+	"os"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/shirou/gopsutil/cpu"
 	"github.com/shirou/gopsutil/mem"
+	"github.com/shirou/gopsutil/net"
 )
 
 // DiskSpaceInfo 磁盘空间信息
@@ -22,9 +26,22 @@ type DiskSpaceInfo struct {
 
 // SystemStatus 系统状态信息
 type SystemStatus struct {
-	CPUUsage    float64
-	MemoryUsage float64
-	DiskUsage   float64
+	CPUUsage             float64
+	CPUCores             int
+	MemoryUsage          float64
+	MemoryUsedBytes      uint64
+	MemoryAvailableBytes uint64
+	MemoryTotalBytes     uint64
+	DiskUsage            float64
+	Disk                 DiskSpaceInfo
+	Network              *NetworkUsage
+	sampledAt            time.Time
+	counters             []net.IOCountersStat
+}
+
+type NetworkUsage struct {
+	UploadMbps   float64 `json:"upload_mbps"`
+	DownloadMbps float64 `json:"download_mbps"`
 }
 
 var latestSystemStatus atomic.Value
@@ -33,23 +50,10 @@ func init() {
 	latestSystemStatus.Store(SystemStatus{})
 }
 
-// StartSystemMonitor 启动系统监控
-func StartSystemMonitor() {
-	go func() {
-		for {
-			config := GetPerformanceMonitorConfig()
-			if !config.Enabled {
-				time.Sleep(30 * time.Second)
-				continue
-			}
-
-			updateSystemStatus()
-			time.Sleep(5 * time.Second)
-		}
-	}()
-}
-
-func updateSystemStatus() {
+// RefreshSystemStatus is called by the instance sampler. All other consumers
+// use the same cached window, including when relay load shedding is disabled.
+func RefreshSystemStatus() SystemStatus {
+	previous := GetSystemStatus()
 	var status SystemStatus
 
 	// CPU
@@ -58,21 +62,37 @@ func updateSystemStatus() {
 	percents, err := cpu.Percent(0, false)
 	if err == nil && len(percents) > 0 {
 		status.CPUUsage = percents[0]
+		status.CPUCores = runtime.NumCPU()
 	}
 
 	// Memory
 	memInfo, err := mem.VirtualMemory()
-	if err == nil {
-		status.MemoryUsage = memInfo.UsedPercent
+	if err == nil && memInfo.Total > 0 && memInfo.Available <= memInfo.Total {
+		status.MemoryUsedBytes = memInfo.Total - memInfo.Available
+		status.MemoryUsage = float64(status.MemoryUsedBytes) * 100 / float64(memInfo.Total)
+		status.MemoryAvailableBytes = memInfo.Available
+		status.MemoryTotalBytes = memInfo.Total
 	}
 
-	// Disk
-	diskInfo := GetDiskSpaceInfo()
-	if diskInfo.Total > 0 {
-		status.DiskUsage = diskInfo.UsedPercent
+	status.Disk = GetDiskSpaceInfo()
+	status.DiskUsage = status.Disk.UsedPercent
+	// A bridged container sees internal traffic on eth0. Mount just the
+	// host's /proc/1/net/dev read-only here to sample its uplink instead.
+	const hostNetDev = "/run/new-api-host-net-dev"
+	var counters []net.IOCountersStat
+	if _, statErr := os.Stat(hostNetDev); os.IsNotExist(statErr) {
+		counters, err = net.IOCounters(true)
+	} else {
+		counters, err = net.IOCountersByFile(true, hostNetDev)
+	}
+	status.sampledAt = time.Now()
+	if err == nil {
+		status.counters = counters
+		status.Network = networkUsage(previous.counters, counters, status.sampledAt.Sub(previous.sampledAt))
 	}
 
 	latestSystemStatus.Store(status)
+	return status
 }
 
 // GetSystemStatus 获取当前系统状态
@@ -80,9 +100,36 @@ func GetSystemStatus() SystemStatus {
 	return latestSystemStatus.Load().(SystemStatus)
 }
 
-// RefreshSystemStatus updates the cached CPU, memory, and disk readings for
-// callers that need a current snapshot while the overload monitor is disabled.
-func RefreshSystemStatus() SystemStatus {
-	updateSystemStatus()
-	return GetSystemStatus()
+func networkUsage(previous, current []net.IOCountersStat, elapsed time.Duration) *NetworkUsage {
+	if len(previous) == 0 || elapsed <= 0 {
+		return nil
+	}
+	before := make(map[string]net.IOCountersStat, len(previous))
+	for _, nic := range previous {
+		before[nic.Name] = nic
+	}
+	var sent, received uint64
+	found := false
+	for _, nic := range current {
+		// Count Ethernet and Wi-Fi interfaces once, excluding loopback,
+		// host-side container bridges, veth pairs and tunnel devices.
+		if !strings.HasPrefix(nic.Name, "en") && !strings.HasPrefix(nic.Name, "eth") &&
+			!strings.HasPrefix(nic.Name, "wl") && !strings.HasPrefix(nic.Name, "Ethernet") && nic.Name != "Wi-Fi" {
+			continue
+		}
+		old, ok := before[nic.Name]
+		if !ok || nic.BytesSent < old.BytesSent || nic.BytesRecv < old.BytesRecv {
+			return nil
+		}
+		sent += nic.BytesSent - old.BytesSent
+		received += nic.BytesRecv - old.BytesRecv
+		found = true
+	}
+	if !found {
+		return nil
+	}
+	return &NetworkUsage{
+		UploadMbps:   float64(sent) * 8 / elapsed.Seconds() / 1e6,
+		DownloadMbps: float64(received) * 8 / elapsed.Seconds() / 1e6,
+	}
 }

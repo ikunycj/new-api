@@ -169,14 +169,7 @@ func GetAdminConsoleRealtimeStatsForRange(startTimestamp, endTimestamp int64) (A
 }
 
 func GetAdminConsoleSystemLoad() AdminConsoleSystemLoad {
-	return getAdminConsoleSystemLoad(false)
-}
-
-func getAdminConsoleSystemLoad(refresh bool) AdminConsoleSystemLoad {
 	systemStatus := common.GetSystemStatus()
-	if refresh {
-		systemStatus = common.RefreshSystemStatus()
-	}
 	return AdminConsoleSystemLoad{
 		CPUUsagePercent:     systemStatus.CPUUsage,
 		MemoryUsagePercent:  systemStatus.MemoryUsage,

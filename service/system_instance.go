@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -27,6 +28,7 @@ type SystemInstanceInfo struct {
 	Runtime       SystemInstanceRuntimeInfo `json:"runtime"`
 	Host          SystemInstanceHostInfo    `json:"host"`
 	Resources     SystemInstanceResources   `json:"resources,omitempty"`
+	Health        InstanceHealth            `json:"health"`
 	Extra         map[string]any            `json:"extra,omitempty"`
 }
 
@@ -46,13 +48,22 @@ type SystemInstanceHostInfo struct {
 }
 
 type SystemInstanceResources struct {
-	CPU     SystemInstanceResourceUsage  `json:"cpu"`
-	Memory  SystemInstanceResourceUsage  `json:"memory"`
+	CPU     SystemInstanceCPUMetrics     `json:"cpu"`
+	Memory  SystemInstanceMemoryMetrics  `json:"memory"`
 	Storage SystemInstanceStorageMetrics `json:"storage"`
+	Network *common.NetworkUsage         `json:"network,omitempty"`
 }
 
-type SystemInstanceResourceUsage struct {
+type SystemInstanceCPUMetrics struct {
 	UsagePercent float64 `json:"usage_percent"`
+	TotalCores   int     `json:"total_cores"`
+}
+
+type SystemInstanceMemoryMetrics struct {
+	UsagePercent   float64 `json:"usage_percent"`
+	UsedBytes      uint64  `json:"used_bytes"`
+	AvailableBytes uint64  `json:"available_bytes"`
+	TotalBytes     uint64  `json:"total_bytes"`
 }
 
 type SystemInstanceStorageMetrics struct {
@@ -62,21 +73,43 @@ type SystemInstanceStorageMetrics struct {
 	UsedPercent float64 `json:"used_percent"`
 }
 
+var instanceLimits atomic.Pointer[model.SystemInstanceLimits]
+
 func StartSystemInstanceReporter() {
 	systemInstanceReporterOnce.Do(func() {
+		// Keep sampling independent from the database writer. A blocked heartbeat
+		// must not prevent the local readiness check from detecting an outage.
+		reports := make(chan *instanceSnapshot, 1)
 		gopool.Go(func() {
-			reportSystemInstanceWithLog()
-
-			ticker := time.NewTicker(systemInstanceReportInterval)
+			for snapshot := range reports {
+				if err := reportSystemInstance(snapshot); err != nil {
+					logger.LogWarn(context.Background(), fmt.Sprintf("system instance report failed: %v", err))
+				}
+			}
+		})
+		gopool.Go(func() {
+			var policy healthPolicy
+			at := time.Now()
+			ticker := time.NewTicker(10 * time.Second)
 			defer ticker.Stop()
-			for range ticker.C {
-				reportSystemInstanceWithLog()
+			nextReport := at
+			for ; ; at = <-ticker.C {
+				snapshot := collectInstanceHealth(&policy, at)
+				latestInstance.Store(snapshot)
+				if !at.Before(nextReport) {
+					select {
+					case reports <- snapshot:
+					default:
+						logger.LogWarn(context.Background(), "system instance heartbeat still pending")
+					}
+					nextReport = nextReport.Add(systemInstanceReportInterval)
+				}
 			}
 		})
 	})
 }
 
-func ReportCurrentSystemInstance() error {
+func reportSystemInstance(snapshot *instanceSnapshot) error {
 	identity := common.GetNodeIdentity()
 	hostname, hostnameErr := os.Hostname()
 	if strings.TrimSpace(identity.Name) == "" {
@@ -88,10 +121,11 @@ func ReportCurrentSystemInstance() error {
 		identity.ManuallyConfigured = false
 		identity.ShouldConfigureManually = true
 	}
-	systemStatus := common.GetSystemStatus()
-	diskInfo := common.GetDiskSpaceInfo()
+	systemStatus := snapshot.resources
+	diskInfo := systemStatus.Disk
 	info := SystemInstanceInfo{
 		SchemaVersion: 1,
+		Health:        snapshot.health,
 		Node:          identity,
 		Role: SystemInstanceRoleInfo{
 			IsMaster: common.IsMasterNode,
@@ -106,11 +140,16 @@ func ReportCurrentSystemInstance() error {
 			Hostname: hostname,
 		},
 		Resources: SystemInstanceResources{
-			CPU: SystemInstanceResourceUsage{
+			Network: systemStatus.Network,
+			CPU: SystemInstanceCPUMetrics{
 				UsagePercent: systemStatus.CPUUsage,
+				TotalCores:   systemStatus.CPUCores,
 			},
-			Memory: SystemInstanceResourceUsage{
-				UsagePercent: systemStatus.MemoryUsage,
+			Memory: SystemInstanceMemoryMetrics{
+				UsagePercent:   systemStatus.MemoryUsage,
+				UsedBytes:      systemStatus.MemoryUsedBytes,
+				AvailableBytes: systemStatus.MemoryAvailableBytes,
+				TotalBytes:     systemStatus.MemoryTotalBytes,
 			},
 			Storage: SystemInstanceStorageMetrics{
 				TotalBytes:  diskInfo.Total,
@@ -120,11 +159,11 @@ func ReportCurrentSystemInstance() error {
 			},
 		},
 	}
-	return model.UpsertSystemInstance(identity.Name, info, common.StartTime, common.GetTimestamp())
-}
-
-func reportSystemInstanceWithLog() {
-	if err := ReportCurrentSystemInstance(); err != nil {
-		logger.LogWarn(context.Background(), fmt.Sprintf("system instance report failed: %v", err))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	limits, err := model.UpsertSystemInstance(ctx, identity.Name, info, common.StartTime, snapshot.health.SampledAt)
+	if err == nil {
+		instanceLimits.Store(&limits)
 	}
+	return err
 }

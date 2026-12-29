@@ -14,6 +14,7 @@ import (
 )
 
 func SetRouter(router *gin.Engine, assets WebAssets) {
+	router.GET("/healthz", controller.InstanceHealth)
 	SetApiRouter(router)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)
