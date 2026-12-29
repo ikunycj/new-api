@@ -322,6 +322,7 @@ export function Wallet(props: WalletProps) {
           <div className='flex flex-col gap-3.5 sm:gap-5'>
             <div className='space-y-2 sm:space-y-3'>
               <WalletStatsCard
+                onRefresh={fetchUser}
                 user={user}
                 lifetimeCampaignBonusQuota={
                   affiliateSummary?.lifetime_campaign_bonus_quota

@@ -68,13 +68,23 @@ export function SignUpForm({
   const legalConsentErrorMessage = t('Please agree to the legal terms first')
 
   const { status } = useStatus()
+  const [repeatSiteKey, setRepeatSiteKey] = useState('')
+  const [widgetKey, setWidgetKey] = useState(0)
   const {
     isTurnstileEnabled,
     turnstileSiteKey,
     turnstileToken,
     setTurnstileToken,
     validateTurnstile,
-  } = useTurnstile()
+  } = useTurnstile(repeatSiteKey)
+
+  // Each request in repeat-only mode needs its own single-use token.
+  const refreshRepeatChallenge = () => {
+    if (repeatSiteKey && turnstileToken) {
+      setTurnstileToken('')
+      setWidgetKey((key) => key + 1)
+    }
+  }
   const { redirectToLogin, handleLoginSuccess } = useAuthRedirect()
   const {
     isSending: isSendingCode,
@@ -84,6 +94,8 @@ export function SignUpForm({
   } = useEmailVerification({
     turnstileToken,
     validateTurnstile,
+    onTurnstileRequired: setRepeatSiteKey,
+    onRequestComplete: refreshRepeatChallenge,
   })
 
   const form = useForm<z.infer<typeof registerFormSchema>>({
@@ -193,11 +205,13 @@ export function SignUpForm({
         toast.success(t('Account created! Please sign in'))
         redirectToLogin()
       } else {
+        if (res.turnstile_site_key) setRepeatSiteKey(res.turnstile_site_key)
         toast.error(res?.message || t('Failed to create account'))
       }
     } catch {
       // Errors are handled by global interceptor
     } finally {
+      refreshRepeatChallenge()
       setIsLoading(false)
     }
   }
@@ -379,8 +393,10 @@ export function SignUpForm({
         {isTurnstileEnabled && (
           <div className='mt-2'>
             <Turnstile
+              key={widgetKey}
               siteKey={turnstileSiteKey}
               onVerify={setTurnstileToken}
+              onExpire={() => setTurnstileToken('')}
             />
           </div>
         )}
@@ -398,6 +414,7 @@ export function SignUpForm({
           className='mt-2 w-full justify-center gap-2'
           disabled={
             isLoading ||
+            isSendingCode ||
             (requiresLegalConsent && !agreedToLegal) ||
             !turnstileReady
           }

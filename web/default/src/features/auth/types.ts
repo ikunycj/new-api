@@ -81,6 +81,7 @@ export interface Login2FAResponse {
 export interface ApiResponse {
   success: boolean
   message: string
+  turnstile_site_key?: string
   data?: unknown
 }
 

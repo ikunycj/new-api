@@ -34,6 +34,7 @@ const newUserQuotaIPWindowOptionKey = "NewUserQuotaIPWindowMinutes"
 
 // Guarded by common.OptionMapRWMutex.
 var newUserQuotaIPWindowMinutes int64
+var trialQuotaClaimEnabled bool
 
 type preparedOptionUpdate struct {
 	usdExchangeRate             float64
@@ -181,7 +182,9 @@ func InitOptionMap() error {
 	common.OptionMap["LinuxDOOAuthEnabled"] = strconv.FormatBool(common.LinuxDOOAuthEnabled)
 	common.OptionMap["TelegramOAuthEnabled"] = strconv.FormatBool(common.TelegramOAuthEnabled)
 	common.OptionMap["WeChatAuthEnabled"] = strconv.FormatBool(common.WeChatAuthEnabled)
+	common.OptionMap["TrialQuotaClaimEnabled"] = strconv.FormatBool(trialQuotaClaimEnabled)
 	common.OptionMap["TurnstileCheckEnabled"] = strconv.FormatBool(common.TurnstileCheckEnabled)
+	common.OptionMap["TurnstileRepeatRegistrationEnabled"] = strconv.FormatBool(common.TurnstileRepeatRegistrationEnabled)
 	common.OptionMap["RegisterEnabled"] = strconv.FormatBool(common.RegisterEnabled)
 	common.OptionMap["AutomaticDisableChannelEnabled"] = strconv.FormatBool(common.AutomaticDisableChannelEnabled)
 	common.OptionMap["LogConsumeEnabled"] = strconv.FormatBool(common.LogConsumeEnabled)
@@ -510,6 +513,10 @@ func prepareOptionUpdate(key, value string) (preparedOptionUpdate, error) {
 		return prepared, errors.New("请使用模型排序榜单设置接口")
 	}
 	switch key {
+	case "QuotaForNewUser":
+		if _, err := strconv.ParseUint(value, 10, 31); err != nil {
+			return prepared, errors.New("新用户额度必须为 0 至 2147483647 的整数")
+		}
 	case "QuotaPerUnit":
 		if value != "500000" {
 			return prepared, errors.New("额度尺度固定为 500000 quota/USD")
@@ -523,7 +530,7 @@ func prepareOptionUpdate(key, value string) (preparedOptionUpdate, error) {
 	case newUserQuotaIPWindowOptionKey:
 		minutes, err := strconv.ParseInt(value, 10, 32)
 		if err != nil || minutes < 0 {
-			return prepared, errors.New("同 IP 赠送配额时间必须为 0 至 2147483647 分钟的整数")
+			return prepared, errors.New("同IP判定时间必须为 0 至 2147483647 分钟的整数")
 		}
 		prepared.newUserQuotaIPWindowMinutes = minutes
 	case fingerprintModelAliasesOptionKey:
@@ -593,8 +600,12 @@ func applyOptionMap(key, value string, prepared preparedOptionUpdate) (err error
 			common.WeChatAuthEnabled = boolValue
 		case "TelegramOAuthEnabled":
 			common.TelegramOAuthEnabled = boolValue
+		case "TrialQuotaClaimEnabled":
+			trialQuotaClaimEnabled = boolValue
 		case "TurnstileCheckEnabled":
 			common.TurnstileCheckEnabled = boolValue
+		case "TurnstileRepeatRegistrationEnabled":
+			common.TurnstileRepeatRegistrationEnabled = boolValue
 		case "RegisterEnabled":
 			common.RegisterEnabled = boolValue
 		case "EmailDomainRestrictionEnabled":

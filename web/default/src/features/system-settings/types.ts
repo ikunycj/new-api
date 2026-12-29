@@ -195,7 +195,12 @@ export type AuthSettings = {
   WeChatServerAddress: string
   WeChatServerToken: string
   WeChatAccountQRCodeImageURL: string
+  TrialQuotaClaimEnabled: boolean
+  TurnstileSiteConfigured: boolean
+  TurnstileSecretConfigured: boolean
   TurnstileCheckEnabled: boolean
+  TurnstileRepeatRegistrationEnabled: boolean
+  NewUserQuotaIPWindowMinutes: number
   TurnstileSiteKey: string
   TurnstileSecretKey: string
   'passkey.enabled': boolean
@@ -273,7 +278,6 @@ export type ModelSettings = {
 
 export type BillingSettings = {
   QuotaForNewUser: number
-  NewUserQuotaIPWindowMinutes: number
   DefaultAPITokenGroup: string
   PreConsumedQuota: number
   'quota_setting.enable_free_model_pre_consume': boolean

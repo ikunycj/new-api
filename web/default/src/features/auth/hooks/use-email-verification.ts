@@ -28,6 +28,8 @@ import { EMAIL_VERIFICATION_COUNTDOWN } from '../constants'
 interface UseEmailVerificationOptions {
   turnstileToken?: string
   validateTurnstile?: () => boolean
+  onTurnstileRequired?: (siteKey: string) => void
+  onRequestComplete?: () => void
 }
 
 /**
@@ -58,6 +60,9 @@ export function useEmailVerification(options?: UseEmailVerificationOptions) {
     setIsSending(true)
     try {
       const res = await sendEmailVerification(email, options?.turnstileToken)
+      if (res.turnstile_site_key) {
+        options?.onTurnstileRequired?.(res.turnstile_site_key)
+      }
       if (res?.success) {
         startCountdown()
         toast.success(i18next.t('Verification email sent'), {
@@ -76,6 +81,7 @@ export function useEmailVerification(options?: UseEmailVerificationOptions) {
       // Errors are handled by global interceptor
       return false
     } finally {
+      options?.onRequestComplete?.()
       setIsSending(false)
     }
   }

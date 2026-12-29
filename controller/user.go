@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
@@ -216,7 +217,10 @@ func Register(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgUserInputInvalid, map[string]any{"Error": err.Error()})
 		return
 	}
-	if common.EmailVerificationEnabled {
+	common.OptionMapRWMutex.RLock()
+	verifyEmail := common.EmailVerificationEnabled
+	common.OptionMapRWMutex.RUnlock()
+	if verifyEmail {
 		if user.Email == "" || user.VerificationCode == "" {
 			common.ApiErrorI18n(c, i18n.MsgUserEmailVerificationRequired)
 			return
@@ -255,18 +259,24 @@ func Register(c *gin.Context) {
 		}
 	}
 	cleanUser := model.User{
-		Username:          user.Username,
-		Password:          user.Password,
-		DisplayName:       user.Username,
-		InviterId:         inviterId,
-		Role:              common.RoleCommonUser, // 明确设置角色为普通用户
-		CreatedIP:         c.ClientIP(),
-		OnboardingVersion: model.NewUserOnboardingVersion(),
+		Username:                      user.Username,
+		Password:                      user.Password,
+		DisplayName:                   user.Username,
+		InviterId:                     inviterId,
+		Role:                          common.RoleCommonUser, // 明确设置角色为普通用户
+		CreatedIP:                     c.ClientIP(),
+		OnboardingVersion:             model.NewUserOnboardingVersion(),
+		RegistrationTurnstileVerified: common.GetContextKeyBool(c, constant.ContextKeyRegistrationTurnstileVerified),
 	}
-	if common.EmailVerificationEnabled {
+	if verifyEmail {
 		cleanUser.Email = user.Email
+		cleanUser.EmailVerificationID = common.GetUUID()
 	}
 	if err := cleanUser.Insert(inviterId); err != nil {
+		if errors.Is(err, model.ErrRegistrationTurnstileRequired) {
+			middleware.RequireRegistrationTurnstile(c)
+			return
+		}
 		if errors.Is(err, model.ErrEmailAlreadyTaken) {
 			common.ApiErrorI18n(c, i18n.MsgUserEmailAlreadyTaken)
 			return
@@ -1367,7 +1377,8 @@ func EmailBind(c *gin.Context) {
 	email := req.Email
 	email = model.NormalizeEmail(email)
 	code := req.Code
-	validCode, err := common.VerifyCodeWithKey(email, code, common.EmailVerificationPurpose)
+	id := c.GetInt("id")
+	validCode, err := common.VerifyCodeWithKey(email, code, emailBindingPurpose(id))
 	if err != nil {
 		abortVerificationStorageUnavailable(c, err)
 		return
@@ -1376,11 +1387,7 @@ func EmailBind(c *gin.Context) {
 		common.ApiErrorI18n(c, i18n.MsgUserVerificationCodeError)
 		return
 	}
-	session := sessions.Default(c)
-	id := session.Get("id")
-	user := model.User{
-		Id: id.(int),
-	}
+	user := model.User{Id: id}
 	err = user.FillUserById()
 	if err != nil {
 		common.ApiError(c, err)

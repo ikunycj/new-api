@@ -438,13 +438,19 @@
     },
     "/api/verification": {
       "get": {
-        "summary": "发送邮箱验证码",
+        "summary": "发送注册邮箱验证码",
         "deprecated": false,
-        "description": "🔓 无需鉴权",
+        "description": "无需登录。仅同 IP 重复注册模式下，命中注册时间窗时需要独立的 Turnstile 验证。若返回 success=false 和 turnstile_site_key，请使用该站点密钥完成验证后重新发起请求。绑定邮箱请用 /api/oauth/email/verification。",
         "tags": [
           "用户登陆注册"
         ],
         "parameters": [
+          {
+            "name": "turnstile",
+            "in": "query",
+            "description": "本次发码的人机验证令牌",
+            "schema": { "type": "string" }
+          },
           {
             "name": "email",
             "in": "query",
@@ -555,11 +561,18 @@
       "post": {
         "summary": "用户注册",
         "deprecated": false,
-        "description": "🔓 无需鉴权",
+        "description": "无需登录。仅同 IP 重复注册模式下，若返回 success=false 和 turnstile_site_key，请完成验证后重新提交。注册需使用新令牌。窗口内重复注册即使通过验证也不赠送新用户配额。窗口为 0 时不判定同 IP 重复注册。",
         "tags": [
           "用户登陆注册"
         ],
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "turnstile",
+            "in": "query",
+            "description": "本次注册的人机验证令牌",
+            "schema": { "type": "string" }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -978,48 +991,43 @@
         ]
       }
     },
-    "/api/oauth/email/bind": {
+    "/api/oauth/email/verification": {
       "get": {
-        "summary": "绑定邮箱",
-        "deprecated": false,
-        "description": "🔓 无需鉴权",
-        "tags": [
-          "OAuth"
-        ],
+        "summary": "发送绑定邮箱验证码",
+        "description": "需要登录会话。验证码仅用于当前用户绑定邮箱，不能用于注册。仅同 IP 重复注册模式下免人机验证。",
+        "tags": ["OAuth"],
         "parameters": [
-          {
-            "name": "email",
-            "in": "query",
-            "description": "",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "code",
-            "in": "query",
-            "description": "",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
+          { "name": "New-Api-User", "in": "header", "required": true, "schema": { "type": "integer" } },
+          { "name": "email", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "turnstile", "in": "query", "schema": { "type": "string" } }
         ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "headers": {}
+        "responses": { "200": { "description": "发送结果" } }
+      }
+    },
+    "/api/oauth/email/bind": {
+      "post": {
+        "summary": "绑定邮箱",
+        "description": "需要登录会话。请使用 /api/oauth/email/verification 发送的验证码。",
+        "tags": ["OAuth"],
+        "parameters": [
+          { "name": "New-Api-User", "in": "header", "required": true, "schema": { "type": "integer" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "code"],
+                "properties": {
+                  "email": { "type": "string" },
+                  "code": { "type": "string" }
+                }
+              }
+            }
           }
         },
-        "security": [
-          {
-            "Combination343": []
-          },
-          {
-            "Combination1243": []
-          }
-        ]
+        "responses": { "200": { "description": "绑定结果" } }
       }
     },
     "/api/oauth/telegram/login": {

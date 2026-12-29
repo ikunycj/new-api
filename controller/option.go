@@ -94,6 +94,10 @@ func GetOptions(c *gin.Context) {
 			}
 		}
 	}
+	options = append(options,
+		&model.Option{Key: "TurnstileSiteConfigured", Value: strconv.FormatBool(strings.TrimSpace(common.TurnstileSiteKey) != "")},
+		&model.Option{Key: "TurnstileSecretConfigured", Value: strconv.FormatBool(strings.TrimSpace(common.TurnstileSecretKey) != "")},
+	)
 	common.OptionMapRWMutex.Unlock()
 	options = append(options, &model.Option{
 		Key:   "CompletionRatioMeta",
@@ -332,8 +336,11 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
-	case "TurnstileCheckEnabled":
-		if option.Value == "true" && common.TurnstileSiteKey == "" {
+	case "TurnstileCheckEnabled", "TrialQuotaClaimEnabled":
+		common.OptionMapRWMutex.RLock()
+		configured := strings.TrimSpace(common.TurnstileSiteKey) != "" && strings.TrimSpace(common.TurnstileSecretKey) != ""
+		common.OptionMapRWMutex.RUnlock()
+		if option.Value == "true" && !configured {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
 				"message": "无法启用 Turnstile 校验，请先填入 Turnstile 校验相关配置信息！",

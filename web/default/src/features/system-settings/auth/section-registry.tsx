@@ -106,7 +106,13 @@ const AUTH_SECTIONS = [
     build: (settings: AuthSettings) => (
       <BotProtectionSection
         defaultValues={{
+          TrialQuotaClaimEnabled: settings.TrialQuotaClaimEnabled,
+          TurnstileSiteConfigured: settings.TurnstileSiteConfigured,
+          TurnstileSecretConfigured: settings.TurnstileSecretConfigured,
           TurnstileCheckEnabled: settings.TurnstileCheckEnabled,
+          TurnstileRepeatRegistrationEnabled:
+            settings.TurnstileRepeatRegistrationEnabled,
+          NewUserQuotaIPWindowMinutes: settings.NewUserQuotaIPWindowMinutes,
           TurnstileSiteKey: settings.TurnstileSiteKey,
           TurnstileSecretKey: settings.TurnstileSecretKey,
         }}

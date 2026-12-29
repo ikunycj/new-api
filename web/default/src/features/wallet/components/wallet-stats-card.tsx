@@ -28,8 +28,10 @@ import { formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import type { UserWalletData } from '../types'
+import { TrialQuotaButton } from './trial-quota-button'
 
 interface WalletStatsCardProps {
+  onRefresh: () => Promise<void>
   user: UserWalletData | null
   lifetimeCampaignBonusQuota?: number
   showCampaignBonus?: boolean
@@ -139,11 +141,11 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
 
   return (
     <div className='bg-card @container rounded-lg border'>
-      <div className='grid min-h-19 grid-cols-[1.25fr_1fr_.9fr] items-center px-1 py-2 @2xl:min-h-22.5 @2xl:grid-cols-[1.14fr_1fr_.86fr] @2xl:px-7'>
+      <div className='grid min-h-19 grid-cols-[1.25fr_1fr_.9fr] items-center px-1 py-2 has-[[data-trial]]:@max-2xl:grid-cols-2 has-[[data-trial]]:@max-2xl:gap-y-3 has-[[data-trial]]:@max-2xl:p-4 @2xl:min-h-22.5 @2xl:grid-cols-[1.14fr_1fr_.86fr] @2xl:px-7 has-[[data-trial]]:@2xl:grid-cols-[1.45fr_1fr_.9fr] has-[[data-trial]]:@max-2xl:[&>div]:justify-start has-[[data-trial]]:@max-2xl:[&>div:last-child]:ps-5 has-[[data-trial]]:@max-2xl:[&>div:nth-child(2)]:before:hidden'>
         {stats.map((stat) => (
           <div
             key={stat.key}
-            className='not-first:before:border-border relative flex min-w-0 items-center justify-center gap-4 px-1 not-first:before:absolute not-first:before:start-0 not-first:before:h-7.5 not-first:before:border-s @2xl:justify-start @2xl:px-0 @2xl:not-first:ps-[9%] @2xl:not-first:before:h-10 @4xl:not-first:ps-[15%]'
+            className='not-first:before:border-border relative flex min-w-0 items-center justify-center gap-4 px-1 not-first:before:absolute not-first:before:start-0 not-first:before:h-7.5 not-first:before:border-s has-[[data-trial]]:@max-2xl:col-span-2 has-[[data-trial]]:@max-2xl:border-b has-[[data-trial]]:@max-2xl:pb-3 @2xl:justify-start @2xl:px-0 @2xl:not-first:ps-[9%] @2xl:not-first:before:h-10 @4xl:not-first:ps-[15%]'
           >
             {stat.icon}
             <div className='min-w-0'>
@@ -179,6 +181,13 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
                 </div>
               )}
             </div>
+            {stat.key === 'balance' && props.user && (
+              <TrialQuotaButton
+                key={props.user.id}
+                userId={props.user.id}
+                onRefresh={props.onRefresh}
+              />
+            )}
           </div>
         ))}
       </div>

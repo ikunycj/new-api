@@ -16,17 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 
 declare global {
   interface Window {
     turnstile?: {
-      render: (element: HTMLElement, options: Record<string, unknown>) => void
+      render: (element: HTMLElement, options: Record<string, unknown>) => string
+      remove: (widgetId: string) => void
     }
   }
 }
 
 interface TurnstileProps {
+  action?: string
+  cData?: string
   siteKey: string
   onVerify: (token: string) => void
   onExpire?: () => void
@@ -35,42 +38,67 @@ interface TurnstileProps {
 
 export function Turnstile({
   siteKey,
+  action,
+  cData,
   onVerify,
   onExpire,
   className,
 }: TurnstileProps) {
   const ref = useRef<HTMLDivElement | null>(null)
+  const handleVerify = useEffectEvent(onVerify)
+  const handleExpire = useEffectEvent(() => onExpire?.())
 
   useEffect(() => {
+    let widgetId: string | undefined
     const render = () => {
       if (!ref.current || !window.turnstile) return
       try {
-        window.turnstile.render(ref.current, {
+        widgetId = window.turnstile.render(ref.current, {
           sitekey: siteKey,
-          callback: (token: string) => onVerify(token),
-          'error-callback': () => onExpire?.(),
-          'expired-callback': () => onExpire?.(),
+          ...(action && {
+            action,
+            cData,
+            appearance: 'interaction-only',
+            retry: 'never',
+            'timeout-callback': handleExpire,
+          }),
+          callback: (token: string) => handleVerify(token),
+          'error-callback': () => handleExpire(),
+          'expired-callback': () => handleExpire(),
         })
       } catch {
-        /* empty */
+        handleExpire()
       }
     }
 
+    const scriptId = 'cf-turnstile'
+    let script = document.querySelector(`#${scriptId}`)
+    const loadError = () => {
+      script?.remove()
+      handleExpire()
+    }
     if (window.turnstile) {
       render()
-      return
+    } else {
+      if (!script) {
+        const s = document.createElement('script')
+        s.id = scriptId
+        s.src =
+          'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+        s.async = true
+        s.defer = true
+        document.head.appendChild(s)
+        script = s
+      }
+      script.addEventListener('load', render)
+      script.addEventListener('error', loadError)
     }
-    const scriptId = 'cf-turnstile'
-    if (document.querySelector(`#${scriptId}`)) return
-    const s = document.createElement('script')
-    s.id = scriptId
-    s.src =
-      'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-    s.async = true
-    s.defer = true
-    s.onload = () => render()
-    document.head.appendChild(s)
-  }, [siteKey, onVerify, onExpire])
+    return () => {
+      script?.removeEventListener('load', render)
+      script?.removeEventListener('error', loadError)
+      if (widgetId) window.turnstile?.remove(widgetId)
+    }
+  }, [siteKey, action, cData])
 
   return <div ref={ref} className={className} />
 }

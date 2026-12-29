@@ -21,10 +21,11 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
+func setupRegistrationPostgres(t *testing.T) *gorm.DB {
+	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("set TEST_POSTGRES_DSN to run PostgreSQL default API token registration tests")
+		t.Skip("set TEST_POSTGRES_DSN to run PostgreSQL registration tests")
 	}
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	require.NoError(t, err)
@@ -75,6 +76,11 @@ func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
 	constant.GenerateDefaultToken = true
 	common.RegisterEnabled, common.PasswordRegisterEnabled = true, true
 	common.EmailVerificationEnabled, common.QuotaForNewUser = false, 0
+	return tx
+}
+
+func TestRegisterUsesConfiguredDefaultAPITokenGroupPostgres(t *testing.T) {
+	tx := setupRegistrationPostgres(t)
 	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"1":1,"2":0.5,"5":1,"4":2,"3":1}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupEnabledByJSONString(`{"1":true,"2":true,"5":false,"4":true,"3":true}`))
 	require.NoError(t, ratio_setting.UpdatePricingGroupOrderByJSONString(`["2","4","5","1","3"]`))

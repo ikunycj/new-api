@@ -97,7 +97,7 @@ func GetStatus(c *gin.Context) {
 		"wechat_qrcode":               common.WeChatAccountQRCodeImageURL,
 		"wechat_login":                common.WeChatAuthEnabled,
 		"server_address":              system_setting.ServerAddress,
-		"turnstile_check":             common.TurnstileCheckEnabled,
+		"turnstile_check":             common.TurnstileCheckEnabled && !common.TurnstileRepeatRegistrationEnabled,
 		"turnstile_site_key":          common.TurnstileSiteKey,
 		"quota_per_unit":              common.QuotaPerUnit,
 		// 同时返回币种显示开关和具体显示类型。
@@ -307,6 +307,18 @@ func GetHomePageContent(c *gin.Context) {
 }
 
 func SendEmailVerification(c *gin.Context) {
+	sendEmailVerification(c, common.EmailVerificationPurpose, 0)
+}
+
+func SendBindingEmailVerification(c *gin.Context) {
+	sendEmailVerification(c, emailBindingPurpose(c.GetInt("id")), c.GetInt("id"))
+}
+
+func emailBindingPurpose(userID int) string {
+	return "bind:" + strconv.Itoa(userID) + ":"
+}
+
+func sendEmailVerification(c *gin.Context, purpose string, excludeUserID int) {
 	email := model.NormalizeEmail(c.Query("email"))
 	if err := common.Validate.Var(email, "required,email"); err != nil {
 		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
@@ -349,12 +361,17 @@ func SendEmailVerification(c *gin.Context) {
 		}
 	}
 
-	if model.IsEmailAlreadyTaken(email) {
+	available, err := model.IsEmailAvailable(email, excludeUserID)
+	if err != nil {
+		common.ApiErrorI18n(c, i18n.MsgDatabaseError)
+		return
+	}
+	if !available {
 		common.ApiErrorI18n(c, i18n.MsgUserEmailAlreadyTaken)
 		return
 	}
 	code := common.GenerateVerificationCode(6)
-	if err := common.RegisterVerificationCodeWithKey(email, code, common.EmailVerificationPurpose); err != nil {
+	if err := common.RegisterVerificationCodeWithKey(email, code, purpose); err != nil {
 		abortVerificationStorageUnavailable(c, err)
 		return
 	}
@@ -367,7 +384,7 @@ func SendEmailVerification(c *gin.Context) {
 		"{{code}}", code,
 		"{{valid_minutes}}", strconv.Itoa(common.VerificationValidMinutes),
 	).Replace(common.EffectiveSMTPVerificationContent())
-	err := common.SendEmail(subject, email, content)
+	err = common.SendEmail(subject, email, content)
 	if err != nil {
 		common.ApiError(c, err)
 		return

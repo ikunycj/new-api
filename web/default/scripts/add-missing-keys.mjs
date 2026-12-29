@@ -4686,6 +4686,11 @@ for (const [locale, translations] of Object.entries(mainFooterTranslations)) {
 }
 
 const retiredKeys = new Set([
+  'Same-IP signup bonus window (minutes)',
+  'If another account registered from the same IP within this period, the new account receives no signup bonus. Set to 0 to disable this limit.',
+  'Enable Turnstile',
+  'Only enable for repeat signups from the same IP',
+  'Protect login and registration with Cloudflare Turnstile',
   '{{count}} models omitted from the chart due to missing token prices.',
   'Price-performance frontier',
   'May use your quota',
@@ -5571,6 +5576,366 @@ const translationCenterKeys = {
 for (const [locale, values] of Object.entries(translationCenterKeys)) {
   Object.assign(newKeys[locale], values)
 }
+
+Object.assign(newKeys['en'], {
+  'Same-IP detection window': 'Same-IP detection window',
+  'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.':
+    'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.',
+  'Enable Turnstile globally': 'Enable Turnstile globally',
+  'Enable Turnstile for repeat signups from the same IP':
+    'Enable Turnstile for repeat signups from the same IP',
+  'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.':
+    'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.',
+  'Disabling Turnstile does not affect the same-IP signup bonus limit.':
+    'Disabling Turnstile does not affect the same-IP signup bonus limit.',
+  'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.':
+    'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.',
+})
+Object.assign(newKeys['zh'], {
+  'Same-IP detection window': '同IP判定时间',
+  'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.':
+    '时间以分钟为单位。同一 IP 在此期间重复注册不赠送配额。填 0 关闭限制。',
+  'Enable Turnstile globally': '全局启用Turnstile',
+  'Enable Turnstile for repeat signups from the same IP':
+    '同IP重复注册启用Turnstile',
+  'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.':
+    '使用 Turnstile 保护登录、注册、找回密码、绑定邮箱和签到。',
+  'Disabling Turnstile does not affect the same-IP signup bonus limit.':
+    '禁用 Turnstile 不影响同 IP 注册赠额限制。',
+  'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.':
+    '同一 IP 在上述时间内已有注册记录时，仅在发送注册验证码和提交注册时验证。时间设为 0 时，两项验证均关闭。',
+})
+Object.assign(newKeys['zh-TW'], {
+  'Same-IP detection window': '同 IP 判定時間',
+  'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.':
+    '時間以分鐘為單位。同一 IP 在此期間重複註冊不贈送額度。填 0 關閉限制。',
+  'Enable Turnstile globally': '全域啟用 Turnstile',
+  'Enable Turnstile for repeat signups from the same IP':
+    '同 IP 重複註冊時啟用 Turnstile',
+  'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.':
+    '使用 Turnstile 保護登入、註冊、重設密碼、綁定電子郵件和簽到。',
+  'Disabling Turnstile does not affect the same-IP signup bonus limit.':
+    '停用 Turnstile 不影響同 IP 註冊贈額限制。',
+  'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.':
+    '同一 IP 在上述時間內已有註冊紀錄時，僅在傳送註冊驗證碼和提交註冊時驗證。時間設為 0 時，兩項驗證均關閉。',
+})
+Object.assign(newKeys['fr'], {
+  'Same-IP detection window':
+    'Période de détection des inscriptions depuis la même IP',
+  'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.':
+    'Indiquez la durée en minutes. Les inscriptions répétées depuis la même IP pendant cette période ne donnent droit à aucun bonus. Saisissez 0 pour désactiver la limite.',
+  'Enable Turnstile globally': 'Activer Turnstile partout',
+  'Enable Turnstile for repeat signups from the same IP':
+    'Activer Turnstile pour les réinscriptions depuis la même IP',
+  'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.':
+    'Turnstile protège la connexion, l’inscription, la récupération du mot de passe, l’association d’une adresse e-mail et le pointage quotidien.',
+  'Disabling Turnstile does not affect the same-IP signup bonus limit.':
+    'Désactiver Turnstile ne change pas la limite du bonus d’inscription par IP.',
+  'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.':
+    'Après une inscription depuis la même IP dans ce délai, seuls l’envoi du code et l’inscription sont vérifiés. La valeur 0 désactive ces deux contrôles.',
+})
+Object.assign(newKeys['ja'], {
+  'Same-IP detection window': '同一 IP の判定期間',
+  'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.':
+    '時間は分単位で入力してください。期間内に同じ IP から再登録した場合、登録ボーナスは付与されません。0 で制限を解除します。',
+  'Enable Turnstile globally': 'Turnstile を全体で有効にする',
+  'Enable Turnstile for repeat signups from the same IP':
+    '同じ IP からの再登録時に Turnstile を有効にする',
+  'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.':
+    'ログイン、登録、パスワードの再設定、メールアドレスの紐付け、毎日のチェックインを Turnstile で保護します。',
+  'Disabling Turnstile does not affect the same-IP signup bonus limit.':
+    'Turnstile を無効にしても、同じ IP からの登録ボーナスの制限は変わりません。',
+  'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.':
+    '指定時間内に同じ IP から登録があった場合、登録用コードの送信時と登録時のみ認証します。0 にすると両方の認証が無効になります。',
+})
+Object.assign(newKeys['ru'], {
+  'Same-IP detection window': 'Период проверки регистраций с одного IP',
+  'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.':
+    'Укажите время в минутах. При повторной регистрации с того же IP в этот период бонус не начисляется. Введите 0, чтобы отключить ограничение.',
+  'Enable Turnstile globally': 'Включить Turnstile везде',
+  'Enable Turnstile for repeat signups from the same IP':
+    'Включить Turnstile при повторной регистрации с того же IP',
+  'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.':
+    'Turnstile защищает вход, регистрацию, восстановление пароля, привязку почты и ежедневные отметки.',
+  'Disabling Turnstile does not affect the same-IP signup bonus limit.':
+    'Отключение Turnstile не влияет на ограничение бонуса за регистрацию с одного IP.',
+  'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.':
+    'Если за это время с того же IP уже зарегистрировались, проверка нужна только при отправке кода регистрации и самой регистрации. Значение 0 отключает обе проверки.',
+})
+Object.assign(newKeys['vi'], {
+  'Same-IP detection window': 'Khoảng thời gian kiểm tra cùng IP',
+  'Enter the time in minutes. Repeat signups from the same IP within this window receive no signup bonus. Set to 0 to disable the limit.':
+    'Nhập thời gian tính bằng phút. Đăng ký lại từ cùng IP trong khoảng thời gian này sẽ không nhận được thưởng. Nhập 0 để tắt giới hạn.',
+  'Enable Turnstile globally': 'Bật Turnstile toàn hệ thống',
+  'Enable Turnstile for repeat signups from the same IP':
+    'Bật Turnstile khi đăng ký lại từ cùng IP',
+  'Protect login, signup, password recovery, email binding and daily check-in with Turnstile.':
+    'Dùng Turnstile để bảo vệ đăng nhập, đăng ký, khôi phục mật khẩu, liên kết email và điểm danh hằng ngày.',
+  'Disabling Turnstile does not affect the same-IP signup bonus limit.':
+    'Tắt Turnstile không ảnh hưởng đến giới hạn thưởng đăng ký từ cùng IP.',
+  'Only check signup and verification email requests after a signup from the same IP within this window. Set to 0 to disable both checks.':
+    'Nếu IP này đã đăng ký trong khoảng thời gian trên, chỉ xác minh khi gửi mã đăng ký và khi tạo tài khoản. Đặt 0 để tắt cả hai bước xác minh.',
+})
+
+Object.assign(newKeys['en'], {
+  'Trial credit request submitted': 'Trial credit request submitted',
+  'Verification failed. Please try again.': 'Verification failed. Please try again.',
+  'Claim trial credit': 'Claim trial credit',
+  'Tickets and approvals': 'Tickets and approvals',
+  'New user trial credit': 'New user trial credit',
+  'Claim after verification': 'Claim after verification',
+  'Grant at signup': 'Grant at signup',
+  'Wallet claims always require email verification and a separate Turnstile check.': 'Wallet claims always require email verification and a separate Turnstile check.',
+  'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.': 'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.',
+  'Configured': 'Configured',
+  'New user trial credit request': 'New user trial credit request',
+  'Pending approval': 'Pending approval',
+  'Search by username, request ID or IP': 'Search by username, request ID or IP',
+  'All records': 'All records',
+  'Date range': 'Date range',
+  'All time': 'All time',
+  'All statuses': 'All statuses',
+  '{{n}} selected, total {{amount}}': '{{n}} selected, total {{amount}}',
+  'Batch reject': 'Batch reject',
+  'Batch approve': 'Batch approve',
+  'Application number': 'Application number',
+  'Applicant': 'Applicant',
+  'Request IP': 'Request IP',
+  'Submitted at': 'Submitted at',
+  'Previous request from this IP': 'Previous request from this IP',
+  'Trial credit': 'Trial credit',
+  'Reviewed by': 'Reviewed by',
+  'Reviewed at': 'Reviewed at',
+  'No records': 'No records',
+  'Minutes': 'Minutes',
+  'Rejection reason': 'Rejection reason',
+  'Approve request': 'Approve request',
+  'Reject request': 'Reject request',
+  'Request approved': 'Request approved',
+  'Request rejected': 'Request rejected',
+})
+Object.assign(newKeys['zh'], {
+  'Trial credit request submitted': '已提交体验额度申请',
+  'Verification failed. Please try again.': '验证未完成，请稍后重试。',
+  'Claim trial credit': '领取体验额度',
+  'Tickets and approvals': '工单与审批',
+  'New user trial credit': '新用户体验额度',
+  'Claim after verification': '验证后领取',
+  'Grant at signup': '注册时赠送',
+  'Wallet claims always require email verification and a separate Turnstile check.': '钱包领取需先验证邮箱，并单独完成一次 Turnstile 验证。',
+  'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.': '同一 IP 在此时间内有其他账号申请过体验额度时，后续申请需管理员审批。单位为分钟，填 0 关闭此项审批。',
+  'Configured': '已配置',
+  'New user trial credit request': '新用户体验额度申请',
+  'Pending approval': '待审批',
+  'Search by username, request ID or IP': '搜索用户名、申请编号或 IP',
+  'All records': '全部记录',
+  'Date range': '时间范围',
+  'All time': '全部时间',
+  'All statuses': '全部状态',
+  '{{n}} selected, total {{amount}}': '已选 {{n}} 项，共 {{amount}}',
+  'Batch reject': '批量拒绝',
+  'Batch approve': '批量通过',
+  'Application number': '申请编号',
+  'Applicant': '申请人',
+  'Request IP': '申请 IP',
+  'Submitted at': '申请时间',
+  'Previous request from this IP': '同 IP 上次申请',
+  'Trial credit': '体验额度',
+  'Reviewed by': '处理人',
+  'Reviewed at': '处理时间',
+  'No records': '暂无记录',
+  'Minutes': '分钟',
+  'Rejection reason': '拒绝原因',
+  'Approve request': '通过',
+  'Reject request': '拒绝',
+  'Request approved': '已通过',
+  'Request rejected': '已拒绝',
+})
+Object.assign(newKeys['zh-TW'], {
+  'Trial credit request submitted': '已提交體驗額度申請',
+  'Verification failed. Please try again.': '驗證未完成，請稍後重試。',
+  'Claim trial credit': '領取體驗額度',
+  'Tickets and approvals': '工單與審批',
+  'New user trial credit': '新使用者體驗額度',
+  'Claim after verification': '驗證後領取',
+  'Grant at signup': '註冊時贈送',
+  'Wallet claims always require email verification and a separate Turnstile check.': '錢包領取需先驗證信箱，並單獨完成一次 Turnstile 驗證。',
+  'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.': '同一 IP 在此時間內有其他帳號申請過體驗額度時，後續申請需管理員審批。單位為分鐘，填 0 關閉此項審批。',
+  'Configured': '已設定',
+  'New user trial credit request': '新使用者體驗額度申請',
+  'Pending approval': '待審批',
+  'Search by username, request ID or IP': '搜尋使用者名稱、申請編號或 IP',
+  'All records': '全部記錄',
+  'Date range': '時間範圍',
+  'All time': '全部時間',
+  'All statuses': '全部狀態',
+  '{{n}} selected, total {{amount}}': '已選 {{n}} 項，共 {{amount}}',
+  'Batch reject': '批次拒絕',
+  'Batch approve': '批次通過',
+  'Application number': '申請編號',
+  'Applicant': '申請人',
+  'Request IP': '申請 IP',
+  'Submitted at': '申請時間',
+  'Previous request from this IP': '同 IP 上次申請',
+  'Trial credit': '體驗額度',
+  'Reviewed by': '處理人',
+  'Reviewed at': '處理時間',
+  'No records': '暫無記錄',
+  'Minutes': '分鐘',
+  'Rejection reason': '拒絕原因',
+  'Approve request': '通過',
+  'Reject request': '拒絕',
+  'Request approved': '已通過',
+  'Request rejected': '已拒絕',
+})
+Object.assign(newKeys['fr'], {
+  'Trial credit request submitted': 'Demande de crédit d’essai envoyée',
+  'Verification failed. Please try again.': 'Échec de la vérification. Réessayez.',
+  'Claim trial credit': 'Obtenir le crédit d’essai',
+  'Tickets and approvals': 'Tickets et validations',
+  'New user trial credit': 'Crédit d’essai des nouveaux utilisateurs',
+  'Claim after verification': 'Retrait après vérification',
+  'Grant at signup': 'Attribution à l’inscription',
+  'Wallet claims always require email verification and a separate Turnstile check.': 'Le retrait depuis le portefeuille exige une adresse e-mail vérifiée et un contrôle Turnstile distinct.',
+  'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.': 'Les demandes répétées depuis la même IP pendant cette durée en minutes nécessitent une validation. Saisissez 0 pour la désactiver.',
+  'Configured': 'Configuré',
+  'New user trial credit request': 'Demande de crédit d’essai pour nouveau compte',
+  'Pending approval': 'En attente',
+  'Search by username, request ID or IP': 'Nom, numéro de demande ou IP',
+  'All records': 'Tous les dossiers',
+  'Date range': 'Période',
+  'All time': 'Toutes les dates',
+  'All statuses': 'Tous les statuts',
+  '{{n}} selected, total {{amount}}': '{{n}} sélectionnés, total {{amount}}',
+  'Batch reject': 'Refuser la sélection',
+  'Batch approve': 'Approuver la sélection',
+  'Application number': 'Numéro de demande',
+  'Applicant': 'Demandeur',
+  'Request IP': 'IP de la demande',
+  'Submitted at': 'Date de demande',
+  'Previous request from this IP': 'Demande précédente de cette IP',
+  'Trial credit': 'Crédit d’essai',
+  'Reviewed by': 'Traité par',
+  'Reviewed at': 'Date de traitement',
+  'No records': 'Aucun résultat',
+  'Minutes': 'Minutes',
+  'Rejection reason': 'Motif du refus',
+  'Approve request': 'Approuver',
+  'Reject request': 'Refuser',
+  'Request approved': 'Approuvée',
+  'Request rejected': 'Refusée',
+})
+Object.assign(newKeys['ru'], {
+  'Trial credit request submitted': 'Заявка на пробный кредит отправлена',
+  'Verification failed. Please try again.': 'Проверка не пройдена. Повторите попытку.',
+  'Claim trial credit': 'Получить пробный кредит',
+  'Tickets and approvals': 'Обращения и одобрения',
+  'New user trial credit': 'Пробный кредит для новых пользователей',
+  'Claim after verification': 'Получение после проверки',
+  'Grant at signup': 'Начисление при регистрации',
+  'Wallet claims always require email verification and a separate Turnstile check.': 'Для получения через кошелёк нужно подтвердить почту и отдельно пройти Turnstile.',
+  'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.': 'Повторные заявки с одного IP за этот период в минутах требуют одобрения администратора. Укажите 0 для отключения.',
+  'Configured': 'Настроено',
+  'New user trial credit request': 'Заявка на пробный кредит нового пользователя',
+  'Pending approval': 'На рассмотрении',
+  'Search by username, request ID or IP': 'Имя, номер заявки или IP',
+  'All records': 'Все записи',
+  'Date range': 'Период',
+  'All time': 'За всё время',
+  'All statuses': 'Все статусы',
+  '{{n}} selected, total {{amount}}': 'Выбрано {{n}}, итого {{amount}}',
+  'Batch reject': 'Отклонить выбранные',
+  'Batch approve': 'Одобрить выбранные',
+  'Application number': 'Номер заявки',
+  'Applicant': 'Заявитель',
+  'Request IP': 'IP заявки',
+  'Submitted at': 'Дата подачи',
+  'Previous request from this IP': 'Предыдущая заявка с этого IP',
+  'Trial credit': 'Пробный кредит',
+  'Reviewed by': 'Рассмотрел',
+  'Reviewed at': 'Дата решения',
+  'No records': 'Нет записей',
+  'Minutes': 'Минуты',
+  'Rejection reason': 'Причина отказа',
+  'Approve request': 'Одобрить',
+  'Reject request': 'Отклонить',
+  'Request approved': 'Одобрено',
+  'Request rejected': 'Отклонено',
+})
+Object.assign(newKeys['ja'], {
+  'Trial credit request submitted': 'お試しクレジットを申請しました',
+  'Verification failed. Please try again.': '認証に失敗しました。再試行してください。',
+  'Claim trial credit': 'お試し枠を受け取る',
+  'Tickets and approvals': 'チケットと承認',
+  'New user trial credit': '新規ユーザーのお試し枠',
+  'Claim after verification': '認証後に受け取る',
+  'Grant at signup': '登録時に付与',
+  'Wallet claims always require email verification and a separate Turnstile check.': 'ウォレットで受け取るにはメール認証と個別の Turnstile 認証が必要です。',
+  'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.': '指定した分数内の同一 IP からの再申請には管理者の承認が必要です。0 で無効になります。',
+  'Configured': '設定済み',
+  'New user trial credit request': '新規ユーザーのお試し枠申請',
+  'Pending approval': '承認待ち',
+  'Search by username, request ID or IP': 'ユーザー名、申請番号、IP で検索',
+  'All records': 'すべての記録',
+  'Date range': '期間',
+  'All time': '全期間',
+  'All statuses': '全ステータス',
+  '{{n}} selected, total {{amount}}': '{{n}} 件選択、合計 {{amount}}',
+  'Batch reject': '一括却下',
+  'Batch approve': '一括承認',
+  'Application number': '申請番号',
+  'Applicant': '申請者',
+  'Request IP': '申請 IP',
+  'Submitted at': '申請日時',
+  'Previous request from this IP': '同一 IP の前回申請',
+  'Trial credit': 'お試し枠',
+  'Reviewed by': '処理者',
+  'Reviewed at': '処理日時',
+  'No records': '記録なし',
+  'Minutes': '分',
+  'Rejection reason': '却下理由',
+  'Approve request': '承認',
+  'Reject request': '却下',
+  'Request approved': '承認済み',
+  'Request rejected': '却下済み',
+})
+Object.assign(newKeys['vi'], {
+  'Trial credit request submitted': 'Đã gửi yêu cầu nhận tín dụng dùng thử',
+  'Verification failed. Please try again.': 'Xác minh thất bại. Vui lòng thử lại.',
+  'Claim trial credit': 'Nhận tín dụng dùng thử',
+  'Tickets and approvals': 'Phiếu và phê duyệt',
+  'New user trial credit': 'Tín dụng dùng thử cho người dùng mới',
+  'Claim after verification': 'Nhận sau khi xác minh',
+  'Grant at signup': 'Tặng khi đăng ký',
+  'Wallet claims always require email verification and a separate Turnstile check.': 'Để nhận trong ví, cần xác minh email và thực hiện Turnstile riêng.',
+  'Repeat requests from the same IP within this many minutes require admin approval. Set to 0 to disable review.': 'Yêu cầu lặp lại từ cùng IP trong số phút này cần quản trị viên duyệt. Nhập 0 để tắt.',
+  'Configured': 'Đã cấu hình',
+  'New user trial credit request': 'Yêu cầu tín dụng dùng thử của người dùng mới',
+  'Pending approval': 'Chờ duyệt',
+  'Search by username, request ID or IP': 'Tìm tên người dùng, mã yêu cầu hoặc IP',
+  'All records': 'Tất cả bản ghi',
+  'Date range': 'Khoảng thời gian',
+  'All time': 'Mọi lúc',
+  'All statuses': 'Mọi trạng thái',
+  '{{n}} selected, total {{amount}}': 'Đã chọn {{n}}, tổng {{amount}}',
+  'Batch reject': 'Từ chối hàng loạt',
+  'Batch approve': 'Duyệt hàng loạt',
+  'Application number': 'Mã yêu cầu',
+  'Applicant': 'Người yêu cầu',
+  'Request IP': 'IP yêu cầu',
+  'Submitted at': 'Thời gian gửi',
+  'Previous request from this IP': 'Lần gửi trước từ IP này',
+  'Trial credit': 'Tín dụng dùng thử',
+  'Reviewed by': 'Người xử lý',
+  'Reviewed at': 'Thời gian xử lý',
+  'No records': 'Không có bản ghi',
+  'Minutes': 'Phút',
+  'Rejection reason': 'Lý do từ chối',
+  'Approve request': 'Duyệt',
+  'Reject request': 'Từ chối',
+  'Request approved': 'Đã duyệt',
+  'Request rejected': 'Đã từ chối',
+})
 
 const onlyKeysArgIndex = process.argv.indexOf('--only')
 const onlyKeys =

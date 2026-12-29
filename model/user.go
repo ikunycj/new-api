@@ -79,6 +79,10 @@ type User struct {
 	LastUsedIP        string                     `json:"last_used_ip,omitempty" gorm:"column:last_used_ip;type:varchar(45)"`
 	OnboardingVersion *int                       `json:"-" gorm:"column:onboarding_version;type:int"`
 	AdminPermissions  map[string]map[string]bool `json:"admin_permissions,omitempty" gorm:"-:all"`
+
+	EmailVerificationID           string `json:"-" gorm:"type:varchar(32)"`
+	trialQuota                    int
+	RegistrationTurnstileVerified bool `json:"-" gorm:"-:all"`
 }
 
 func (user *User) BeforeCreate(_ *gorm.DB) error {
@@ -544,7 +548,11 @@ func BindEmailToUser(user *User, email string) error {
 				return err
 			}
 			user.Email = email
-			return user.UpdateWithTx(tx, false)
+			if err := user.UpdateWithTx(tx, false); err != nil {
+				return err
+			}
+			user.EmailVerificationID = common.GetUUID()
+			return tx.Model(&User{}).Where("id = ?", user.Id).Update("email_verification_id", user.EmailVerificationID).Error
 		})
 	}); err != nil {
 		return err
@@ -625,14 +633,51 @@ func (user *User) InsertWithTx(tx *gorm.DB, inviterId int) error {
 		if err := tx.Create(user).Error; err != nil {
 			return err
 		}
+		if user.trialQuota > 0 {
+			if err := tx.Create(&TrialQuotaClaim{UserID: user.Id, Amount: user.trialQuota}).Error; err != nil {
+				return err
+			}
+		}
 		return initializeAffiliateUserWithTx(tx, user, inviterId, true)
 	})
+}
+
+var ErrRegistrationTurnstileRequired = errors.New("registration requires Turnstile verification")
+
+func IsRepeatRegistration(ip string) (bool, error) {
+	common.OptionMapRWMutex.RLock()
+	minutes := newUserQuotaIPWindowMinutes
+	common.OptionMapRWMutex.RUnlock()
+	if minutes == 0 {
+		return false, nil
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return true, nil
+	}
+	return hasRecentRegistration(DB, addr.WithZone("").Unmap().String(), minutes)
+}
+
+func hasRecentRegistration(tx *gorm.DB, ip string, minutes int64) (bool, error) {
+	cutoff := common.GetTimestamp() - minutes*60
+	var recentUser User
+	result := tx.Unscoped().Select("id").
+		Where("created_ip = ? AND created_at > ? AND onboarding_version IS NOT NULL", ip, cutoff).
+		Limit(1).Find(&recentUser)
+	return result.RowsAffected > 0, result.Error
 }
 
 func (user *User) setInitialQuotaWithTx(tx *gorm.DB) error {
 	common.OptionMapRWMutex.RLock()
 	user.Quota = common.QuotaForNewUser
+	user.trialQuota = 0
+	if trialQuotaClaimEnabled && user.OnboardingVersion != nil {
+		user.trialQuota, user.Quota = user.Quota, 0
+	}
 	minutes := newUserQuotaIPWindowMinutes
+	// Password registration can require a challenge even when the bonus is zero.
+	checkTurnstile := common.TurnstileCheckEnabled && common.TurnstileRepeatRegistrationEnabled &&
+		user.Password != "" && !user.RegistrationTurnstileVerified
 	common.OptionMapRWMutex.RUnlock()
 
 	// Only self-registered accounts are enrolled in onboarding.
@@ -643,10 +688,13 @@ func (user *User) setInitialQuotaWithTx(tx *gorm.DB) error {
 	if err == nil {
 		user.CreatedIP = ip.WithZone("").Unmap().String()
 	}
-	if minutes == 0 || user.Quota <= 0 {
+	if minutes == 0 || (user.Quota <= 0 && !checkTurnstile) {
 		return nil
 	}
 	if err != nil {
+		if checkTurnstile {
+			return ErrRegistrationTurnstileRequired
+		}
 		user.Quota = 0
 		return nil
 	}
@@ -657,15 +705,15 @@ func (user *User) setInitialQuotaWithTx(tx *gorm.DB) error {
 		registrationIPLockNamespace, user.CreatedIP).Error; err != nil {
 		return err
 	}
-	cutoff := common.GetTimestamp() - minutes*60
-	var recentUser User
-	result := tx.Unscoped().Select("id").
-		Where("created_ip = ? AND created_at > ? AND onboarding_version IS NOT NULL", user.CreatedIP, cutoff).
-		Limit(1).Find(&recentUser)
-	if result.Error != nil {
-		return result.Error
+	// The IP may have registered between the HTTP check and this transaction.
+	repeat, err := hasRecentRegistration(tx, user.CreatedIP, minutes)
+	if err != nil {
+		return err
 	}
-	if result.RowsAffected > 0 {
+	if repeat {
+		if checkTurnstile {
+			return ErrRegistrationTurnstileRequired
+		}
 		user.Quota = 0
 	}
 	return nil
@@ -705,6 +753,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		return ErrUsernameEmpty
 	}
 	if err = tx.Model(&current).Omit(
+		"email_verification_id",
 		"role", // Role/membership changes are applied together by SetUserRoleWithTx.
 		"quota", "used_quota", "request_count",
 		"created_at", "created_ip",
@@ -780,7 +829,11 @@ func (user *User) ClearBinding(bindingType string) error {
 		return errors.New("invalid binding type")
 	}
 
-	if err := DB.Model(&User{}).Where("id = ?", user.Id).Update(column, "").Error; err != nil {
+	updates := map[string]any{column: ""}
+	if bindingType == "email" {
+		updates["email_verification_id"] = ""
+	}
+	if err := DB.Model(&User{}).Where("id = ?", user.Id).Updates(updates).Error; err != nil {
 		return err
 	}
 

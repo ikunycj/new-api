@@ -138,6 +138,10 @@ export function SidebarModulesSection({
         title: t('Models'),
         description: t('Manage catalog visibility and pricing.'),
       },
+      tickets: {
+        title: t('Tickets and approvals'),
+        description: t('New user trial credit request'),
+      },
       redemption: {
         title: t('Redeem codes'),
         description: t('Create and review invite or credit codes.'),

@@ -24,6 +24,12 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/status", controller.GetStatus)
 		apiRouter.GET("/announcements", controller.GetAnnouncements)
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
+		apiRouter.GET("/admin/tickets", middleware.AdminAuth(), controller.ListTickets)
+		apiRouter.POST("/admin/tickets/:id/decision", middleware.AdminAuth(), anonymousRequestBodyLimit, controller.DecideTicket)
+		trial := apiRouter.Group("/user/trial-quota", middleware.UserSessionAuth(), middleware.DisableCache())
+		trial.GET("", controller.GetTrialQuota)
+		trial.POST("/challenge", middleware.CriticalRateLimit(), controller.CreateTrialChallenge)
+		trial.POST("/claim", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ClaimTrialQuota)
 		apiRouter.GET("/admin/console", middleware.AdminAuth(), controller.GetAdminConsole)
 		apiRouter.GET("/admin/realtime", middleware.AdminAuth(), controller.GetAdminConsoleRealtime)
 		apiRouter.GET("/admin/system-load", middleware.AdminAuth(), controller.GetAdminConsoleSystemLoad)
@@ -46,13 +52,14 @@ func SetApiRouter(router *gin.Engine) {
 			perfMetricsRoute.GET("", controller.GetPerfMetrics)
 		}
 		apiRouter.GET("/rankings", middleware.HeaderNavModuleAuth("rankings"), controller.GetRankings)
-		apiRouter.GET("/verification", middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), controller.SendEmailVerification)
+		apiRouter.GET("/verification", middleware.EmailVerificationRateLimit(), middleware.RegistrationTurnstileCheck(), controller.SendEmailVerification)
 		apiRouter.GET("/reset_password", middleware.CriticalRateLimit(), middleware.TurnstileCheck(), controller.SendPasswordResetEmail)
 		apiRouter.POST("/user/reset", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.ResetPassword)
 		// OAuth routes - specific routes must come before :provider wildcard
 		apiRouter.GET("/oauth/state", middleware.CriticalRateLimit(), controller.GenerateOAuthCode)
 		apiRouter.GET("/oauth/start/:provider", middleware.CriticalRateLimit(), controller.StartOAuthLogin)
-		apiRouter.POST("/oauth/email/bind", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.EmailBind)
+		apiRouter.GET("/oauth/email/verification", middleware.UserSessionAuth(), middleware.EmailVerificationRateLimit(), middleware.TurnstileCheck(), controller.SendBindingEmailVerification)
+		apiRouter.POST("/oauth/email/bind", middleware.UserSessionAuth(), middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.EmailBind)
 		// Non-standard OAuth (WeChat, Telegram) - keep original routes
 		apiRouter.GET("/oauth/wechat", middleware.CriticalRateLimit(), controller.WeChatAuth)
 		apiRouter.POST("/oauth/wechat/bind", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.WeChatBind)
@@ -74,7 +81,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		userRoute := apiRouter.Group("/user")
 		{
-			userRoute.POST("/register", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Register)
+			userRoute.POST("/register", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, middleware.RegistrationTurnstileCheck(), controller.Register)
 			userRoute.POST("/login", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, middleware.TurnstileCheck(), controller.Login)
 			userRoute.POST("/login/2fa", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.Verify2FALogin)
 			userRoute.POST("/passkey/login/begin", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.PasskeyLoginBegin)

@@ -80,7 +80,6 @@
   "Fixed retries set the number of attempts after the first failure. Follow channels adds the available channel count to the sum of their retries. API keys no longer override the group retry budget.": "Fixed retries set the number of attempts after the first failure. Follow channels adds the available channel count to the sum of their retries. API keys no longer override the group retry budget.",
   "Group information, routing strategy and monitoring": "Group information, routing strategy and monitoring",
   "Higher values appear first in the wallet and admin lists. Ties are sorted by descending ID.": "Higher values appear first in the wallet and admin lists. Ties are sorted by descending ID.",
-  "If another account registered from the same IP within this period, the new account receives no signup bonus. Set to 0 to disable this limit.": "If another account registered from the same IP within this period, the new account receives no signup bonus. Set to 0 to disable this limit.",
   "Leave blank for no limit. The maximum multiplier does not apply to per-request channels. Daily cache hit and latest TTFT limits are skipped when data is unavailable.": "Leave blank for no limit. The maximum multiplier does not apply to per-request channels. Daily cache hit and latest TTFT limits are skipped when data is unavailable.",
   "Maximum concurrency defaults to 1,000.": "Maximum concurrency defaults to 1,000.",
   "Most likely model in the last fingerprint test": "Most likely model in the last fingerprint test",

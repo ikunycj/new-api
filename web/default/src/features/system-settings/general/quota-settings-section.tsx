@@ -18,7 +18,6 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
-import i18next from 'i18next'
 import { useMemo, type ChangeEvent } from 'react'
 import type { Resolver } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -54,19 +53,8 @@ import { SettingsSection } from '../components/settings-section'
 import { useSettingsForm } from '../hooks/use-settings-form'
 import { useUpdateOption } from '../hooks/use-update-option'
 
-const maxIPWindowMinutes = 2_147_483_647
-const invalidIPWindowMessage = () =>
-  i18next.t('Enter a whole number of minutes between 0 and {{max}}', {
-    max: maxIPWindowMinutes,
-  })
-
 const quotaSchema = z.object({
-  QuotaForNewUser: z.coerce.number().min(0),
-  NewUserQuotaIPWindowMinutes: z
-    .number({ error: invalidIPWindowMessage })
-    .int({ error: invalidIPWindowMessage })
-    .min(0, { error: invalidIPWindowMessage })
-    .max(maxIPWindowMinutes, { error: invalidIPWindowMessage }),
+  QuotaForNewUser: z.coerce.number().int().min(0).max(2147483647),
   DefaultAPITokenGroup: z.string(),
   PreConsumedQuota: z.coerce.number().min(0),
   quota_setting: z.object({
@@ -180,34 +168,6 @@ export function QuotaSettingsSection({
                       {
                         formattedQuota: formatQuotaInputValue(field.value),
                       }
-                    )}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name='NewUserQuotaIPWindowMinutes'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>
-                    {t('Same-IP signup bonus window (minutes)')}
-                  </FormLabel>
-                  <FormControl>
-                    <Input
-                      {...field}
-                      className='max-w-40'
-                      type='number'
-                      min={0}
-                      max={maxIPWindowMinutes}
-                      onChange={handleNumberChange(field.onChange)}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    {t(
-                      'If another account registered from the same IP within this period, the new account receives no signup bonus. Set to 0 to disable this limit.'
                     )}
                   </FormDescription>
                   <FormMessage />
