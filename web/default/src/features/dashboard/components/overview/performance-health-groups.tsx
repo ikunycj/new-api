@@ -35,6 +35,11 @@ import { toast } from 'sonner'
 import { GroupTags } from '@/components/group-tags'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { getLatestGroupIQTest } from '@/features/channel-monitors/api'
 import { GroupIQTestButton } from '@/features/channel-monitors/components/group-iq-test-button'
 import { GroupTestButton } from '@/features/channel-monitors/components/group-test-button'
@@ -148,41 +153,30 @@ export function PerformanceHealthGroups(props: PerformanceHealthGroupsProps) {
 }
 
 function GroupDescription({ remark }: { remark: string }) {
-  const { t } = useTranslation()
-  const [expanded, setExpanded] = useState(false)
   const [truncated, setTruncated] = useState(false)
   const measure = useCallback((text: HTMLSpanElement | null) => {
-    if (!text || !text.parentElement) return
-    const row = text.parentElement
+    if (!text) return
     const observer = new ResizeObserver(() => {
-      setTruncated(text.scrollWidth > row.clientWidth)
+      setTruncated(text.scrollWidth > text.clientWidth)
     })
-    observer.observe(row)
     observer.observe(text)
     return () => observer.disconnect()
   }, [])
 
   return (
-    <div className='text-foreground/80 mt-2.5 flex min-w-0 items-end gap-1.5 text-[13px] leading-5'>
-      <span
-        ref={expanded ? undefined : measure}
-        className={
-          expanded ? 'min-w-0 wrap-anywhere whitespace-pre-wrap' : 'truncate'
-        }
+    <Tooltip disabled={!truncated}>
+      <TooltipTrigger
+        delay={0}
+        render={<span ref={measure} />}
+        tabIndex={truncated ? 0 : undefined}
+        className='text-muted-foreground mt-2.5 block cursor-default truncate text-xs'
       >
         {remark}
-      </span>
-      {(truncated || expanded) && (
-        <button
-          type='button'
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-          className='text-primary ms-auto shrink-0 rounded text-xs leading-5 hover:underline'
-        >
-          {expanded ? t('Collapse') : t('Expand')}
-        </button>
-      )}
-    </div>
+      </TooltipTrigger>
+      <TooltipContent className='wrap-anywhere whitespace-pre-wrap'>
+        {remark}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

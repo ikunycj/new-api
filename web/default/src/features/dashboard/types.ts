@@ -43,6 +43,10 @@ export interface QuotaDataItem {
   channel_name?: string
   created_at: number
   token_used?: number
+  input_tokens?: number
+  output_tokens?: number
+  cache_read_tokens?: number
+  failed?: number
   count?: number
   quota?: number
 }

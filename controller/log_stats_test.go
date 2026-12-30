@@ -13,6 +13,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUserInFlightRatesPostgres(t *testing.T) {
+	now := time.Now()
+	tx := setupChannelPageMetricsDB(t, now)
+	require.NoError(t, tx.Create(&[]model.Log{
+		{UserId: 7, Type: model.LogTypeConsume, CreatedAt: now.Unix(), PromptTokens: 12, CompletionTokens: 5},
+		{UserId: 7, Type: model.LogTypeConsume, CreatedAt: now.Unix() - 60, PromptTokens: 100},
+		{UserId: 8, Type: model.LogTypeConsume, CreatedAt: now.Unix(), PromptTokens: 200},
+		{UserId: 7, Type: model.LogTypeError, CreatedAt: now.Unix()},
+		{UserId: 7, Type: model.LogTypeConsume, CreatedAt: now.Unix(), EventID: "task:settle:job"},
+		{UserId: 7, Type: model.LogTypeConsume, CreatedAt: now.Unix(), EventID: "fee:violation:job"},
+	}).Error)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set("id", 7)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/user/self/in-flight?user_id=8", nil)
+	GetUserInFlight(c)
+	var response struct {
+		Success bool
+		Data    map[string]any
+	}
+	require.NoError(t, common.Unmarshal(w.Body.Bytes(), &response))
+	require.True(t, response.Success)
+	assert.Contains(t, response.Data, "in_flight")
+	assert.Equal(t, 1.0, response.Data["rpm"])
+	assert.Equal(t, 17.0, response.Data["tpm"])
+}
+
 func TestLogStatRequestFiltersAndCoveragePostgres(t *testing.T) {
 	// The fixture starts collection an hour before the supplied time.
 	tx := setupChannelPageMetricsDB(t, time.Unix(7200, 0))

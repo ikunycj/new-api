@@ -65,7 +65,11 @@ psql -X -d "$LOG_DB" -v cutover="$CUTOVER" -v apply=on -f scripts/migrate-usage-
 
 脚本同时更新 `usage_events.pricing_group_id` 和 `pricing_group`，按原发布快照重建受影响的刻钟流量和分钟缓存。逐刻钟核对请求数、输入输出 Token 和消费额度，逐分钟核对缓存请求、命中和输入、读取、写入 Token。差异会使事务回滚。重建后仅增加 `revision`，不推进时间边界或替换快照。核对结果后继续执行[用量切换](database-usage-design.md#存量环境一次性切换)，期间保持停写。
 
-### 个人控制台的今日余额消耗
+### 个人控制台用量概览
+
+个人概览沿用浏览器当天的起止时间。带 `include_balance_usage=true` 的 `GET /api/data/self` 按已发布的小时数据返回成功数 `count`、失败数 `failed`、输入 `input_tokens`、输出 `output_tokens` 和缓存读取 `cache_read_tokens`。今日请求数为成功与失败之和，成功率以两者之和为分母。今日总用量为输入与输出之和，缓存读取单列展示，不重复累加。没有有效缓存样本时显示 `--`。
+
+页面在前台时每 5 秒请求一次 `GET /api/user/self/in-flight`。并发来自当前用户所有密钥的活动请求。TPM 和 RPM 取该用户最近 60 秒消费明细中的输入加输出 Token 数和成功请求数，排除补扣与违规费。并发降级时仍可显示速率，速率查询失败时保留并发并省略速率字段。
 
 `GET /api/data/self` 带上 `include_balance_usage=true` 时，[个人用量查询](../../model/usedata.go)在小时图的同一发布快照中读取个人钱包数据。原有 `data` 中的调用量和 Token 仍包含订阅用量。`balance_usage.wallet_quota` 为客户钱包扣款减去区间内的钱包退款，单位为内部额度。尚未发布、日志详情缺失或任务资金来源无法判断时，省略 `balance_usage`。
 

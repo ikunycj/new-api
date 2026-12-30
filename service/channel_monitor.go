@@ -430,6 +430,7 @@ func runChannelMonitorCheck(parent context.Context, monitor *model.ChannelMonito
 	checkedAt := common.GetTimestamp()
 	result := &model.ChannelMonitorHistory{
 		MonitorId: monitor.Id,
+		TestModel: monitor.TestModel,
 		CheckedAt: checkedAt,
 	}
 	if probe == nil {

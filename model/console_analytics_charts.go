@@ -28,7 +28,7 @@ func GetConsoleQuotaDates(ctx context.Context, start, endInclusive int64, byUser
 				rows = []*QuotaData{}
 				return nil
 			}
-			rows, err = hourlyUsage(tx, start, end, "user_id,model_name,use_group,channel_id", ids)
+			rows, err = hourlyUsage(tx, start, end, "user_id,model_name,use_group,channel_id", ids, false)
 		} else {
 			rows, err = readConsoleQuotaDates(tx, start, end, byUser)
 		}
@@ -45,9 +45,9 @@ func GetConsoleQuotaDates(ctx context.Context, start, endInclusive int64, byUser
 
 func readConsoleQuotaDates(tx *gorm.DB, start, end int64, byUser bool) ([]*QuotaData, error) {
 	if byUser {
-		return hourlyUsage(tx, start, end, "user_id", nil)
+		return hourlyUsage(tx, start, end, "user_id", nil, false)
 	}
-	return hourlyUsage(tx, start, end, "model_name,use_group,channel_id", nil)
+	return hourlyUsage(tx, start, end, "model_name,use_group,channel_id", nil, false)
 }
 
 func GetConsoleCacheTrend(ctx context.Context, filters LogCacheTrendFilters) ([]LogCacheTrendPoint, error) {

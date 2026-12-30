@@ -20,6 +20,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '@/components/ui/badge'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 import type { ChannelMonitorResult, ChannelMonitorStatus } from '../types'
@@ -81,10 +86,10 @@ export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
           title = result.success ? t('Success') : t('Failed')
           if (result.latency_ms > 0) title += ` · ${result.latency_ms} ms`
         }
-        return (
+        const bar = (
           <span
             key={result?.id ?? `empty-${index}`}
-            title={title}
+            title={card && result ? undefined : title}
             className={cn(
               'w-full rounded-[2px]',
               !result && 'bg-muted h-2',
@@ -100,6 +105,23 @@ export function MonitorHistoryBars(props: MonitorHistoryBarsProps) {
               card && result && !result.success && 'h-full bg-[#dc594e]'
             )}
           />
+        )
+        if (!card || !result) return bar
+
+        const model = result.test_model ?? t('Unknown')
+        return (
+          <Tooltip key={result.id} disableHoverablePopup>
+            <TooltipTrigger
+              render={bar}
+              aria-label={`${title} · ${t('Test model')} · ${model}`}
+            />
+            <TooltipContent className='flex-col items-start gap-0.5'>
+              <span className='wrap-anywhere'>
+                {t('Test model')} · {model}
+              </span>
+              <span>{title}</span>
+            </TooltipContent>
+          </Tooltip>
         )
       })}
     </div>

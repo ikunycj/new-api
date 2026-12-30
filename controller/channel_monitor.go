@@ -37,6 +37,7 @@ type channelMonitorUpdateRequest struct {
 
 type channelMonitorResultResponse struct {
 	Id           int64  `json:"id"`
+	TestModel    string `json:"test_model,omitempty"`
 	Success      bool   `json:"success"`
 	LatencyMs    int    `json:"latency_ms"`
 	StatusCode   int    `json:"status_code"`
@@ -98,6 +99,7 @@ type groupStatusTestResultResponse struct {
 func channelMonitorResultToResponse(result *model.ChannelMonitorHistory, includeError bool) channelMonitorResultResponse {
 	response := channelMonitorResultResponse{
 		Id:         result.Id,
+		TestModel:  result.TestModel,
 		Success:    result.Success,
 		LatencyMs:  result.LatencyMs,
 		StatusCode: result.StatusCode,

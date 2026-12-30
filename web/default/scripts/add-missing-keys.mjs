@@ -5,6 +5,7 @@ const LOCALES_DIR = path.resolve('src/i18n/locales')
 
 const newKeys = {
   en: {
+    'Live statistics': 'Live statistics',
     '5-hour limit': '5-hour limit',
     '7-day limit': '7-day limit',
     'Resets {{time}}': 'Resets {{time}}',
@@ -235,6 +236,7 @@ const newKeys = {
     'Result not retained; run again': 'Result not retained; run again',
   },
   zh: {
+    'Live statistics': '实时统计',
     '5-hour limit': '5 小时限额',
     '7-day limit': '7 天限额',
     'Resets {{time}}': '{{time}} 重置',
@@ -459,6 +461,7 @@ const newKeys = {
     'Result not retained; run again': '结果未保留，请重新测试',
   },
   fr: {
+    'Live statistics': 'Statistiques en direct',
     '5-hour limit': 'Limite sur 5 heures',
     '7-day limit': 'Limite sur 7 jours',
     'Resets {{time}}': 'Réinitialisation le {{time}}',
@@ -687,6 +690,7 @@ const newKeys = {
       'Résultat non conservé ; relancez le test',
   },
   ja: {
+    'Live statistics': 'リアルタイム統計',
     '5-hour limit': '5 時間の上限',
     '7-day limit': '7 日間の上限',
     'Resets {{time}}': '{{time}} にリセット',
@@ -908,6 +912,7 @@ const newKeys = {
       '結果を保持できませんでした。もう一度実行してください',
   },
   ru: {
+    'Live statistics': 'Статистика в реальном времени',
     '5-hour limit': 'Лимит на 5 часов',
     '7-day limit': 'Лимит на 7 дней',
     'Resets {{time}}': 'Сброс {{time}}',
@@ -1354,6 +1359,7 @@ const newKeys = {
     'Result not retained; run again': 'Kết quả không được lưu; hãy chạy lại',
   },
   'zh-TW': {
+    'Live statistics': '即時統計',
     '5-hour limit': '5 小時限額',
     '7-day limit': '7 天限額',
     'Resets {{time}}': '{{time}} 重設',

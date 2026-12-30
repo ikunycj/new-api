@@ -586,17 +586,23 @@ func GetSelf(c *gin.Context) {
 	return
 }
 
-// GetUserInFlight returns the authenticated user's active relay requests.
+// GetUserInFlight returns the authenticated user's active requests and rolling rates.
 // The user ID is always taken from the auth context; callers cannot query
 // another user's activity by supplying an ID.
 func GetUserInFlight(c *gin.Context) {
-	count, degraded := service.GetUserInFlightRequests(
-		common.GetContextKeyInt(c, constant.ContextKeyUserId),
-	)
-	common.ApiSuccess(c, gin.H{
+	userID := common.GetContextKeyInt(c, constant.ContextKeyUserId)
+	count, degraded := service.GetUserInFlightRequests(userID)
+	data := gin.H{
 		"in_flight": count,
 		"degraded":  degraded,
-	})
+	}
+	rates, err := model.GetUserLogRates(c.Request.Context(), userID)
+	if err != nil {
+		logger.LogError(c, "failed to query user request rates: "+err.Error())
+	} else {
+		data["rpm"], data["tpm"] = rates.RPM, rates.TPM
+	}
+	common.ApiSuccess(c, data)
 }
 
 func CompleteOnboarding(c *gin.Context) {

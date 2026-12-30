@@ -8,6 +8,32 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUserOverviewIncludesFailureOnlyBuckets(t *testing.T) {
+	setupConsoleSources(t, true)
+	start := usageTestDay()
+	for _, log := range []Log{
+		{UserId: 7, Type: LogTypeConsume, CreatedAt: start, PromptTokens: 30, CompletionTokens: 6, CacheStatsAvailable: true, InputTokensTotal: 30, CacheReadTokens: 11},
+		{UserId: 7, Type: LogTypeError, CreatedAt: start + 3600},
+		{UserId: 8, Type: LogTypeError, CreatedAt: start + 3600},
+	} {
+		seedUsage(t, log, UsageCustomer, "node", 1)
+	}
+	_, err := RunConsoleRollup(t.Context(), start+3900)
+	require.NoError(t, err)
+	rows, _, err := GetUserQuotaUsage(t.Context(), 7, start, start+3899, true)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, 1, rows[0].Count)
+	assert.EqualValues(t, 30, rows[0].InputTokens)
+	assert.EqualValues(t, 6, rows[0].OutputTokens)
+	assert.Equal(t, 36, rows[0].TokenUsed)
+	require.NotNil(t, rows[0].CacheReadTokens)
+	assert.EqualValues(t, 11, *rows[0].CacheReadTokens)
+	assert.Zero(t, rows[1].Count)
+	assert.EqualValues(t, 1, rows[1].Failed)
+	assert.Nil(t, rows[1].CacheReadTokens)
+}
+
 func TestUserBalanceUsagePublishedWalletOnly(t *testing.T) {
 	setupConsoleSources(t, true)
 	previous := operation_setting.USDExchangeRate

@@ -84,6 +84,7 @@ type ChannelMonitor struct {
 type ChannelMonitorHistory struct {
 	Id           int64  `json:"id"`
 	MonitorId    int    `json:"monitor_id" gorm:"index:idx_channel_monitor_history,priority:1;not null"`
+	TestModel    string `json:"test_model,omitempty" gorm:"size:200"`
 	Success      bool   `json:"success" gorm:"not null"`
 	LatencyMs    int    `json:"latency_ms" gorm:"not null"`
 	StatusCode   int    `json:"status_code" gorm:"not null"`

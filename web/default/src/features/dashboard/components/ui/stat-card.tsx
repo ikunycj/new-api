@@ -42,7 +42,7 @@ interface StatCardProps {
   title: string
   value: string | number
   valueSuffix?: ReactNode
-  description: string
+  description: ReactNode
   icon: LucideIcon
   sparkline?: number[]
   sparklineVariant?: StatCardSparklineVariant
@@ -282,8 +282,10 @@ export function StatCard(props: StatCardProps) {
         </div>
         <p
           className={cn(
-            'text-muted-foreground/60 line-clamp-1 text-[11px] leading-relaxed sm:text-xs',
-            props.compactMobile && 'hidden sm:block'
+            'text-muted-foreground flex flex-wrap gap-x-3 text-[11px] leading-relaxed tabular-nums sm:text-xs',
+            typeof props.description === 'string' &&
+              props.compactMobile &&
+              'hidden sm:line-clamp-1'
           )}
         >
           {props.description}

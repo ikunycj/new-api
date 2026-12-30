@@ -57,18 +57,10 @@ export async function getUserQuotaDates(
   return res.data
 }
 
-export async function getUserQuotaSummary() {
-  const res = await api.get<{
-    success: boolean
-    data?: { total_requests: number; total_tokens: number }
-  }>('/api/data/self/summary', { skipErrorHandler: true })
-  return res.data
-}
-
 export async function getUserInFlight() {
   const res = await api.get<{
     success: boolean
-    data?: { in_flight: number; degraded: boolean }
+    data?: { in_flight: number; degraded: boolean; tpm?: number; rpm?: number }
   }>('/api/user/self/in-flight', { skipErrorHandler: true })
   return res.data
 }

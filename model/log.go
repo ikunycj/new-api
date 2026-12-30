@@ -711,6 +711,25 @@ type LogStatFilters struct {
 // Settlements and violation fees change the amount consumed without a new call.
 const logRequestCondition = "logs.event_id NOT LIKE '" + TaskSettlementEventPrefix + "%' AND logs.event_id NOT LIKE '" + violationFeeEventPrefix + "%'"
 
+type LogRates struct {
+	RPM int `json:"rpm" gorm:"column:rpm"`
+	TPM int `json:"tpm" gorm:"column:tpm"`
+}
+
+func recentLogRates(consumption *gorm.DB) (LogRates, error) {
+	var rates LogRates
+	now := time.Now().Unix()
+	err := consumption.Where("created_at >= ? AND created_at < ?", now-59, now+1).
+		Where(logRequestCondition).
+		Select("COUNT(*) AS rpm, COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0) AS tpm").
+		Scan(&rates).Error
+	return rates, err
+}
+
+func GetUserLogRates(ctx context.Context, userID int) (LogRates, error) {
+	return recentLogRates(LOG_DB.WithContext(ctx).Table("logs").Where("type = ? AND user_id = ?", LogTypeConsume, userID))
+}
+
 // Consumption cards use the selected range for charges and cache samples.
 // RPM and TPM always describe the latest 60 seconds with the same dimensions.
 func SumUsedQuota(ctx context.Context, filters LogStatFilters) (Stat, error) {
@@ -769,14 +788,12 @@ func SumUsedQuota(ctx context.Context, filters LogStatFilters) (Stat, error) {
 		if stat.CacheInputTokens > 0 {
 			stat.CacheHitRate = float64(stat.CacheReadTokens) / float64(stat.CacheInputTokens) * 100
 		}
-		now := time.Now().Unix()
-		if err := base.Where("created_at >= ? AND created_at < ?", now-59, now+1).
-			Where(logRequestCondition).
-			Select("COUNT(*) AS rpm, COALESCE(SUM(prompt_tokens), 0) + COALESCE(SUM(completion_tokens), 0) AS tpm").
-			Scan(&stat).Error; err != nil {
+		rates, err := recentLogRates(base)
+		if err != nil {
 			common.SysError("failed to query rpm/tpm stat: " + err.Error())
 			return errors.New("查询统计数据失败")
 		}
+		stat.Rpm, stat.Tpm = rates.RPM, rates.TPM
 		return nil
 	})
 	return stat, err

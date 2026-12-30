@@ -485,6 +485,7 @@ func TestRunChannelMonitorCheckPersistsFailureWhenNoChannelIsAvailable(t *testin
 	require.NoError(t, err)
 	require.Len(t, history, 1)
 	assert.Equal(t, result.ErrorMessage, history[0].ErrorMessage)
+	assert.Equal(t, "gpt-test", history[0].TestModel)
 	assert.False(t, history[0].Success)
 }
 

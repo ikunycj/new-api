@@ -23,6 +23,7 @@ export type ChannelMonitorStatus = 'success' | 'failed' | 'unknown'
 
 export type ChannelMonitorResult = {
   id: number
+  test_model?: string
   success: boolean
   latency_ms: number
   status_code: number

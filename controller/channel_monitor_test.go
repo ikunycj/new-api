@@ -210,6 +210,18 @@ func TestGroupStatusCustomModelPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, history, 1)
 
+	require.NoError(t, db.Model(monitor).Update("test_model", "gpt-4o").Error)
+	status = httptest.NewRecorder()
+	c, _ = gin.CreateTestContext(status)
+	c.Set("id", viewer.Id)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/group-status/", nil)
+	GetGroupStatus(c)
+	require.NoError(t, common.Unmarshal(status.Body.Bytes(), &catalog))
+	require.Len(t, catalog.Data.Items, 1)
+	assert.Equal(t, "gpt-4o", catalog.Data.Items[0].TestModel)
+	require.Len(t, catalog.Data.Items[0].RecentResults, 1)
+	assert.Equal(t, "gpt-default", catalog.Data.Items[0].RecentResults[0].TestModel)
+
 	require.NoError(t, db.Model(monitor).Update("enabled", false).Error)
 	status = httptest.NewRecorder()
 	c, _ = gin.CreateTestContext(status)

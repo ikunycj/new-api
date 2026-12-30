@@ -10,19 +10,23 @@ import (
 
 // QuotaData 柱状图数据
 type QuotaData struct {
-	Id          int    `json:"id"`
-	UserID      int    `json:"user_id"`
-	Username    string `json:"username"`
-	ModelName   string `json:"model_name"`
-	CreatedAt   int64  `json:"created_at"`
-	UseGroup    string `json:"use_group"`
-	TokenID     int    `json:"token_id"`
-	ChannelID   int    `json:"channel_id"`
-	ChannelName string `json:"channel_name,omitempty" gorm:"-"`
-	NodeName    string `json:"node_name"`
-	TokenUsed   int    `json:"token_used"`
-	Count       int    `json:"count"`
-	Quota       int    `json:"quota"`
+	Id              int    `json:"id"`
+	UserID          int    `json:"user_id"`
+	Username        string `json:"username"`
+	ModelName       string `json:"model_name"`
+	CreatedAt       int64  `json:"created_at"`
+	UseGroup        string `json:"use_group"`
+	TokenID         int    `json:"token_id"`
+	ChannelID       int    `json:"channel_id"`
+	ChannelName     string `json:"channel_name,omitempty" gorm:"-"`
+	NodeName        string `json:"node_name"`
+	TokenUsed       int    `json:"token_used"`
+	Count           int    `json:"count"`
+	Quota           int    `json:"quota"`
+	Failed          int64  `json:"failed,omitempty"`
+	InputTokens     int64  `json:"input_tokens,omitempty"`
+	OutputTokens    int64  `json:"output_tokens,omitempty"`
+	CacheReadTokens *int64 `json:"cache_read_tokens,omitempty"`
 }
 
 type UserQuotaSummary struct {
@@ -51,16 +55,24 @@ func usageUserNames(main *gorm.DB, ids []int) (map[int]string, error) {
 	return names, nil
 }
 
-func hourlyUsage(tx *gorm.DB, start, end int64, dims string, ids []int) ([]*QuotaData, error) {
+func hourlyUsage(tx *gorm.DB, start, end int64, dims string, ids []int, includeBreakdown bool) ([]*QuotaData, error) {
 	rows := make([]*QuotaData, 0)
 	if start >= end {
 		return rows, nil
 	}
-	q := usageRows(tx, start, end, 3600).Where("consume_count > 0")
+	q := usageRows(tx, start, end, 3600)
+	fields := dims + ",bucket_start-bucket_start%3600 AS created_at,SUM(count) AS count,SUM(quota) AS quota,SUM(prompt_tokens+completion_tokens) AS token_used"
+	if includeBreakdown {
+		q = q.Where("consume_count > 0 OR failed > 0")
+		fields += ",SUM(failed) AS failed,SUM(prompt_tokens) AS input_tokens,SUM(completion_tokens) AS output_tokens," +
+			"SUM(cache_read) FILTER (WHERE cache_requests > 0) AS cache_read_tokens"
+	} else {
+		q = q.Where("consume_count > 0")
+	}
 	if ids != nil {
 		q = q.Where("user_id IN ?", ids)
 	}
-	err := q.Select(dims + ",bucket_start-bucket_start%3600 AS created_at,SUM(count) AS count,SUM(quota) AS quota,SUM(prompt_tokens+completion_tokens) AS token_used").Group(dims + ",created_at").Order("created_at").Scan(&rows).Error
+	err := q.Select(fields).Group(dims + ",created_at").Order("created_at").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +102,7 @@ type BalanceUsage struct {
 func GetUserQuotaUsage(ctx context.Context, userID int, startTime, endTime int64, includeBalance bool) ([]*QuotaData, *BalanceUsage, error) {
 	start, end := completeConsoleBuckets(startTime, endTime+1, consoleSliceSeconds)
 	if !includeBalance {
-		rows, err := hourlyUsage(LOG_DB.WithContext(ctx), start, end, "user_id,model_name", []int{userID})
+		rows, err := hourlyUsage(LOG_DB.WithContext(ctx), start, end, "user_id,model_name", []int{userID}, false)
 		return rows, nil, err
 	}
 	var rows []*QuotaData
@@ -107,7 +119,7 @@ func GetUserQuotaUsage(ctx context.Context, userID int, startTime, endTime int64
 			return nil
 		}
 		var err error
-		rows, err = hourlyUsage(tx, start, end, "user_id,model_name", []int{userID})
+		rows, err = hourlyUsage(tx, start, end, "user_id,model_name", []int{userID}, true)
 		if err != nil || !coversStart {
 			return err
 		}

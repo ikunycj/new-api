@@ -24,25 +24,25 @@ import {
   Zap,
   Flame,
   Activity,
-  KeyRound,
   type LucideIcon,
-} from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+} from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
-import type { IconBadgeTone } from '@/components/ui/icon-badge';
-import { safeDivide } from '@/features/dashboard/lib';
+import type { IconBadgeTone } from '@/components/ui/icon-badge'
+import { safeDivide } from '@/features/dashboard/lib'
 
 interface StatCardConfig {
-  key: string;
-  title: string;
-  description: string;
-  icon: LucideIcon;
-  iconTone: IconBadgeTone;
-  getValue: (stat: Record<string, number>, days?: number) => number;
+  key: string
+  title: string
+  description: string
+  icon: LucideIcon
+  iconTone: IconBadgeTone
+  getValue: (stat: Record<string, number>, days?: number) => number
 }
 
 export function useModelStatCardsConfig(): StatCardConfig[] {
-  const { t } = useTranslation();
+  const { t } = useTranslation()
 
   return [
     {
@@ -87,20 +87,20 @@ export function useModelStatCardsConfig(): StatCardConfig[] {
       getValue: (stat, timeRangeMinutes = 1) =>
         safeDivide(stat?.tpm ?? 0, timeRangeMinutes),
     },
-  ];
+  ]
 }
 
 export function useSummaryCardsConfig(totals: {
-  usageDisplay: string;
-  usageDescription: string;
-  tokenDisplay: string;
-  tokenDescription: string;
-  requestDisplay: string;
-  requestDescription: string;
-  apiKeysDisplay: string;
-  apiKeysDescription: string;
+  usageDisplay: string
+  usageDescription: string
+  tokenDisplay: string
+  tokenDescription: ReactNode
+  requestDisplay: string
+  requestDescription: ReactNode
+  realtimeDisplay: string
+  realtimeDescription: ReactNode
 }) {
-  const { t } = useTranslation();
+  const { t } = useTranslation()
 
   return [
     {
@@ -125,11 +125,11 @@ export function useSummaryCardsConfig(totals: {
       icon: Activity,
     },
     {
-      key: 'apiKeys',
-      title: t('API Keys'),
-      value: totals.apiKeysDisplay,
-      description: totals.apiKeysDescription,
-      icon: KeyRound,
+      key: 'realtime',
+      title: t('Live statistics'),
+      value: totals.realtimeDisplay,
+      description: totals.realtimeDescription,
+      icon: Gauge,
     },
-  ];
+  ]
 }
