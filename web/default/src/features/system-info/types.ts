@@ -16,10 +16,41 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { SystemInstanceLimits } from './lib/instance-limits'
+
 export type SystemInstanceStatus = 'online' | 'stale'
+
+type DependencyCheck = {
+  ok: boolean
+  latency_ms: number
+  consecutive_failures: number
+}
+
+export type InstanceHealth = {
+  status: 'healthy' | 'warning' | 'degraded' | 'recovering'
+  sampled_at: number
+  postgresql: DependencyCheck
+  redis?: DependencyCheck
+  issues: {
+    metric:
+      | 'cpu'
+      | 'memory'
+      | 'upload'
+      | 'download'
+      | 'postgresql'
+      | 'redis'
+      | 'service'
+      | 'sampling'
+    status: 'warning' | 'degraded' | 'recovering'
+    since: number
+    recovery_seconds: number
+    healthy_seconds: number
+  }[]
+}
 
 export type SystemInstanceInfo = {
   schema_version?: number
+  health?: InstanceHealth
   node?: {
     name?: string
     source?: string
@@ -43,12 +74,20 @@ export type SystemInstanceInfo = {
     [key: string]: unknown
   }
   resources?: {
+    network?: {
+      upload_mbps: number
+      download_mbps: number
+    }
     cpu?: {
       usage_percent?: number
+      total_cores?: number
       [key: string]: unknown
     }
     memory?: {
       usage_percent?: number
+      used_bytes?: number
+      available_bytes?: number
+      total_bytes?: number
       [key: string]: unknown
     }
     storage?: {
@@ -65,6 +104,7 @@ export type SystemInstanceInfo = {
 
 export type SystemInstance = {
   node_name: string
+  limits: SystemInstanceLimits
   status: SystemInstanceStatus
   stale_after_seconds: number
   started_at: number

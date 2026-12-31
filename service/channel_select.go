@@ -60,6 +60,7 @@ type RetryParam struct {
 
 type dynamicChannelCandidate struct {
 	channel         *model.Channel
+	selectionLoad   channelConcurrencySnapshot
 	group           string
 	groupIndex      int
 	routeConfigured bool
@@ -68,6 +69,21 @@ type dynamicChannelCandidate struct {
 	score           float64
 	selectionWeight float64
 	routingStrategy ratio_setting.PricingGroupRoutingStrategy
+}
+
+// A selection reads each channel once, including channels shared by groups.
+// Standalone priority calculations have no selection snapshot.
+type channelConcurrencySnapshot map[int]int
+
+func (s channelConcurrencySnapshot) current(channelID int) int {
+	if count, ok := s[channelID]; ok {
+		return count
+	}
+	count := CurrentChannelConcurrency(channelID)
+	if s != nil {
+		s[channelID] = count
+	}
+	return count
 }
 
 const (
@@ -847,7 +863,7 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		selected.channel.Id,
 		selected.score,
 		selected.selectionWeight,
-		CurrentChannelConcurrency(selected.channel.Id),
+		selected.selectionLoad.current(selected.channel.Id),
 		selected.channel.GetMaxConcurrency(),
 		selected.channel.IsForcePriority(),
 	)
@@ -859,6 +875,7 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 	if len(groups) == 0 {
 		return nil, nil
 	}
+	selectionLoad := make(channelConcurrencySnapshot)
 	groupCandidates := make([][]dynamicChannelCandidate, len(groups))
 	for index, group := range groups {
 		if p.groupIsDisabled(group) {
@@ -904,6 +921,7 @@ func (p *RetryParam) dynamicCandidates(groups []string, groupIndices []int, comm
 			}
 			candidate := dynamicChannelCandidate{
 				channel:         channel,
+				selectionLoad:   selectionLoad,
 				group:           group,
 				groupIndex:      groupIndex,
 				routeConfigured: configured,
@@ -1420,7 +1438,7 @@ func dynamicGroupScore(candidates []dynamicChannelCandidate, minPrice float64, s
 		// At the group level, load represents aggregate remaining capacity.
 		if maxConcurrency := candidate.channel.GetMaxConcurrency(); maxConcurrency > 0 {
 			totalCapacity += float64(maxConcurrency)
-			current := CurrentChannelConcurrency(candidate.channel.Id)
+			current := candidate.selectionLoad.current(candidate.channel.Id)
 			if current < 0 {
 				current = 0
 			}
@@ -1597,7 +1615,7 @@ func dynamicCandidateUtilization(candidate dynamicChannelCandidate) float64 {
 	if maxConcurrency <= 0 {
 		return 0
 	}
-	current := CurrentChannelConcurrency(candidate.channel.Id)
+	current := candidate.selectionLoad.current(candidate.channel.Id)
 	utilization := float64(current) / float64(maxConcurrency)
 	return math.Min(1, math.Max(0, utilization))
 }

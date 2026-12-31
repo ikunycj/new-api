@@ -19,7 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Loader2,
+  Pencil,
   RefreshCw,
   ServerCog,
   Trash2,
@@ -65,6 +68,8 @@ import {
   listSystemInstances,
 } from '../api'
 import type { SystemInstance, SystemInstanceStatus } from '../types'
+import { InstanceHealthBadge } from './instance-health-badge'
+import { InstanceLimitsDialog } from './instance-limits-dialog'
 
 const INSTANCE_POLL_INTERVAL_MS = 30_000
 const INSTANCE_SKELETON_KEYS = [
@@ -118,20 +123,25 @@ function formatPercent(value?: number) {
   }).format(value)}%`
 }
 
-function formatBytes(bytes?: number): string {
+function formatBytes(bytes?: number, total?: number): string {
   if (typeof bytes !== 'number' || Number.isNaN(bytes)) return '-'
-  if (bytes === 0) return '0 B'
+  if (total !== undefined && total <= 0) return '-'
+  if (bytes === 0 && total === undefined) return '0 B'
   if (bytes < 0) return `-${formatBytes(-bytes)}`
 
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
   const index = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
+    Math.floor(Math.log(total ?? bytes) / Math.log(1024)),
     units.length - 1
   )
-  const value = bytes / 1024 ** index
-  return `${new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: index === 0 ? 0 : 1,
-  }).format(value)} ${units[index]}`
+  const scale = 1024 ** index
+  const formatter = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: index === 0 ? 0 : 2,
+  })
+  const value = formatter.format(bytes / scale)
+  const capacity =
+    total === undefined ? '' : `/${formatter.format(total / scale)}`
+  return `${value}${capacity} ${units[index]}`
 }
 
 function ringColorClass(percent: number | null) {
@@ -194,6 +204,7 @@ function RingProgress(props: RingProgressProps) {
 
 type ResourceCellProps = {
   value?: number
+  amount?: string
   tooltip?: ReactNode
 }
 
@@ -205,8 +216,13 @@ function ResourceCell(props: ResourceCellProps) {
   const content = (
     <div className='flex items-center gap-2'>
       <RingProgress percent={percent} />
-      <span className='font-mono text-[11px] tabular-nums'>
-        {formatPercent(props.value)}
+      <span className='flex flex-col items-start gap-0.5 font-mono tabular-nums'>
+        <span className='text-xs! font-medium'>
+          {formatPercent(props.value)}
+        </span>
+        {props.amount && (
+          <span className='text-muted-foreground text-xs!'>{props.amount}</span>
+        )}
       </span>
     </div>
   )
@@ -227,6 +243,7 @@ function ResourceCell(props: ResourceCellProps) {
 
 type SystemInstancesTableProps = {
   instances: SystemInstance[]
+  onEdit: (instance: SystemInstance) => void
   deletingNodeName: string | null
   isDeletingInstance: boolean
   onDeleteStaleInstance: (instance: SystemInstance) => void
@@ -234,6 +251,9 @@ type SystemInstancesTableProps = {
 
 function SystemInstancesList(props: SystemInstancesTableProps) {
   const { t, i18n } = useTranslation()
+  const rateFormat = new Intl.NumberFormat(toIntlLocale(i18n.language), {
+    maximumFractionDigits: 2,
+  })
 
   return (
     <div className='overflow-x-auto rounded-md border'>
@@ -246,6 +266,9 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
             <TableHead className='h-9 w-[110px] text-xs'>
               {t('Status')}
             </TableHead>
+            <TableHead className='h-9 text-xs'>
+              {t('Instance health')}
+            </TableHead>
             <TableHead className='h-9 w-[100px] text-xs'>{t('Role')}</TableHead>
             <TableHead className='h-9 w-[96px] text-xs'>{t('CPU')}</TableHead>
             <TableHead className='h-9 w-[96px] text-xs'>
@@ -253,6 +276,12 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
             </TableHead>
             <TableHead className='h-9 w-[96px] text-xs'>
               {t('Storage')}
+            </TableHead>
+            <TableHead className='h-9 text-xs'>
+              {t('Bandwidth (current / limit)')}
+            </TableHead>
+            <TableHead className='h-9 text-xs'>
+              {t('Total traffic quota')}
             </TableHead>
             <TableHead className='h-9 w-[100px] text-xs'>
               {t('Version')}
@@ -266,7 +295,7 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
             <TableHead className='h-9 w-[170px] text-xs'>
               {t('Last Seen')}
             </TableHead>
-            <TableHead className='h-9 w-[90px] pr-4 text-right text-xs'>
+            <TableHead className='bg-card sticky right-0 z-10 h-9 w-[90px] border-l pr-4 text-right text-xs'>
               {t('Actions')}
             </TableHead>
           </TableRow>
@@ -276,7 +305,10 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
             const shouldConfigure =
               instance.info?.node?.should_configure_manually === true
             const resources = instance.info?.resources
+            const cpu = resources?.cpu
+            const memory = resources?.memory
             const storage = resources?.storage
+            const uptime = instance.last_seen_at - instance.started_at
             const isDeletingThisInstance =
               props.isDeletingInstance &&
               props.deletingNodeName === instance.node_name
@@ -367,6 +399,9 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                   </Badge>
                 </TableCell>
                 <TableCell className='py-2.5 align-middle'>
+                  <InstanceHealthBadge instance={instance} />
+                </TableCell>
+                <TableCell className='py-2.5 align-middle'>
                   <TooltipProvider delay={100}>
                     <Tooltip>
                       <TooltipTrigger
@@ -382,14 +417,41 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                   </TooltipProvider>
                 </TableCell>
                 <TableCell className='py-2.5 align-middle'>
-                  <ResourceCell value={resources?.cpu?.usage_percent} />
+                  <ResourceCell
+                    value={cpu?.usage_percent}
+                    amount={
+                      cpu?.total_cores && cpu.usage_percent != null
+                        ? `${rateFormat.format((cpu.usage_percent * cpu.total_cores) / 100)}/${cpu.total_cores} ${t('cores')}`
+                        : undefined
+                    }
+                  />
                 </TableCell>
                 <TableCell className='py-2.5 align-middle'>
-                  <ResourceCell value={resources?.memory?.usage_percent} />
+                  <ResourceCell
+                    value={memory?.usage_percent}
+                    amount={
+                      memory?.total_bytes
+                        ? formatBytes(memory.used_bytes, memory.total_bytes)
+                        : undefined
+                    }
+                    tooltip={
+                      memory?.available_bytes != null && (
+                        <span>
+                          {t('Available memory')}{' '}
+                          {formatBytes(memory.available_bytes)}
+                        </span>
+                      )
+                    }
+                  />
                 </TableCell>
                 <TableCell className='py-2.5 align-middle'>
                   <ResourceCell
                     value={storage?.used_percent}
+                    amount={
+                      storage?.total_bytes
+                        ? formatBytes(storage.used_bytes, storage.total_bytes)
+                        : undefined
+                    }
                     tooltip={
                       storage ? (
                         <div className='space-y-1 text-xs'>
@@ -419,6 +481,41 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                   />
                 </TableCell>
                 <TableCell className='py-2.5 align-middle'>
+                  <div className='grid gap-1 font-mono text-xs tabular-nums'>
+                    {(['upload_mbps', 'download_mbps'] as const).map((key) => {
+                      const current = resources?.network?.[key]
+                      const limit = instance.limits[key]
+                      const upload = key === 'upload_mbps'
+                      const Icon = upload ? ArrowUp : ArrowDown
+                      return (
+                        <div key={key} className='flex items-center gap-1'>
+                          <Icon
+                            className='text-muted-foreground size-3.5'
+                            aria-hidden='true'
+                          />
+                          <span className='sr-only'>
+                            {upload ? t('Upload') : t('Download')}
+                          </span>
+                          {current == null ? '-' : rateFormat.format(current)}
+                          <span className='text-muted-foreground'>
+                            / {limit ?? '-'} Mbps
+                          </span>
+                          {limit != null && current != null && (
+                            <span className='ml-auto pl-1'>
+                              {formatPercent((current / limit) * 100)}
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                </TableCell>
+                <TableCell className='font-mono text-xs'>
+                  {instance.limits.traffic_gb == null
+                    ? t('Not set')
+                    : `${instance.limits.traffic_gb} GB`}
+                </TableCell>
+                <TableCell className='py-2.5 align-middle'>
                   <div className='truncate font-mono text-xs'>
                     {instance.info?.runtime?.version || '-'}
                   </div>
@@ -430,6 +527,18 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                 </TableCell>
                 <TableCell className='text-muted-foreground py-2.5 align-middle text-xs whitespace-nowrap'>
                   {formatTimestampToDate(instance.started_at)}
+                  {instance.started_at > 0 && uptime >= 0 && (
+                    <div className='mt-0.5 tabular-nums'>
+                      {t('Uptime')}{' '}
+                      {[
+                        Math.floor(uptime / 3600),
+                        Math.floor(uptime / 60) % 60,
+                        uptime % 60,
+                      ]
+                        .map((value) => String(value).padStart(2, '0'))
+                        .join(':')}
+                    </div>
+                  )}
                 </TableCell>
                 <TableCell
                   className='text-muted-foreground py-2.5 align-middle text-xs whitespace-nowrap'
@@ -441,44 +550,56 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
                     toIntlLocale(i18n.language)
                   )}
                 </TableCell>
-                <TableCell className='py-2.5 pr-4 text-right align-middle'>
-                  {instance.status === 'stale' ? (
-                    <TooltipProvider delay={100}>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type='button'
-                              variant='destructive'
-                              size='icon-xs'
-                              onClick={() =>
-                                props.onDeleteStaleInstance(instance)
-                              }
-                              disabled={
-                                props.isDeletingInstance ||
-                                isDeletingThisInstance
-                              }
-                              aria-label={t('Delete stale instance')}
-                            >
-                              {isDeletingThisInstance ? (
-                                <Loader2
-                                  className='size-3 animate-spin'
-                                  aria-hidden='true'
-                                />
-                              ) : (
-                                <Trash2 className='size-3' aria-hidden='true' />
-                              )}
-                            </Button>
-                          }
-                        />
-                        <TooltipContent>
-                          {t('Delete stale instance')}
-                        </TooltipContent>
-                      </Tooltip>
-                    </TooltipProvider>
-                  ) : (
-                    <span className='text-muted-foreground text-xs'>-</span>
-                  )}
+                <TableCell className='bg-card sticky right-0 border-l py-2.5 pr-4 text-right align-middle'>
+                  <div className='flex items-center justify-end gap-2'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      onClick={() => props.onEdit(instance)}
+                    >
+                      <Pencil className='size-3.5' aria-hidden='true' />
+                      {t('Edit')}
+                    </Button>
+                    {instance.status === 'stale' && (
+                      <TooltipProvider delay={100}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                type='button'
+                                variant='destructive'
+                                size='icon-xs'
+                                onClick={() =>
+                                  props.onDeleteStaleInstance(instance)
+                                }
+                                disabled={
+                                  props.isDeletingInstance ||
+                                  isDeletingThisInstance
+                                }
+                                aria-label={t('Delete stale instance')}
+                              >
+                                {isDeletingThisInstance ? (
+                                  <Loader2
+                                    className='size-3 animate-spin'
+                                    aria-hidden='true'
+                                  />
+                                ) : (
+                                  <Trash2
+                                    className='size-3'
+                                    aria-hidden='true'
+                                  />
+                                )}
+                              </Button>
+                            }
+                          />
+                          <TooltipContent>
+                            {t('Delete stale instance')}
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             )
@@ -492,6 +613,7 @@ function SystemInstancesList(props: SystemInstancesTableProps) {
 export function SystemInstancesPanel() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const [editTarget, setEditTarget] = useState<SystemInstance | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SystemInstance | null>(null)
   const [deleteAllConfirmOpen, setDeleteAllConfirmOpen] = useState(false)
   const [deletingNodeName, setDeletingNodeName] = useState<string | null>(null)
@@ -616,6 +738,7 @@ export function SystemInstancesPanel() {
       <div className='p-4 sm:p-5'>
         <SystemInstancesList
           instances={instances}
+          onEdit={setEditTarget}
           deletingNodeName={deletingNodeName}
           isDeletingInstance={
             isMutatingInstance || deleteStaleInstancesMutation.isPending
@@ -697,6 +820,14 @@ export function SystemInstancesPanel() {
 
         <div aria-busy={instancesQuery.isFetching}>{instancesContent}</div>
       </section>
+
+      {editTarget && (
+        <InstanceLimitsDialog
+          instance={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={invalidateInstances}
+        />
+      )}
 
       <ConfirmDialog
         open={deleteAllConfirmOpen}

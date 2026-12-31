@@ -692,6 +692,27 @@ func TestDynamicGroupScoreIgnoresNormalChannelsWhenForceLayerIsActive(t *testing
 	assert.Equal(t, 0, selected)
 }
 
+func TestRoutingReusesConcurrencyOnlyWithinOneSelection(t *testing.T) {
+	channels := setupChannelRoute(t)
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", channels[0].Id).Update("max_concurrency", 1).Error)
+	model.InitChannelCache()
+	ctx, _ := gin.CreateTestContext(nil)
+	param := &RetryParam{Ctx: ctx, TokenGroup: "1", ModelName: "claude-test"}
+	param.ExcludeChannel(channels[1].Id)
+	candidates := param.availableCandidates(false)
+	require.Len(t, candidates, 1)
+
+	// A competing request changes the load only for subsequent selections.
+	t.Cleanup(BeginChannelRequest(channels[0].Id))
+	strategy := ratio_setting.PricingGroupRoutingStrategy{Strategy: "load", LoadWeight: 100}
+	assert.Equal(t, 100.0, dynamicCandidateScore(candidates[0], 1, strategy))
+	assert.Equal(t, 100.0, dynamicGroupScore(candidates, 1, strategy))
+	next := param.availableCandidates(false)
+	require.Len(t, next, 1)
+	assert.Equal(t, 0.0, dynamicCandidateScore(next[0], 1, strategy))
+	assert.Equal(t, 0.0, dynamicGroupScore(next, 1, strategy))
+}
+
 func TestDynamicCandidateScoreUsesAvailabilityPriorAndLoad(t *testing.T) {
 	maxConcurrency := 10
 	lowLoad := &model.Channel{

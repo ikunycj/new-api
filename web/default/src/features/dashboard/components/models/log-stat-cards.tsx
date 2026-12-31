@@ -130,9 +130,7 @@ function SystemLoadMetric(props: { label: string; value: number }) {
 }
 
 export function LogStatCards(props: LogStatCardsProps) {
-  const { t } = useTranslation()
-
-  const { i18n } = useTranslation()
+  const { t, i18n } = useTranslation()
   const statCardsConfig = useModelStatCardsConfig()
   const { filters, onDataUpdate } = props
   const userId = useAuthStore((state) => state.auth.user?.id)
@@ -228,7 +226,7 @@ export function LogStatCards(props: LogStatCardsProps) {
     )
     const realtimeLoading = adminData.realtimeStatsLoading
     const realtimeError = adminData.realtimeStatsError
-    let systemLoadDetail = t('Live samples · Updated every 5 seconds')
+    let systemLoadDetail = t('Sampled every {{seconds}}s', { seconds: 10 })
     if (adminData.systemLoadLoading) {
       systemLoadDetail = t('Loading live data…')
     } else if (adminData.systemLoadError) {

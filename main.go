@@ -361,9 +361,6 @@ func InitResources() error {
 
 	perfmetrics.Init()
 
-	// 启动系统监控
-	common.StartSystemMonitor()
-
 	// Initialize i18n
 	err = i18n.Init()
 	if err != nil {
