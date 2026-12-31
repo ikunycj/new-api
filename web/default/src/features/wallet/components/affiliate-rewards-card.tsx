@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 import { formatAffiliateAccountCashback } from '../lib/affiliate'
 import type { AffiliateSummary } from '../types'
+import { AgentApplication } from './agent-application'
 
 interface AffiliateRewardsCardProps {
   summary?: AffiliateSummary
@@ -43,7 +44,7 @@ export function AffiliateRewardsCard(props: AffiliateRewardsCardProps) {
   return (
     <div className='bg-card @container rounded-lg border'>
       <div className='flex min-h-11.5 flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1 text-xs @xs:px-4 @2xl:min-h-13.5 @2xl:gap-x-4 @2xl:px-7 @2xl:text-[13px] @4xl:gap-x-7'>
-        <div className='flex items-center gap-2 @2xl:gap-2.5'>
+        <div className='flex flex-wrap items-center gap-x-2 @2xl:gap-x-2.5'>
           <Gift className='text-primary size-4.5 shrink-0' aria-hidden />
           <h3 className='text-[13px] font-semibold @2xl:text-sm'>
             {t('Referral Cashback')}
@@ -51,6 +52,7 @@ export function AffiliateRewardsCard(props: AffiliateRewardsCardProps) {
           {!props.summary?.enabled && (
             <Badge variant='outline'>{t('Disabled')}</Badge>
           )}
+          <AgentApplication />
         </div>
         <dl className='text-muted-foreground hidden flex-wrap gap-x-4 gap-y-1 border-s ps-4 tabular-nums @2xl:flex @4xl:gap-x-6 @4xl:ps-7'>
           <div className='flex gap-1.5'>
@@ -78,7 +80,7 @@ export function AffiliateRewardsCard(props: AffiliateRewardsCardProps) {
               value={props.affiliateLink}
               size='sm'
               className='text-primary hover:text-primary h-8 gap-1.5 px-0 text-xs hover:bg-transparent hover:underline @2xl:text-[13px]'
-              iconClassName='hidden @xs:block size-4'
+              iconClassName='hidden size-4 @sm:block'
               aria-label={t('Copy invitation link')}
             >
               {t('Copy invitation link')}

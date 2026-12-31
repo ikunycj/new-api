@@ -16,7 +16,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
 import {
   ClipboardList,
   Activity,
@@ -40,9 +39,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarData } from '@/components/layout/types'
-import { fetchTickets } from '@/features/tickets/api'
 import { ROLE } from '@/lib/roles'
-import { useAuthStore } from '@/stores/auth-store'
 
 /**
  * Root navigation groups for the application sidebar.
@@ -53,14 +50,6 @@ import { useAuthStore } from '@/stores/auth-store'
 export function useSidebarData(): SidebarData {
   const { t } = useTranslation()
 
-  const user = useAuthStore((s) => s.auth.user)
-  const pending = useQuery({
-    queryKey: ['tickets', 'pending', user?.id],
-    queryFn: async () => (await fetchTickets({ count_only: true })).pending,
-    enabled: !!user && user.role >= ROLE.ADMIN,
-    refetchInterval: 60000,
-    staleTime: 30000,
-  })
   return {
     navGroups: [
       {
@@ -160,7 +149,6 @@ export function useSidebarData(): SidebarData {
             url: '/tickets',
             icon: ClipboardList,
             requiredRole: ROLE.ADMIN,
-            badge: pending.data ? String(pending.data) : undefined,
           },
           {
             title: t('Call logs'),

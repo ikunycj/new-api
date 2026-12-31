@@ -3,9 +3,6 @@ package controller
 import (
 	"errors"
 	"net/url"
-	"strconv"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -18,10 +15,14 @@ import (
 
 func trialError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, model.ErrTrialProcessed):
+	case errors.Is(err, model.ErrTicketProcessed):
 		common.ApiErrorI18n(c, "user.trial_processed")
 	case errors.Is(err, model.ErrTrialBalance):
 		common.ApiErrorI18n(c, "user.trial_balance")
+	case errors.Is(err, model.ErrTrialRevokeBalance):
+		common.ApiErrorI18n(c, "user.trial_revoke_balance")
+	case errors.Is(err, model.ErrTicketRevokeUnavailable):
+		common.ApiErrorI18n(c, "user.ticket_revoke_unavailable")
 	case errors.Is(err, model.ErrTrialUnavailable), errors.Is(err, gorm.ErrRecordNotFound):
 		common.ApiErrorI18n(c, "user.trial_unavailable")
 	default:
@@ -37,7 +38,7 @@ func GetTrialQuota(c *gin.Context) {
 		return
 	}
 	var granted int64
-	if claim.Status == model.TrialApproved {
+	if claim.Status == model.TicketApproved {
 		granted = claim.ReviewedAt
 	}
 	common.ApiSuccess(c, gin.H{"eligible": claim.ID != 0, "submitted": claim.SubmittedAt > 0, "email_verified": verified, "amount": claim.Amount, "granted_at": granted, "finished": claim.ReviewedAt != 0})
@@ -95,46 +96,5 @@ func ClaimTrialQuota(c *gin.Context) {
 			return
 		}
 	}
-	common.ApiSuccess(c, gin.H{"id": claim.ID, "created": created, "granted": claim.Status == model.TrialApproved})
-}
-
-func ListTickets(c *gin.Context) {
-	page := common.GetPageQuery(c)
-	status := c.Query("status")
-	from, errFrom := strconv.ParseInt(c.DefaultQuery("from", "0"), 10, 64)
-	to, errTo := strconv.ParseInt(c.DefaultQuery("to", "0"), 10, 64)
-	if page.Page < 1 || page.PageSize < 1 || errFrom != nil || errTo != nil ||
-		(status != "" && status != model.TrialPending && status != model.TrialApproved && status != model.TrialRejected) ||
-		c.DefaultQuery("type", "trial_quota") != "trial_quota" {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
-		return
-	}
-	if c.Query("count_only") == "true" {
-		page = nil
-	}
-	pending, err := model.ListTrialTickets(page, status, strings.TrimSpace(c.Query("q")), from, to)
-	if err != nil {
-		trialError(c, err)
-		return
-	}
-	common.ApiSuccess(c, gin.H{"pending": pending, "records": page})
-}
-
-func DecideTicket(c *gin.Context) {
-	var req struct {
-		Decision string `json:"decision"`
-		Version  int    `json:"version"`
-		Reason   string `json:"reason"`
-	}
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil || id <= 0 || common.DecodeJson(c.Request.Body, &req) != nil || req.Version < 1 || utf8.RuneCountInString(req.Reason) > 500 ||
-		(req.Decision != model.TrialApproved && req.Decision != model.TrialRejected) || (req.Decision == model.TrialRejected && strings.TrimSpace(req.Reason) == "") {
-		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
-		return
-	}
-	if err := model.DecideTrialQuota(id, req.Version, c.GetInt("id"), req.Decision, req.Reason); err != nil {
-		trialError(c, err)
-		return
-	}
-	common.ApiSuccess(c, gin.H{"id": id})
+	common.ApiSuccess(c, gin.H{"id": claim.ID, "created": created, "granted": claim.Status == model.TicketApproved})
 }

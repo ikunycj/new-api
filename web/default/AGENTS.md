@@ -82,6 +82,7 @@
 
 ### 3.3 组件
 
+- 本项目前端表格统一使用 `@/components/data-table` 的 `DataTablePage`，新增或改造表格时参照[用户管理表格](src/features/users/components/users-table.tsx)，通过 `useDataTable` 和列定义接入通用工具栏、分页及移动端布局。
 - 使用函数式组件与 Hooks，单一职责；组件 props 须有明确类型（接口或类型别名）。
 - **Props 使用**：组件 props 非必要不要解构，直接使用 `props.xxx` 访问属性，保持代码清晰（详见 [3.2 代码风格与类型](#32-代码风格与类型)）。
 - 单文件超过约 200 行时考虑拆分子组件或将逻辑抽到自定义 Hooks；类型定义可与组件同文件或放在同模块的 `types` 中。

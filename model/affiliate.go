@@ -2076,12 +2076,8 @@ func saveAffiliateUserOverrideWithTx(tx *gorm.DB, userID int, adminUserID int, o
 		if err != nil {
 			return err
 		}
-		conflict, err := hasConflictingAffiliateDomain(tx, domain, userID)
-		if err != nil {
+		if err := reserveAffiliateDomain(tx, domain, userID); err != nil {
 			return err
-		}
-		if conflict {
-			return ErrAffiliateDomainTaken
 		}
 	}
 	return tx.Clauses(clause.OnConflict{

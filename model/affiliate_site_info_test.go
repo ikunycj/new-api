@@ -35,7 +35,7 @@ func TestMergeAffiliateSiteOverridesUsesRootValuesWhenEmpty(t *testing.T) {
 }
 
 func TestAffiliateSiteInfoAllowsAgentToConfigureAndClearSubdomain(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &User{}, &AffiliateUserOverride{})
+	setupPostgresAnalyticsTestDB(t, &User{}, &AffiliateUserOverride{}, &AgentApplication{})
 	original := system_setting.ServerAddress
 	system_setting.ServerAddress = "https://example.com"
 	t.Cleanup(func() { system_setting.ServerAddress = original })
@@ -132,7 +132,7 @@ func TestAffiliateSiteInfoAllowsAgentToConfigureAndClearSubdomain(t *testing.T) 
 }
 
 func TestAffiliateSiteInfoRejectsStaleOrUnavailableSubdomains(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &User{}, &AffiliateUserOverride{})
+	setupPostgresAnalyticsTestDB(t, &User{}, &AffiliateUserOverride{}, &AgentApplication{})
 	original := system_setting.ServerAddress
 	system_setting.ServerAddress = "https://example.com"
 	t.Cleanup(func() { system_setting.ServerAddress = original })
@@ -156,7 +156,7 @@ func TestAffiliateSiteInfoRejectsStaleOrUnavailableSubdomains(t *testing.T) {
 }
 
 func TestAffiliateSiteInfoReservesLabelUntilServerAddressIsConfigured(t *testing.T) {
-	setupPostgresAnalyticsTestDB(t, &User{}, &AffiliateUserOverride{})
+	setupPostgresAnalyticsTestDB(t, &User{}, &AffiliateUserOverride{}, &AgentApplication{})
 	original := system_setting.ServerAddress
 	system_setting.ServerAddress = ""
 	t.Cleanup(func() { system_setting.ServerAddress = original })

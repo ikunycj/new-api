@@ -23,6 +23,10 @@ const (
 var batchUpdateStores []map[int]int
 var batchUpdateLocks []sync.Mutex
 
+// A revocation must see each debit either in the queue or in PostgreSQL,
+// including while a batch has been detached for writing.
+var batchFlushMu sync.Mutex
+
 func init() {
 	for i := 0; i < BatchUpdateTypeCount; i++ {
 		batchUpdateStores = append(batchUpdateStores, make(map[int]int))
@@ -66,6 +70,8 @@ func batchUpdate() {
 		return
 	}
 
+	batchFlushMu.Lock()
+	defer batchFlushMu.Unlock()
 	common.SysLog("batch update started")
 	stores := make([]map[int]int, BatchUpdateTypeCount)
 	for i := 0; i < BatchUpdateTypeCount; i++ {

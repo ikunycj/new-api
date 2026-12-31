@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
 
-export type Ticket = {
+type TicketFields = {
   id: number
   version: number
   username: string
@@ -26,20 +26,77 @@ export type Ticket = {
   ip: string
   email: string
   submitted_at: number
-  window_minutes: number
-  previous_at: number
-  amount: number
   status: 'pending' | 'approved' | 'rejected'
   reviewer_id: number
   reviewed_at: number
   reason: string
+  can_revoke: boolean
 }
+
+export type TrialTicket = TicketFields & {
+  type: 'trial_quota'
+  details: { amount: number; previous_at: number; window_minutes: number }
+}
+
+export type Ticket =
+  | TrialTicket
+  | (TicketFields & {
+      type: 'agent_application'
+      details: {
+        previous_domain: string | null
+        subdomain: string
+        approved_domain: string
+      }
+    })
 
 export type Decision = 'approved' | 'rejected'
 
 type TicketPage = { items: Ticket[]; total: number }
-type TicketResponse = { pending: number; records: TicketPage }
+type TicketResponse = {
+  pending: number
+  records: TicketPage
+  domain_suffix: string
+}
 type Result<T> = { success: boolean; data: T; message: string }
+
+type AgentApplication = Pick<TicketFields, 'id' | 'status' | 'reason'> & {
+  subdomain: string
+  approved_domain: string
+}
+
+export type AgentApplicationState = {
+  role: number
+  domain: string
+  domain_suffix: string
+  application: AgentApplication | null
+}
+
+const agentPath = '/api/user/agent-application'
+
+export async function getAgentApplication() {
+  const { data } = await api.get<Result<AgentApplicationState>>(agentPath)
+  if (!data.success) throw new Error(data.message)
+  return data.data
+}
+
+export async function checkAgentSubdomain(subdomain: string) {
+  const { data } = await api.get<Result<{ available: boolean }>>(
+    `${agentPath}/check`,
+    { params: { subdomain }, skipBusinessError: true }
+  )
+  if (!data.success) throw new Error(data.message)
+  return data.data.available
+}
+
+export async function submitAgentApplication(subdomain: string) {
+  const { data } = await api.post<Result<AgentApplication>>(
+    agentPath,
+    { subdomain },
+    { skipBusinessError: true }
+  )
+  if (!data.success) throw new Error(data.message)
+  return data.data
+}
 
 export async function fetchTickets(
   params: Record<string, string | number | boolean>
@@ -54,14 +111,21 @@ export async function fetchTickets(
 export async function reviewTickets(
   tickets: Ticket[],
   decision: Decision,
-  reason: string
+  reason: string,
+  subdomain?: string
 ) {
   const results = []
   for (const ticket of tickets) {
     try {
       const { data } = await api.post<Result<{ id: number }>>(
         `/api/admin/tickets/${ticket.id}/decision`,
-        { decision, reason, version: ticket.version },
+        {
+          type: ticket.type,
+          decision,
+          reason,
+          version: ticket.version,
+          subdomain,
+        },
         { skipBusinessError: true, skipErrorHandler: true }
       )
       results.push({
@@ -74,4 +138,14 @@ export async function reviewTickets(
     }
   }
   return results
+}
+
+export async function revokeTicket(ticket: Ticket) {
+  const { data } = await api.post<Result<{ id: number }>>(
+    `/api/admin/tickets/${ticket.id}/revoke`,
+    { type: ticket.type, version: ticket.version },
+    { skipBusinessError: true }
+  )
+  if (!data.success) throw new Error(data.message)
+  return data.data
 }

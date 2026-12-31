@@ -17,6 +17,7 @@ func mainSchemaModels() []any {
 		&User{},
 		&TrialQuotaClaim{},
 		&TrialQuotaGrant{},
+		&AgentApplication{},
 		&PasskeyCredential{},
 		&Option{},
 		&PricingGroupStrategy{},

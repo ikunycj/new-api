@@ -696,7 +696,7 @@ func TestAffiliateAdjustmentLeavesTransferredAmountForManualHandling(t *testing.
 func setupPostgresAffiliateTestDB(t *testing.T) {
 	t.Helper()
 	setupPostgresAnalyticsTestDB(t,
-		&User{}, &TopUp{}, &AffiliateRuleVersion{}, &AffiliateUserOverride{},
+		&User{}, &TopUp{}, &AffiliateRuleVersion{}, &AffiliateUserOverride{}, &AgentApplication{},
 		&AffiliateReferral{}, &AffiliateReward{}, &AffiliateQuotaAccount{},
 		&AffiliateQuotaLedger{}, &AffiliateBalanceTransfer{}, &AffiliateAdjustment{},
 		&AffiliateTopUpEvent{}, &AffiliateCampaign{}, &AffiliateCashReward{},

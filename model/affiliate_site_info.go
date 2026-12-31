@@ -257,12 +257,8 @@ func UpdateAffiliateSiteInfo(userID int, expectedDomain string, domainLabel *str
 				if err != nil {
 					return ErrAffiliateDomainInvalid
 				}
-				conflict, err := hasConflictingAffiliateDomain(tx, domain, userID)
-				if err != nil {
+				if err := reserveAffiliateDomain(tx, domain, userID); err != nil {
 					return err
-				}
-				if conflict {
-					return ErrAffiliateDomainTaken
 				}
 				updates["affiliate_domain"] = domain
 			}

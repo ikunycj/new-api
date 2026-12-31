@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
@@ -26,25 +27,45 @@ import { Textarea } from '@/components/ui/textarea'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 
 import { reviewTickets, type Decision, type Ticket } from './api'
+import { SubdomainInput } from './subdomain-input'
 
 export function ReviewDialog(props: {
   tickets: Ticket[]
   decision: Decision
+  suffix: string
   close: () => void
   onComplete: () => void
 }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const [reason, setReason] = useState('')
+  const first = props.tickets[0]
+  const agent = first.type === 'agent_application' ? first : null
+  const [subdomain, setSubdomain] = useState(agent?.details.subdomain ?? '')
+  const reject = props.decision === 'rejected'
+  const editDomain = !!agent && !reject
+  const previousDomain = agent?.details.previous_domain
   const review = useMutation({
     mutationFn: () =>
-      reviewTickets(props.tickets, props.decision, reason.trim()),
-    onSuccess: () => {
+      reviewTickets(
+        props.tickets,
+        props.decision,
+        reason.trim(),
+        editDomain ? subdomain.trim() : undefined
+      ),
+    onSuccess: (results) => {
+      if (!results.some((result) => result.success)) {
+        void client.invalidateQueries({ queryKey: ['tickets'] })
+        return
+      }
       props.onComplete()
-      void client.invalidateQueries({ queryKey: ['tickets'] })
+      if (agent && !reject) {
+        props.close()
+        toast.success(t('Request approved'))
+      }
     },
   })
-  const reject = props.decision === 'rejected'
+  const finished = review.data && (!agent || review.data[0].success)
   const title = reject ? t('Reject request') : t('Approve request')
   return (
     <Dialog
@@ -53,12 +74,21 @@ export function ReviewDialog(props: {
         if (!open && !review.isPending) props.close()
       }}
       title={title}
-      description={t('{{n}} selected, total {{amount}}', {
-        n: props.tickets.length,
-        amount: formatQuotaWithCurrency(
-          props.tickets.reduce((sum, row) => sum + row.amount, 0)
-        ),
-      })}
+      contentClassName={agent ? 'sm:max-w-md' : undefined}
+      description={
+        agent
+          ? t('Agent application')
+          : t('{{n}} selected, total {{amount}}', {
+              n: props.tickets.length,
+              amount: formatQuotaWithCurrency(
+                props.tickets.reduce(
+                  (sum, row) =>
+                    row.type === 'trial_quota' ? sum + row.details.amount : sum,
+                  0
+                )
+              ),
+            })
+      }
       footer={
         <>
           <Button
@@ -66,12 +96,18 @@ export function ReviewDialog(props: {
             disabled={review.isPending}
             onClick={props.close}
           >
-            {review.data ? t('Close') : t('Cancel')}
+            {finished ? t('Close') : t('Cancel')}
           </Button>
-          {!review.data && (
+          {!finished && (
             <Button
               variant={reject ? 'destructive' : 'default'}
-              disabled={review.isPending || (reject && !reason.trim())}
+              disabled={
+                review.isPending ||
+                (reject && !reason.trim()) ||
+                (editDomain &&
+                  (!subdomain.trim() ||
+                    subdomain.trim() === previousDomain?.split('.')[0]))
+              }
               onClick={() => review.mutate()}
             >
               {review.isPending ? t('Processing...') : t('Confirm')}
@@ -88,7 +124,9 @@ export function ReviewDialog(props: {
               <span>
                 #{ticket.id} · {ticket.username}
               </span>
-              {!result && formatQuotaWithCurrency(ticket.amount)}
+              {!result &&
+                ticket.type === 'trial_quota' &&
+                formatQuotaWithCurrency(ticket.details.amount)}
               {result?.success && (
                 <span className='text-success'>
                   {reject ? t('Request rejected') : t('Request approved')}
@@ -103,7 +141,31 @@ export function ReviewDialog(props: {
           )
         })}
       </ul>
-      {reject && !review.data && (
+      {agent && (
+        <div className='space-y-3 text-sm wrap-anywhere'>
+          {previousDomain && (
+            <p className='text-muted-foreground'>
+              {t('Previous domain')} · {previousDomain}
+            </p>
+          )}
+          <p className='text-muted-foreground'>
+            {t('Requested subdomain')} · {agent.details.subdomain}
+          </p>
+          {editDomain && (
+            <SubdomainInput
+              label={t('Approved subdomain')}
+              suffix={props.suffix}
+              value={subdomain}
+              disabled={review.isPending || !!finished}
+              onChange={(next) => {
+                setSubdomain(next)
+                review.reset()
+              }}
+            />
+          )}
+        </div>
+      )}
+      {reject && !finished && (
         <label className='mt-3 block text-sm'>
           {t('Rejection reason')}
           <Textarea

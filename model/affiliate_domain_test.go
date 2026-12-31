@@ -12,7 +12,7 @@ import (
 
 func TestResolveAffiliateInviterByHostUsesUserOverrideDomain(t *testing.T) {
 	configureAffiliateTest(t, nil)
-	truncateTables(t)
+	setupPostgresAffiliateTestDB(t)
 
 	inviter := &User{
 		Username: "domain-inviter",
@@ -49,7 +49,7 @@ func TestResolveAffiliateInviterByHostUsesUserOverrideDomain(t *testing.T) {
 
 func TestSaveAffiliateUserOverrideRejectsDuplicateDomain(t *testing.T) {
 	configureAffiliateTest(t, nil)
-	truncateTables(t)
+	setupPostgresAffiliateTestDB(t)
 
 	first := &User{Username: "domain-first", AffCode: "DOMAIN-FIRST", Status: common.UserStatusEnabled}
 	second := &User{Username: "domain-second", AffCode: "DOMAIN-SECOND", Status: common.UserStatusEnabled}
@@ -106,7 +106,7 @@ func TestSaveAffiliateUserOverrideRejectsDomainOutsideServerAddress(t *testing.T
 
 func TestSaveAffiliateUserOverridePartialUpdatePreservesAgentDomain(t *testing.T) {
 	configureAffiliateTest(t, nil)
-	truncateTables(t)
+	setupPostgresAffiliateTestDB(t)
 
 	inviter := &User{Username: "partial-agent", Status: common.UserStatusEnabled}
 	require.NoError(t, DB.Create(inviter).Error)
@@ -133,7 +133,7 @@ func TestSaveAffiliateUserOverridePartialUpdatePreservesAgentDomain(t *testing.T
 
 func TestSaveAffiliateUserOverrideAcceptsSubdomainPrefixAndRemark(t *testing.T) {
 	configureAffiliateTest(t, nil)
-	truncateTables(t)
+	setupPostgresAffiliateTestDB(t)
 
 	originalServerAddress := system_setting.ServerAddress
 	t.Cleanup(func() { system_setting.ServerAddress = originalServerAddress })

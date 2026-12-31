@@ -17,12 +17,33 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, redirect } from '@tanstack/react-router'
+import z from 'zod'
 
 import { Tickets } from '@/features/tickets'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 export const Route = createFileRoute('/_authenticated/tickets/')({
+  validateSearch: z.object({
+    page: z.number().int().positive().optional().catch(undefined),
+    pageSize: z.number().int().positive().max(100).optional().catch(undefined),
+    filter: z.string().optional().catch(''),
+    type: z
+      .array(z.enum(['trial_quota', 'agent_application']))
+      .max(1)
+      .optional()
+      .catch([]),
+    days: z
+      .array(z.enum(['1', '7', '30']))
+      .max(1)
+      .optional()
+      .catch([]),
+    status: z
+      .array(z.enum(['pending', 'approved', 'rejected']))
+      .max(1)
+      .optional()
+      .catch([]),
+  }),
   beforeLoad: () => {
     const user = useAuthStore.getState().auth.user
     if (!user || user.role < ROLE.ADMIN) throw redirect({ to: '/403' })
