@@ -43,12 +43,14 @@ import {
   type RechargeMethod,
 } from '../lib'
 import type {
+  PaymentFee,
   PresetAmount,
   TopupInfo,
   CreemProduct,
   WaffoPancakeCurrency,
 } from '../types'
 import { CreemProductsSection } from './creem-products-section'
+import { PaymentFeeLine } from './payment-fee-line'
 
 interface RechargeFormCardProps {
   topupInfo: TopupInfo | null
@@ -64,6 +66,7 @@ interface RechargeFormCardProps {
   paymentMethod?: RechargeMethod
   paymentAmount?: number
   paymentAmountCurrency?: string
+  paymentFee?: PaymentFee
   calculating: boolean
   onPaymentMethodSelect: (method: RechargeMethod) => void
   onReviewPayment: () => void
@@ -382,23 +385,31 @@ export function RechargeFormCard(props: RechargeFormCardProps) {
                   </div>
                 )}
                 <div
-                  className='text-muted-foreground flex items-center gap-2 text-xs @2xl:text-[13px]'
+                  className='text-muted-foreground flex min-w-0 flex-col items-start text-xs @2xl:items-end @2xl:text-[13px]'
                   aria-live='polite'
                 >
-                  {t('Amount due')}
-                  {props.calculating ? (
-                    <Skeleton className='h-6 w-20' />
-                  ) : (
-                    <strong className='text-foreground text-[21px] font-semibold tracking-tight tabular-nums @2xl:text-[23px]'>
-                      {belowMin || props.paymentAmount === undefined
-                        ? '—'
-                        : formatCurrency(
-                            props.paymentAmount,
-                            props.paymentAmountCurrency,
-                            'narrowSymbol',
-                            2
-                          )}
-                    </strong>
+                  <div className='flex items-center gap-2'>
+                    {t('Amount due')}
+                    {props.calculating ? (
+                      <Skeleton className='h-6 w-20' />
+                    ) : (
+                      <strong className='text-foreground text-[21px] font-semibold tabular-nums @2xl:text-[23px]'>
+                        {belowMin || props.paymentAmount === undefined
+                          ? '—'
+                          : formatCurrency(
+                              props.paymentAmount,
+                              props.paymentAmountCurrency,
+                              'narrowSymbol',
+                              2
+                            )}
+                      </strong>
+                    )}
+                  </div>
+                  {!belowMin && !props.calculating && props.paymentFee && (
+                    <PaymentFeeLine
+                      fee={props.paymentFee}
+                      currency={props.rechargeCurrency}
+                    />
                   )}
                 </div>
                 <Button

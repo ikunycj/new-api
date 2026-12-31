@@ -20,32 +20,30 @@ import (
 )
 
 type WaffoPancakePayRequest struct {
-	Amount    int64  `json:"amount"`
-	Currency  string `json:"currency" binding:"omitempty,oneof=USD CNY"`
-	FaceValue bool   `json:"face_value"`
+	Amount        int64  `json:"amount"`
+	Currency      string `json:"currency" binding:"omitempty,oneof=USD CNY"`
+	FaceValue     bool   `json:"face_value"`
+	PaymentMethod string `json:"payment_method"`
 }
 
 type waffoPancakeCheckoutRequest struct {
 	WaffoPancakePayRequest
-	PaymentMethod string `json:"payment_method"`
-	QuotedAmount  string `json:"quoted_amount" binding:"required"`
-	QuotedQuota   int    `json:"quoted_quota" binding:"required,gt=0"`
+	QuotedAmount string `json:"quoted_amount" binding:"required"`
+	QuotedQuota  int    `json:"quoted_quota" binding:"required,gt=0"`
 }
 
-func (req waffoPancakeCheckoutRequest) validPaymentMethod() bool {
-	switch req.PaymentMethod {
-	case "wechat", "alipay":
-		return true
-	case "card", "googlepay", "applepay":
-		return req.Currency != "CNY"
-	default:
-		return false
-	}
+func (req WaffoPancakePayRequest) isCardPayment() bool {
+	return req.PaymentMethod == "card" || req.PaymentMethod == "googlepay" || req.PaymentMethod == "applepay"
+}
+
+func (req WaffoPancakePayRequest) validPaymentMethod() bool {
+	return req.PaymentMethod == "wechat" || req.PaymentMethod == "alipay" ||
+		(req.Currency != "CNY" && req.isCardPayment())
 }
 
 func RequestWaffoPancakeAmount(c *gin.Context) {
 	var req WaffoPancakePayRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := c.ShouldBindJSON(&req); err != nil || !req.validPaymentMethod() {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
 		return
 	}
@@ -69,16 +67,24 @@ func RequestWaffoPancakeAmount(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message":  "success",
-		"data":     quote.payMoney.StringFixed(2),
-		"currency": quote.currency,
-		"quota":    quote.quota,
+		"message":     "success",
+		"data":        quote.payMoney.StringFixed(2),
+		"currency":    quote.currency,
+		"quota":       quote.quota,
+		"payment_fee": quote.fee,
 	})
+}
+
+type waffoPancakePaymentFee struct {
+	RatePercent decimal.Decimal `json:"rate_percent"`
+	FixedAmount decimal.Decimal `json:"fixed_amount"`
+	Amount      decimal.Decimal `json:"amount"`
 }
 
 type waffoPancakeQuote struct {
 	currency    string
 	payMoney    decimal.Decimal
+	fee         waffoPancakePaymentFee
 	paidCents   int64
 	quota       int
 	orderAmount int64
@@ -126,12 +132,13 @@ func quoteWaffoPancakeTopUp(req WaffoPancakePayRequest, group string) (waffoPanc
 		}
 	}
 
-	payMoney := basePayMoney.Mul(getTopupPriceMultiplier(req.Amount, group)).Round(2)
-	paidCents := payMoney.Shift(2)
+	subtotal := basePayMoney.Mul(getTopupPriceMultiplier(req.Amount, group)).Round(2)
+	// Affiliate thresholds, rewards and console totals use the pre-fee CNY equivalent.
+	paidCents := subtotal.Shift(2)
 	if currency == "USD" {
 		paidCents = paidCents.Mul(rate).Round(0)
 	}
-	if payMoney.LessThan(decimal.New(1, -2)) || paidCents.LessThan(decimal.NewFromInt(1)) {
+	if subtotal.LessThan(decimal.New(1, -2)) || paidCents.LessThan(decimal.NewFromInt(1)) {
 		return waffoPancakeQuote{}, fmt.Errorf("充值金额过低")
 	}
 	if paidCents.GreaterThan(decimal.NewFromInt(math.MaxInt64)) {
@@ -141,9 +148,16 @@ func quoteWaffoPancakeTopUp(req WaffoPancakePayRequest, group string) (waffoPanc
 	if clamp != nil || quota <= 0 {
 		return waffoPancakeQuote{}, fmt.Errorf("无效的充值额度")
 	}
+	// The 4.9% top-up fee includes payout costs.
+	fee := waffoPancakePaymentFee{RatePercent: decimal.New(49, -1)}
+	if req.isCardPayment() {
+		fee.FixedAmount = decimal.New(50, -2)
+	}
+	fee.Amount = subtotal.Mul(fee.RatePercent).Shift(-2).Add(fee.FixedAmount).Round(2)
 	return waffoPancakeQuote{
 		currency:    currency,
-		payMoney:    payMoney,
+		payMoney:    subtotal.Add(fee.Amount),
+		fee:         fee,
 		paidCents:   paidCents.IntPart(),
 		quota:       quota,
 		orderAmount: orderAmount,

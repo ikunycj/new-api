@@ -142,6 +142,33 @@ func TestRechargeWaffoPancake_RejectsMismatchedPaymentMethod(t *testing.T) {
 	assert.Equal(t, 0, getUserQuotaForPaymentGuardTest(t, 101))
 }
 
+func TestRechargeWaffoPancake_ExcludesPaymentFeeFromCreditAndRewards(t *testing.T) {
+	setupPostgresAffiliateTestDB(t)
+	require.NoError(t, DB.AutoMigrate(&Log{}))
+	unit := configureAffiliateTest(t, nil)
+	inviter, invitee := createAffiliateUsers(t, "pancake@example.com")
+	order := &TopUp{
+		UserId: invitee.Id, TradeNo: "pancake-card-with-fee", Amount: 10,
+		Money: 10.99, PaymentCurrency: "USD", PaidCents: 1000, CreditedQuota: 10 * unit,
+		PaymentMethod: PaymentMethodWaffoPancake, PaymentProvider: PaymentProviderWaffoPancake,
+		Status: common.TopUpStatusPending, CreateTime: common.GetTimestamp(),
+	}
+	require.NoError(t, order.Insert())
+	require.NoError(t, RechargeWaffoPancake(order.TradeNo))
+
+	settled := GetTopUpByTradeNo(order.TradeNo)
+	require.NotNil(t, settled)
+	assert.Equal(t, 10.99, settled.Money)
+	assert.EqualValues(t, 10*unit, getUserQuotaForPaymentGuardTest(t, invitee.Id))
+	assert.EqualValues(t, 2*unit, getUserQuotaForPaymentGuardTest(t, inviter.Id))
+	var event AffiliateTopUpEvent
+	require.NoError(t, DB.Where("top_up_id = ?", order.Id).First(&event).Error)
+	assert.EqualValues(t, 1000, event.CumulativePaidCents)
+	wallet, err := readConsoleWallet(DB, settled.CompleteTime, settled.CompleteTime+1)
+	require.NoError(t, err)
+	assert.Equal(t, 10.0, wallet.Amount)
+}
+
 func TestRechargeWaffoPancake_RetriesWhenBalanceHasRoom(t *testing.T) {
 	setupPostgresAnalyticsTestDB(t, &User{}, &TopUp{}, &Log{}, &AffiliateReferral{}, &AffiliateTopUpEvent{}, &AffiliateReward{}, &AffiliateCashReward{})
 	const userID = 101

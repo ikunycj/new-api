@@ -35,7 +35,8 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { DEFAULT_DISCOUNT_RATE } from '../../constants'
 import { formatCurrency, getPaymentIcon, type RechargeMethod } from '../../lib'
-import type { WaffoPancakeCurrency } from '../../types'
+import type { PaymentFee, WaffoPancakeCurrency } from '../../types'
+import { PaymentFeeLine } from '../payment-fee-line'
 
 interface PaymentConfirmDialogProps {
   open: boolean
@@ -44,6 +45,7 @@ interface PaymentConfirmDialogProps {
   topupAmount: number
   paymentAmount?: number
   paymentAmountCurrency?: string
+  paymentFee?: PaymentFee
   paymentMethod: RechargeMethod | undefined
   rechargeCurrency: WaffoPancakeCurrency
   quotedQuota?: number
@@ -59,6 +61,7 @@ export function PaymentConfirmDialog({
   topupAmount,
   paymentAmount,
   paymentAmountCurrency,
+  paymentFee,
   paymentMethod,
   rechargeCurrency,
   quotedQuota,
@@ -75,8 +78,9 @@ export function PaymentConfirmDialog({
       : (quotedQuota / currencyConfig.quotaPerUnit) * rate
   const hasDiscount =
     discountRate > 0 && discountRate < 1 && paymentAmount !== undefined
-  const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
-  const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
+  const subtotal = (paymentAmount ?? 0) - Number(paymentFee?.amount ?? 0)
+  const originalAmount = hasDiscount ? subtotal / discountRate : 0
+  const discountAmount = hasDiscount ? originalAmount - subtotal : 0
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -100,6 +104,14 @@ export function PaymentConfirmDialog({
             </span>
           </div>
 
+          {paymentFee && !calculating && (
+            <PaymentFeeLine
+              fee={paymentFee}
+              currency={rechargeCurrency}
+              className='justify-between text-sm'
+            />
+          )}
+
           <div className='flex items-center justify-between'>
             <span className='text-muted-foreground text-sm'>
               {t('You Pay')}
@@ -113,7 +125,7 @@ export function PaymentConfirmDialog({
                     ? '—'
                     : formatCurrency(paymentAmount, paymentAmountCurrency)}
                 </span>
-                {hasDiscount && (
+                {hasDiscount && !paymentFee && (
                   <span className='text-muted-foreground text-sm line-through'>
                     {formatCurrency(originalAmount, paymentAmountCurrency)}
                   </span>

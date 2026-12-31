@@ -4580,6 +4580,7 @@
     "Payment Channel": "支付渠道",
     "Payment currency": "支付幣別",
     "Payment failed": "付款失敗",
+    "Payment fee ({{rate}})": "手續費（{{rate}}）",
     "Payment Gateway": "支付閘道",
     "Payment initiated": "已發起支付",
     "Payment Method": "付款方式",

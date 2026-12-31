@@ -4580,6 +4580,7 @@
     "Payment Channel": "Платёжный канал",
     "Payment currency": "Валюта платежа",
     "Payment failed": "Ошибка оплаты",
+    "Payment fee ({{rate}})": "Комиссия ({{rate}})",
     "Payment Gateway": "Платежный шлюз",
     "Payment initiated": "Платёж инициирован",
     "Payment Method": "Способ оплаты",

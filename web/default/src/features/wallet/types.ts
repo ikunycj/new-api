@@ -347,17 +347,24 @@ export type WaffoPancakeMethod =
 
 export type WaffoPancakeAmountRequest = AmountRequest & {
   currency: WaffoPancakeCurrency
+  payment_method: WaffoPancakeMethod
 }
 
 export type WaffoPancakePaymentRequest = WaffoPancakeAmountRequest & {
-  payment_method: WaffoPancakeMethod
   quoted_amount: string
   quoted_quota: number
+}
+
+export type PaymentFee = {
+  rate_percent: string
+  fixed_amount: string
+  amount: string
 }
 
 export type TopupQuoteResponse = AmountResponse & {
   currency?: WaffoPancakeCurrency
   quota?: number
+  payment_fee?: PaymentFee
 }
 
 /**

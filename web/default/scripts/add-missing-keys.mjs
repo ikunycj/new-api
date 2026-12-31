@@ -5943,6 +5943,15 @@ Object.assign(newKeys['vi'], {
   'Request rejected': 'Đã từ chối',
 })
 
+const paymentFeeKey = 'Payment fee ({{rate}})'
+newKeys.en[paymentFeeKey] = paymentFeeKey
+newKeys.zh[paymentFeeKey] = '手续费（{{rate}}）'
+newKeys['zh-TW'][paymentFeeKey] = '手續費（{{rate}}）'
+newKeys.fr[paymentFeeKey] = 'Frais ({{rate}})'
+newKeys.ja[paymentFeeKey] = '手数料（{{rate}}）'
+newKeys.ru[paymentFeeKey] = 'Комиссия ({{rate}})'
+newKeys.vi[paymentFeeKey] = 'Phí thanh toán ({{rate}})'
+
 const onlyKeysArgIndex = process.argv.indexOf('--only')
 const onlyKeys =
   onlyKeysArgIndex >= 0

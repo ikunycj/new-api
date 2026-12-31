@@ -4580,6 +4580,7 @@
     "Payment Channel": "決済チャネル",
     "Payment currency": "支払い通貨",
     "Payment failed": "支払い失敗",
+    "Payment fee ({{rate}})": "手数料（{{rate}}）",
     "Payment Gateway": "決済ゲートウェイ",
     "Payment initiated": "支払いが開始されました",
     "Payment Method": "チャージ方法",

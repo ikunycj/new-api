@@ -105,6 +105,7 @@ export function Wallet(props: WalletProps) {
   const {
     amount: paymentAmount,
     currency: paymentAmountCurrency,
+    paymentFee,
     quotedPayment,
     calculating,
     processing,
@@ -163,22 +164,22 @@ export function Wallet(props: WalletProps) {
     }
   }, [props.initialShowHistory])
 
-  const currentPaymentType =
-    topupAmount >= minimum ? paymentMethod?.type : undefined
+  const currentPaymentMethod =
+    topupAmount >= minimum ? paymentMethod : undefined
   const waffoCurrency = topupInfo?.waffo_currency
   // Keep the preview in sync when the amount, language or payment channel changes.
   useEffect(() => {
     if (confirmDialogOpen) return
     void calculatePaymentAmount(
       topupAmount,
-      currentPaymentType,
+      currentPaymentMethod,
       rechargeCurrency,
       waffoCurrency
     )
   }, [
     confirmDialogOpen,
     topupAmount,
-    currentPaymentType,
+    currentPaymentMethod,
     calculatePaymentAmount,
     rechargeCurrency,
     waffoCurrency,
@@ -197,12 +198,12 @@ export function Wallet(props: WalletProps) {
   }
 
   const handleReviewPayment = async () => {
-    if (!currentPaymentType || openingPayment) return
+    if (!currentPaymentMethod || openingPayment) return
     setOpeningPayment(true)
     try {
       const quoted = await calculatePaymentAmount(
         topupAmount,
-        currentPaymentType,
+        currentPaymentMethod,
         rechargeCurrency,
         waffoCurrency
       )
@@ -253,8 +254,9 @@ export function Wallet(props: WalletProps) {
     if (success === 'quote_changed') {
       await calculatePaymentAmount(
         topupAmount,
-        paymentMethod.type,
-        rechargeCurrency
+        paymentMethod,
+        rechargeCurrency,
+        waffoCurrency
       )
       return
     }
@@ -371,6 +373,7 @@ export function Wallet(props: WalletProps) {
               onTopupAmountChange={handleTopupAmountChange}
               paymentAmount={paymentAmount}
               paymentAmountCurrency={paymentAmountCurrency}
+              paymentFee={paymentFee}
               calculating={calculating}
               onReviewPayment={handleReviewPayment}
               openingPayment={openingPayment}
@@ -395,6 +398,7 @@ export function Wallet(props: WalletProps) {
         topupAmount={topupAmount}
         paymentAmount={paymentAmount}
         paymentAmountCurrency={paymentAmountCurrency}
+        paymentFee={paymentFee}
         paymentMethod={paymentMethod}
         rechargeCurrency={rechargeCurrency}
         quotedQuota={quotedPayment?.quota}

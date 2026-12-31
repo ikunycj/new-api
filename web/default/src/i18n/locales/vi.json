@@ -4580,6 +4580,7 @@
     "Payment method name": "Tên phương thức thanh toán",
     "Payment method name is required": "Tên phương thức thanh toán là bắt buộc",
     "Payment method type": "Loại phương thức thanh toán",
+    "Payment fee ({{rate}})": "Phí thanh toán ({{rate}})",
     "Payment method type is required": "Loại phương thức thanh toán là bắt buộc",
     "Payment methods": "Phương thức thanh toán",
     "Payment Methods": "Phương thức thanh toán",

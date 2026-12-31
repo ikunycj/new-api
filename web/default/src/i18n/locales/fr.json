@@ -4580,6 +4580,7 @@
     "Payment Channel": "Canal de paiement",
     "Payment currency": "Devise de paiement",
     "Payment failed": "Échec du paiement",
+    "Payment fee ({{rate}})": "Frais ({{rate}})",
     "Payment Gateway": "Passerelle de paiement",
     "Payment initiated": "Paiement initié",
     "Payment Method": "Méthode de paiement",

@@ -4580,6 +4580,7 @@
     "Payment Channel": "Payment Channel",
     "Payment currency": "Payment currency",
     "Payment failed": "Payment failed",
+    "Payment fee ({{rate}})": "Payment fee ({{rate}})",
     "Payment Gateway": "Payment Gateway",
     "Payment initiated": "Payment initiated",
     "Payment Method": "Payment Method",

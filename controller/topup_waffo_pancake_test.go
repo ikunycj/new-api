@@ -45,7 +45,7 @@ func TestWaffoPancakeTopUpPaymentMethods(t *testing.T) {
 		{"USD", []string{"wechat", "alipay", "card", "googlepay", "applepay"}, []string{"paypal", ""}},
 	} {
 		t.Run(tc.currency, func(t *testing.T) {
-			req := waffoPancakeCheckoutRequest{WaffoPancakePayRequest: WaffoPancakePayRequest{Currency: tc.currency}}
+			req := WaffoPancakePayRequest{Currency: tc.currency}
 			for _, method := range tc.allowed {
 				req.PaymentMethod = method
 				assert.True(t, req.validPaymentMethod(), "method %q", method)
@@ -88,75 +88,94 @@ func TestWaffoPancakeTopUpQuote(t *testing.T) {
 		quotaDisplayType  string
 		unitPrice         float64
 		expectedCurrency  string
+		expectedFee       string
 		expectedPayMoney  string
 		expectedPaidCents int64
 		expectedQuota     int
 	}{
 		{
-			name:              "one CNY pays one yuan and converts only the credited quota",
-			request:           WaffoPancakePayRequest{Amount: 1, Currency: "CNY", FaceValue: true},
+			name:              "WeChat fee does not increase credited quota or net CNY",
+			request:           WaffoPancakePayRequest{Amount: 1, Currency: "CNY", FaceValue: true, PaymentMethod: "wechat"},
 			group:             "default",
 			quotaDisplayType:  operation_setting.QuotaDisplayTypeUSD,
 			unitPrice:         1,
 			expectedCurrency:  "CNY",
-			expectedPayMoney:  "1.00",
+			expectedFee:       "0.05",
+			expectedPayMoney:  "1.05",
 			expectedPaidCents: 100,
 			expectedQuota:     71429,
 		},
 		{
-			name:              "USD face keeps its denomination and retains configured pricing",
-			request:           WaffoPancakePayRequest{Amount: 10, Currency: "USD", FaceValue: true},
+			name:              "card fixed fee is added after group pricing and discount",
+			request:           WaffoPancakePayRequest{Amount: 10, Currency: "USD", FaceValue: true, PaymentMethod: "card"},
 			group:             "vip",
 			quotaDisplayType:  operation_setting.QuotaDisplayTypeTokens,
 			unitPrice:         2.5,
 			expectedCurrency:  "USD",
-			expectedPayMoney:  "9.60",
+			expectedFee:       "0.97",
+			expectedPayMoney:  "10.57",
 			expectedPaidCents: 6720,
 			expectedQuota:     2000000,
 		},
 		{
 			name:              "CNY face applies unit price to quota and discount and group to payment",
-			request:           WaffoPancakePayRequest{Amount: 10, Currency: "CNY", FaceValue: true},
+			request:           WaffoPancakePayRequest{Amount: 10, Currency: "CNY", FaceValue: true, PaymentMethod: "alipay"},
 			group:             "vip",
 			quotaDisplayType:  operation_setting.QuotaDisplayTypeTokens,
 			unitPrice:         2.5,
 			expectedCurrency:  "CNY",
-			expectedPayMoney:  "9.60",
+			expectedFee:       "0.47",
+			expectedPayMoney:  "10.07",
 			expectedPaidCents: 960,
 			expectedQuota:     285714,
 		},
 		{
 			name:              "legacy currency request still quotes a USD quota amount",
-			request:           WaffoPancakePayRequest{Amount: 10, Currency: "CNY"},
+			request:           WaffoPancakePayRequest{Amount: 10, Currency: "CNY", PaymentMethod: "wechat"},
 			group:             "vip",
 			quotaDisplayType:  operation_setting.QuotaDisplayTypeUSD,
 			unitPrice:         2.5,
 			expectedCurrency:  "CNY",
-			expectedPayMoney:  "168.00",
+			expectedFee:       "8.23",
+			expectedPayMoney:  "176.23",
 			expectedPaidCents: 16800,
 			expectedQuota:     5000000,
 		},
 		{
 			name:              "legacy request without currency defaults to USD and honors token display",
-			request:           WaffoPancakePayRequest{Amount: int64(common.QuotaPerUnit * 3)},
+			request:           WaffoPancakePayRequest{Amount: int64(common.QuotaPerUnit * 3), PaymentMethod: "applepay"},
 			group:             "vip",
 			quotaDisplayType:  operation_setting.QuotaDisplayTypeTokens,
 			unitPrice:         2.5,
 			expectedCurrency:  "USD",
-			expectedPayMoney:  "4.50",
+			expectedFee:       "0.72",
+			expectedPayMoney:  "5.22",
 			expectedPaidCents: 3150,
 			expectedQuota:     1500000,
 		},
 		{
 			name:              "non-positive discount falls back to no discount",
-			request:           WaffoPancakePayRequest{Amount: 20, Currency: "USD"},
+			request:           WaffoPancakePayRequest{Amount: 20, Currency: "USD", PaymentMethod: "alipay"},
 			group:             "default",
 			quotaDisplayType:  operation_setting.QuotaDisplayTypeUSD,
 			unitPrice:         2.5,
 			expectedCurrency:  "USD",
-			expectedPayMoney:  "50.00",
+			expectedFee:       "2.45",
+			expectedPayMoney:  "52.45",
 			expectedPaidCents: 35000,
 			expectedQuota:     10000000,
+		},
+		{
+			name:              "Google Pay rounds a half cent up without including fees in USD conversion",
+			request:           WaffoPancakePayRequest{Amount: 5, Currency: "USD", FaceValue: true, PaymentMethod: "googlepay"},
+			group:             "default",
+			quotaDisplayType:  operation_setting.QuotaDisplayTypeUSD,
+			unitPrice:         1,
+			expectedCurrency:  "USD",
+			expectedFee:       "0.75",
+			expectedPayMoney:  "5.75",
+			expectedPaidCents: 3500,
+			expectedQuota:     2500000,
 		},
 	}
 
@@ -167,6 +186,8 @@ func TestWaffoPancakeTopUpQuote(t *testing.T) {
 			quote, err := quoteWaffoPancakeTopUp(tc.request, tc.group)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expectedCurrency, quote.currency)
+			assert.Equal(t, "4.9", quote.fee.RatePercent.String())
+			assert.Equal(t, tc.expectedFee, quote.fee.Amount.StringFixed(2))
 			assert.Equal(t, tc.expectedPayMoney, quote.payMoney.StringFixed(2))
 			assert.Equal(t, tc.expectedPaidCents, quote.paidCents)
 			assert.Equal(t, tc.expectedQuota, quote.quota)

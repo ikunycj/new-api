@@ -33,15 +33,21 @@ import { PAYMENT_TYPES } from '../constants'
 import {
   isStripePayment,
   isWaffoPancakePayment,
+  type RechargeMethod,
   submitPaymentForm,
 } from '../lib'
-import type { TopupQuoteResponse, WaffoPancakeCurrency } from '../types'
+import type {
+  PaymentFee,
+  TopupQuoteResponse,
+  WaffoPancakeCurrency,
+} from '../types'
 
 type QuotedPayment = { amount: string; quota: number }
 
 type PaymentQuote = {
   amount?: number
   currency?: string
+  paymentFee?: PaymentFee
   quotedPayment?: QuotedPayment
 }
 
@@ -59,25 +65,21 @@ export function usePayment() {
   const calculatePaymentAmount = useCallback(
     async (
       topupAmount: number,
-      paymentType: string | undefined,
+      method: RechargeMethod | undefined,
       currency: WaffoPancakeCurrency,
       waffoCurrency?: string
     ) => {
       const quote = ++latestQuote.current
       let calculatedQuote: PaymentQuote = {}
       try {
-        if (
-          !paymentType ||
-          !Number.isSafeInteger(topupAmount) ||
-          topupAmount <= 0
-        ) {
+        if (!method || !Number.isSafeInteger(topupAmount) || topupAmount <= 0) {
           return false
         }
         setCalculating(true)
 
-        const isStripe = isStripePayment(paymentType)
-        const isPancake = isWaffoPancakePayment(paymentType)
-        const isWaffo = paymentType === PAYMENT_TYPES.WAFFO
+        const isStripe = isStripePayment(method.type)
+        const isPancake = isWaffoPancakePayment(method.type)
+        const isWaffo = method.type === PAYMENT_TYPES.WAFFO
         let response: TopupQuoteResponse
         let paymentCurrency: string | undefined
         if (isStripe) {
@@ -87,9 +89,11 @@ export function usePayment() {
           response = await calculateWaffoAmount({ amount: topupAmount })
           paymentCurrency = waffoCurrency
         } else if (isPancake) {
+          if (!method.pancakeMethod) return false
           response = await calculateWaffoPancakeAmount({
             amount: topupAmount,
             currency,
+            payment_method: method.pancakeMethod,
             face_value: true,
           })
           paymentCurrency = currency
@@ -116,6 +120,7 @@ export function usePayment() {
           calculatedQuote = {
             amount,
             currency: paymentCurrency,
+            paymentFee: response.payment_fee,
             quotedPayment:
               needsQuote && response.quota
                 ? { amount: response.data, quota: response.quota }
